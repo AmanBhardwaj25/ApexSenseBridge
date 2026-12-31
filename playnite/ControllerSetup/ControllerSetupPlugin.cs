@@ -94,17 +94,17 @@ namespace ApexSense.ControllerSetup
         // Fullscreen mode raises this one, desktop mode the next one.
         public override void OnControllerButtonStateChanged(OnControllerButtonStateChangedArgs args)
         {
-            Guard(() => session?.Button(args.Button, args.State));
+            Guard(() => session?.Button(args.Button, args.State, args.Controller?.InstanceId ?? 0));
         }
 
         public override void OnDesktopControllerButtonStateChanged(OnControllerButtonStateChangedArgs args)
         {
-            Guard(() => session?.Button(args.Button, args.State));
+            Guard(() => session?.Button(args.Button, args.State, args.Controller?.InstanceId ?? 0));
         }
 
         public override void OnControllerDisconnected(OnControllerDisconnectedArgs args)
         {
-            Guard(() => session?.ControllerLost());
+            Guard(() => session?.ControllerLost(args.Controller?.InstanceId ?? 0));
         }
 
         public override IEnumerable<GameMenuItem> GetGameMenuItems(GetGameMenuItemsArgs args)

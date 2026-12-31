@@ -27,7 +27,7 @@ namespace ControllerSetupTests
             foreach (var test in new Action[]
             {
                 Paths, SnapshotContent, SnapshotRewrite, SnapshotDebounce, SnapshotLargeLibrary,
-                DataFolderOverride, PipeName, NoTray, PipeMessages, PipeFaults, HoldButton, PluginSurface
+                DataFolderOverride, PipeName, NoTray, PipeMessages, PipeFaults, HoldButton, PluginSurface, PadRepeats, PadMessages
             })
             {
                 try
@@ -404,7 +404,10 @@ namespace ControllerSetupTests
                 tray.Send("{\"type\":\"panel\",\"open\":true}");
                 Check(Until(() => session.PanelOpen), "panel open");
                 Hold(playnite, session, 250);
-                Check(tray.Read(300) == null, "shortcut ignored while the panel is open");
+                var down = tray.Read();
+                var up = tray.Read();
+                Check(Is(down, "pad") && (bool)down["down"] && Is(up, "pad") && !(bool)up["down"] &&
+                    tray.Read(300) == null, "shortcut ignored while the panel is open");
                 tray.Send("not json");
                 tray.Send("[1,2]");
                 tray.Send("{\"type\":\"unknown\",\"more\":1}");
@@ -518,6 +521,105 @@ namespace ControllerSetupTests
             Hold(playnite, session, 250);
             Check(Until(() => playnite.Notifications.Count == 1), "the chosen button opens");
             session.Dispose();
+            playnite.Ui.Dispose();
+        }
+
+        private static void PadRepeats()
+        {
+            long now = 0;
+            var pad = new PadForwarder(() => now);
+            Check(pad.Changed(1, ControllerInput.DPadUp, true), "first press");
+            now = 700;
+            Check(!pad.Changed(1, ControllerInput.DPadUp, true), "first repeat left out");
+            now = 780;
+            Check(!pad.Changed(1, ControllerInput.DPadUp, true), "later repeat left out");
+            Check(pad.Changed(2, ControllerInput.DPadUp, true), "another controller");
+            Check(pad.Changed(1, ControllerInput.DPadUp, false), "release");
+            Check(pad.Changed(1, ControllerInput.DPadUp, true), "press after release");
+            now = 5000;
+            Check(pad.Changed(1, ControllerInput.DPadUp, true), "a lost release does not swallow the next press");
+            foreach (var button in new[] { ControllerInput.A, ControllerInput.LeftStick, ControllerInput.RightStick })
+            {
+                Check(pad.Changed(1, button, true) && pad.Changed(1, button, true), "never repeats: " + button);
+            }
+
+            foreach (var button in new[]
+            {
+                ControllerInput.TriggerLeft, ControllerInput.LeftStickDown, ControllerInput.RightStickUp
+            })
+            {
+                Check(pad.Changed(3, button, true) && !pad.Changed(3, button, true), "repeats: " + button);
+            }
+
+            Check(pad.Lost(3).Count == 3 && pad.Lost(3).Count == 0, "a lost controller releases what it held");
+        }
+
+        private static void PadMessages()
+        {
+            var playnite = new FakePlaynite();
+            var name = NewPipe();
+            var session = Session(playnite, name, () => ControllerInput.None);
+            Action<ControllerInput, bool> button = (input, down) => playnite.Ui.Run(() => session.Button(input,
+                down ? ControllerInputState.Pressed : ControllerInputState.Released));
+            Func<IDictionary<string, object>, string> text = m => m == null ? "nothing"
+                : (string)m["type"] + (m.ContainsKey("button")
+                    ? " " + m["button"] + ((bool)m["down"] ? "+" : "-") : "");
+            using (var tray = new FakeTray(name))
+            {
+                playnite.Ui.Run(session.Start);
+                Check(tray.Accept() && Is(tray.Read(), "hello"), "connects");
+                button(ControllerInput.A, true);
+                button(ControllerInput.DPadDown, true);
+                button(ControllerInput.B, true);
+                button(ControllerInput.B, false);
+                Check(tray.Read(300) == null, "nothing while the panel is closed");
+
+                tray.Send("{\"type\":\"panel\",\"open\":true}");
+                Check(Until(() => session.PanelOpen), "panel open");
+                button(ControllerInput.DPadDown, true);
+                button(ControllerInput.A, false);
+                button(ControllerInput.DPadDown, false);
+                Check(text(tray.Read()) == "pad A-", "release of a button pressed before; repeat left out");
+                Check(text(tray.Read()) == "pad DPadDown-", "direction released");
+
+                // A selection waits for its turn; presses do not wait for it.
+                session.Selected(Guid.NewGuid());
+                Check(Is(tray.Read(), "selected"), "selection");
+                session.Selected(Guid.NewGuid());
+                var expected = new List<string>();
+                var watch = Stopwatch.StartNew();
+                for (var i = 0; i < 10; i++)
+                {
+                    button(ControllerInput.X, true);
+                    button(ControllerInput.X, false);
+                    expected.Add("pad X+");
+                    expected.Add("pad X-");
+                }
+
+                var received = new List<string>();
+                while (received.Count < expected.Count)
+                {
+                    received.Add(text(tray.Read()));
+                }
+
+                Check(received.SequenceEqual(expected) && watch.ElapsedMilliseconds < 190,
+                    "in order, ahead of the waiting selection: " + watch.ElapsedMilliseconds + " ms " +
+                    string.Join(",", received));
+                Check(Is(tray.Read(), "selected"), "then the selection");
+
+                button(ControllerInput.Y, true);
+                Check(text(tray.Read()) == "pad Y+", "press");
+                playnite.Ui.Run(() => session.ControllerLost());
+                Check(text(tray.Read()) == "pad Y-", "a lost controller releases");
+
+                tray.Send("{\"type\":\"panel\",\"open\":false}");
+                Check(Until(() => !session.PanelOpen), "panel closed");
+                button(ControllerInput.A, true);
+                button(ControllerInput.A, false);
+                Check(tray.Read(300) == null, "nothing after it closes");
+                session.Dispose();
+            }
+
             playnite.Ui.Dispose();
         }
 

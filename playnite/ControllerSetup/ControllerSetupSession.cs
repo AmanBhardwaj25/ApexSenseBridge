@@ -22,6 +22,7 @@ namespace ApexSense.ControllerSetup
         private readonly LibrarySnapshot snapshot;
         private readonly PipeClient pipe;
         private readonly HoldShortcut shortcut;
+        private readonly PadForwarder pad = new PadForwarder();
         private readonly object stateLock = new object();
         private readonly Dictionary<Guid, int?> running = new Dictionary<Guid, int?>();
         private Guid? selected;
@@ -116,8 +117,15 @@ namespace ApexSense.ControllerSetup
         }
 
         // Called on Playnite's UI thread.
-        public void Button(ControllerInput button, ControllerInputState state)
+        public void Button(ControllerInput button, ControllerInputState state, int controller = 0)
         {
+            // The Tray's panel cannot read every controller itself.
+            var down = state == ControllerInputState.Pressed;
+            if (pad.Changed(controller, button, down) && panelOpen)
+            {
+                pipe.Send(Messages.Pad(button.ToString(), down));
+            }
+
             if (state == ControllerInputState.Released)
             {
                 shortcut.Release(button);
@@ -131,9 +139,16 @@ namespace ApexSense.ControllerSetup
             }
         }
 
-        public void ControllerLost()
+        public void ControllerLost(int controller = 0)
         {
             shortcut.Cancel();
+            foreach (var button in pad.Lost(controller))
+            {
+                if (panelOpen)
+                {
+                    pipe.Send(Messages.Pad(button.ToString(), false));
+                }
+            }
         }
 
         // On the UI thread, after the button has stayed down.

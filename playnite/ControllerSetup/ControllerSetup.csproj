@@ -44,6 +44,7 @@
     <Compile Include="HoldShortcut.cs" />
     <Compile Include="LibrarySnapshot.cs" />
     <Compile Include="Messages.cs" />
+    <Compile Include="PadForwarder.cs" />
     <Compile Include="PipeClient.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />
   </ItemGroup>

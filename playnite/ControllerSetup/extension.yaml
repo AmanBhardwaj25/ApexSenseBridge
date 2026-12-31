@@ -1,6 +1,6 @@
 Id: ApexSense_ControllerSetup_6b0c1f4e-2d8a-4f57-9a3c-7e51d0b9c842
 Name: ApexSense Controller Setup
 Author: ApexSenseBridge contributors
-Version: 0.1.0
+Version: 0.2.0
 Module: ApexSenseControllerSetup.dll
 Type: GenericPlugin

@@ -33,6 +33,11 @@ namespace ApexSense.ControllerSetup
             return new Dictionary<string, object> { { "type", "selected" }, { "id", id?.ToString() } };
         }
 
+        public static object Pad(string button, bool down)
+        {
+            return new Dictionary<string, object> { { "type", "pad" }, { "button", button }, { "down", down } };
+        }
+
         public static object Bye()
         {
             return new Dictionary<string, object> { { "type", "bye" } };
