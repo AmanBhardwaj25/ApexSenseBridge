@@ -5,7 +5,7 @@
     <sys:String x:Key="LOCApexSetupMenuItem">Controller settings</sys:String>
     <sys:String x:Key="LOCApexSetupTrayNotRunning">ApexSense Tray is not running. Start it to change controller settings.</sys:String>
     <sys:String x:Key="LOCApexSetupHoldLabel">Hold this button to open controller settings for the selected game</sys:String>
-    <sys:String x:Key="LOCApexSetupHoldHelp">Hold for half a second. It works only while Playnite is the active window. The default, right stick up, does nothing else in fullscreen mode.</sys:String>
+    <sys:String x:Key="LOCApexSetupHoldHelp">Optional: the game menu has the same entry under Extensions. Hold for half a second. It works only while Playnite is the active window. Right stick up does nothing else in fullscreen mode.</sys:String>
     <sys:String x:Key="LOCApexSetupButtonNone">Off</sys:String>
     <sys:String x:Key="LOCApexSetupButtonRightStickUp">Right stick up</sys:String>
     <sys:String x:Key="LOCApexSetupButtonRightStickDown">Right stick down</sys:String>

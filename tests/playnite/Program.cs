@@ -27,7 +27,7 @@ namespace ControllerSetupTests
             foreach (var test in new Action[]
             {
                 Paths, SnapshotContent, SnapshotRewrite, SnapshotDebounce, SnapshotLargeLibrary,
-                DataFolderOverride, PipeName, NoTray, PipeMessages, PipeFaults, HoldButton, PluginSurface, PadRepeats, PadMessages
+                DataFolderOverride, PipeName, NoTray, PipeMessages, PipeFaults, HoldButton, PluginSurface, PadRepeats, PadMessages, MenuOpen
             })
             {
                 try
@@ -623,6 +623,46 @@ namespace ControllerSetupTests
             playnite.Ui.Dispose();
         }
 
+        private static void MenuOpen()
+        {
+            var playnite = new FakePlaynite();
+            var name = NewPipe();
+            var session = Session(playnite, name, () => ControllerInput.None);
+            var id = Guid.NewGuid();
+            Action<ControllerInput, bool> button = (input, down) => playnite.Ui.Run(() => session.Button(input,
+                down ? ControllerInputState.Pressed : ControllerInputState.Released));
+            using (var tray = new FakeTray(name))
+            {
+                playnite.Ui.Run(session.Start);
+                Check(tray.Accept() && Is(tray.Read(), "hello"), "connects");
+
+                // Playnite runs the entry, then reports the press that chose it.
+                playnite.Ui.Run(() =>
+                {
+                    session.OpenFromMenu(id);
+                    session.Button(ControllerInput.A, ControllerInputState.Pressed);
+                });
+                Check(tray.Read(400) == null, "waits while the button is down");
+                button(ControllerInput.A, false);
+                var open = tray.Read();
+                Check(Is(open, "open") && (string)open["id"] == id.ToString(), "opens once it is up");
+
+                // By mouse or keyboard no button is involved.
+                playnite.Ui.Run(() => session.OpenFromMenu(id));
+                Check(Is(tray.Read(), "open"), "opens without a controller");
+
+                button(ControllerInput.B, true);
+                var watch = Stopwatch.StartNew();
+                playnite.Ui.Run(() => session.OpenFromMenu(id));
+                Check(Is(tray.Read(4000), "open") && watch.ElapsedMilliseconds >= 1900,
+                    "a release that never arrives does not block it");
+                Check(tray.Read(300) == null, "asked once");
+                session.Dispose();
+            }
+
+            playnite.Ui.Dispose();
+        }
+
         private static void PluginSurface()
         {
             var playnite = new FakePlaynite { FilesFolder = Folder("plugin") };
@@ -646,15 +686,22 @@ namespace ControllerSetupTests
                 plugin.OnGameSelected(new OnGameSelectedEventArgs(null, null));
 
                 var settings = (ControllerSetupSettings)plugin.GetSettings(false);
-                Check(settings.HoldButton == ControllerInput.RightStickUp, "default button");
+                Check(settings.HoldButton == ControllerInput.None, "off by default");
                 Check(settings.Choices.Any(c => c.Button == ControllerInput.None), "off can be chosen");
                 Check(plugin.GetSettingsView(false) != null, "settings view loads");
                 plugin.Dispose();
             });
             Check(ControllerSetupSettings.Parse("Back") == ControllerInput.Back, "saved button");
             Check(ControllerSetupSettings.Parse("None") == ControllerInput.None, "saved off");
-            Check(ControllerSetupSettings.Parse("junk") == ControllerInput.RightStickUp, "unknown value");
-            Check(ControllerSetupSettings.Parse("A") == ControllerInput.RightStickUp, "button that is not offered");
+            Check(ControllerSetupSettings.Parse("junk") == ControllerInput.None, "unknown value");
+            Check(ControllerSetupSettings.Parse("A") == ControllerInput.None, "button that is not offered");
+            Func<string, int, ControllerInput> saved = (button, version) => ControllerSetupSettings.Saved(
+                new ControllerSetupOptions { HoldButton = button, Version = version });
+            Check(ControllerSetupSettings.Saved(null) == ControllerInput.None, "nothing saved");
+            Check(saved("RightStickUp", 0) == ControllerInput.None, "the old default becomes off");
+            Check(saved("RightStickUp", 1) == ControllerInput.RightStickUp, "chosen again, it stays");
+            Check(saved("Back", 0) == ControllerInput.Back && saved("None", 0) == ControllerInput.None,
+                "other choices stay");
             playnite.Ui.Dispose();
         }
 

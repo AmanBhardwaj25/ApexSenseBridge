@@ -121,7 +121,7 @@ namespace ApexSense.ControllerSetup
                 new GameMenuItem
                 {
                     Description = PlayniteApi.Resources.GetString("LOCApexSetupMenuItem"),
-                    Action = _ => Guard(() => session?.Open(id))
+                    Action = _ => Guard(() => session?.OpenFromMenu(id))
                 }
             };
         }

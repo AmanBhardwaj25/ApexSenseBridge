@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Windows;
@@ -15,6 +16,8 @@ namespace ApexSense.ControllerSetup
     internal sealed class ControllerSetupSession : IDisposable
     {
         internal const string NotificationId = "apexsense-controller-setup-tray";
+        private const int SettleMs = 100;
+        private const int SettleLimitMs = 2000;
 
         private readonly IPlayniteAPI api;
         private readonly Func<ControllerInput> holdButton;
@@ -26,6 +29,7 @@ namespace ApexSense.ControllerSetup
         private readonly object stateLock = new object();
         private readonly Dictionary<Guid, int?> running = new Dictionary<Guid, int?>();
         private Guid? selected;
+        private DispatcherTimer opening;
         private volatile bool panelOpen;
         private bool disposed;
 
@@ -70,6 +74,7 @@ namespace ApexSense.ControllerSetup
             api.Database.Games.ItemCollectionChanged -= OnGamesAddedOrRemoved;
             api.Database.Games.ItemUpdated -= OnGamesUpdated;
             shortcut.Cancel();
+            opening?.Stop();
             snapshot?.Dispose();
             pipe.Dispose();
         }
@@ -114,6 +119,31 @@ namespace ApexSense.ControllerSetup
         public void Open(Guid id)
         {
             pipe.Open(id);
+        }
+
+        // From a menu entry, on the UI thread. Playnite reports the press that chose the entry only after
+        // the entry's action, so the panel is asked for once every button is up again.
+        public void OpenFromMenu(Guid id)
+        {
+            opening?.Stop();
+            var waited = Stopwatch.StartNew();
+            var timer = new DispatcherTimer(DispatcherPriority.Normal, ui)
+            {
+                Interval = TimeSpan.FromMilliseconds(SettleMs)
+            };
+            timer.Tick += (sender, args) => Safe(() =>
+            {
+                // The limit covers a release that never arrives.
+                if (pad.AnyHeld && waited.ElapsedMilliseconds < SettleLimitMs)
+                {
+                    return;
+                }
+
+                timer.Stop();
+                Open(id);
+            });
+            opening = timer;
+            timer.Start();
         }
 
         // Called on Playnite's UI thread.

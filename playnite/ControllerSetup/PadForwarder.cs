@@ -21,6 +21,8 @@ namespace ApexSense.ControllerSetup
             this.clock = clock ?? (() => watch.ElapsedMilliseconds);
         }
 
+        public bool AnyHeld { get { return held.Count > 0; } }
+
         // False for a repeat of a press already seen.
         public bool Changed(int controller, ControllerInput button, bool down)
         {

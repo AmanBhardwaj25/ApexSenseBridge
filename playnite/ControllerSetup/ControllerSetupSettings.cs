@@ -10,6 +10,9 @@ namespace ApexSense.ControllerSetup
     {
         // Text, so an unknown value from another version does not lose the file.
         public string HoldButton { get; set; }
+
+        // 0 in files saved while right stick up was the default.
+        public int Version { get; set; }
     }
 
     public sealed class HoldButtonChoice
@@ -21,8 +24,9 @@ namespace ApexSense.ControllerSetup
 
     public sealed class ControllerSetupSettings : ObservableObject, ISettings
     {
-        // Playnite's fullscreen mode binds nothing to the right stick's directions.
-        internal const ControllerInput DefaultHoldButton = ControllerInput.RightStickUp;
+        // Off: the entry in the game menu is the usual way in.
+        internal const ControllerInput DefaultHoldButton = ControllerInput.None;
+        private const int CurrentVersion = 1;
 
         private static readonly ControllerInput[] Offered =
         {
@@ -51,7 +55,7 @@ namespace ApexSense.ControllerSetup
                 LogManager.GetLogger().Error(exception, "Could not load ApexSense Controller Setup settings.");
             }
 
-            holdButton = edited = Parse(saved?.HoldButton);
+            holdButton = edited = Saved(saved);
             Choices = Offered.Select(button => new HoldButtonChoice
             {
                 Button = button,
@@ -76,6 +80,15 @@ namespace ApexSense.ControllerSetup
             return Enum.TryParse(value, out button) && Offered.Contains(button) ? button : DefaultHoldButton;
         }
 
+        // A saved old default is not a choice; anything else is.
+        internal static ControllerInput Saved(ControllerSetupOptions saved)
+        {
+            var button = Parse(saved?.HoldButton);
+            return saved != null && saved.Version < CurrentVersion && button == ControllerInput.RightStickUp
+                ? DefaultHoldButton
+                : button;
+        }
+
         public void BeginEdit()
         {
             EditedHoldButton = holdButton;
@@ -89,7 +102,8 @@ namespace ApexSense.ControllerSetup
         public void EndEdit()
         {
             holdButton = edited;
-            plugin.SavePluginSettings(new ControllerSetupOptions { HoldButton = holdButton.ToString() });
+            plugin.SavePluginSettings(
+                new ControllerSetupOptions { HoldButton = holdButton.ToString(), Version = CurrentVersion });
         }
 
         public bool VerifySettings(out List<string> errors)
