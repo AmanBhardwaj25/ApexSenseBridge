@@ -154,6 +154,7 @@ namespace ApexSenseBridgeTray
             }
 
             LocalizationManager.LanguageChanged += OnLanguageChanged;
+            InitializeControllerSetup();
         }
 
         private void PostToUi(Action action)
@@ -209,6 +210,7 @@ namespace ApexSenseBridgeTray
                     UpdateDetailPane();
                     UpdateControllerStatus(lastControllerStatus);
                     UpdateContextualGamepadHints();
+                    RefreshControllerSetup();
                 }
                 catch { }
             });
@@ -332,15 +334,14 @@ namespace ApexSenseBridgeTray
                 else SetLearnedToolbarNav(0);
             }
             else if (currentTabIndex == 3) SetSettingsNav(settingsCol, settingsCol == 0 ? settingsRow0 : settingsRow1);
+            else if (currentTabIndex == SetupTab) FocusControllerSetup();
         }
 
         private void OnGamepadTabCycle(int delta)
         {
             ClearAllNavHighlights();
-            int next = currentTabIndex + delta;
-            if (next < 0) next = 3;
-            else if (next > 3) next = 0;
-            SetCurrentTab(next);
+            int position = Array.IndexOf(TabOrder, currentTabIndex);
+            SetCurrentTab(TabOrder[(position + delta + TabOrder.Length) % TabOrder.Length]);
             if (isGamepadMode) InitTabNavigation();
         }
 
@@ -739,6 +740,7 @@ namespace ApexSenseBridgeTray
         // --- Directional Input ---
         private void OnGamepadUp()
         {
+                if (TryMoveSetupFocus(FocusNavigationDirection.Up)) return;
                 if (TryMoveBackButtonFocus(-1)) return;
                 if (TryMoveAddCustomFocus(-1)) return;
                 if (currentTabIndex == 0)
@@ -772,6 +774,7 @@ namespace ApexSenseBridgeTray
 
         private void OnGamepadDown()
         {
+                if (TryMoveSetupFocus(FocusNavigationDirection.Down)) return;
                 if (TryMoveBackButtonFocus(1)) return;
                 if (TryMoveAddCustomFocus(1)) return;
                 if (currentTabIndex == 0)
@@ -809,6 +812,7 @@ namespace ApexSenseBridgeTray
 
         private void OnGamepadLeft()
         {
+                if (TryMoveSetupFocus(FocusNavigationDirection.Left)) return;
                 LeaveAddCustomFocus();
                 if (TryBackButtonLeft()) return;
                 if (currentTabIndex == 0)
@@ -850,6 +854,7 @@ namespace ApexSenseBridgeTray
 
         private void OnGamepadRight()
         {
+                if (TryMoveSetupFocus(FocusNavigationDirection.Right)) return;
                 LeaveAddCustomFocus();
                 if (TryBackButtonRight()) return;
                 if (currentTabIndex == 0)
@@ -891,6 +896,7 @@ namespace ApexSenseBridgeTray
 
         private void OnGamepadAction(GamepadButtonAction action)
         {
+                if (TrySetupAction(action)) return;
                 switch (action)
                 {
                     case GamepadButtonAction.Back:
@@ -974,6 +980,8 @@ namespace ApexSenseBridgeTray
             bool ctrl = (Keyboard.Modifiers & ModifierKeys.Control) != 0;
             bool shift = (Keyboard.Modifiers & ModifierKeys.Shift) != 0;
             bool inTextBox = Keyboard.FocusedElement is TextBox;
+            // The setup screen uses ordinary keyboard focus.
+            if (HandleSetupKey(e, key, ctrl, shift)) return;
             // A back-button control focused with the mouse or Tab keeps its own keys.
             if (BackButtonControlOwnsKey(key)) return;
 
@@ -1160,6 +1168,11 @@ namespace ApexSenseBridgeTray
 
         private void OnGamepadScroll(double deltaY)
         {
+            if (currentTabIndex == SetupTab)
+            {
+                SetupView.Scroll(deltaY);
+                return;
+            }
             if (currentTabIndex == 0)
             {
                 if (dashboardFeaturedGames.Count > 0 && ScrollDashboardShelf != null)
@@ -1197,15 +1210,17 @@ namespace ApexSenseBridgeTray
             if (NavTabCertified != null) NavTabCertified.IsChecked = (index == 1);
             if (NavTabLearned != null) NavTabLearned.IsChecked = (index == 2);
             if (NavTabSettings != null) NavTabSettings.IsChecked = (index == 3);
+            if (NavTabSetup != null) NavTabSetup.IsChecked = (index == SetupTab);
 
             if (PanelDashboard != null) PanelDashboard.Visibility = (index == 0) ? Visibility.Visible : Visibility.Collapsed;
             if (PanelCertifiedGames != null) PanelCertifiedGames.Visibility = (index == 1) ? Visibility.Visible : Visibility.Collapsed;
             if (PanelLearnedExecutables != null) PanelLearnedExecutables.Visibility = (index == 2) ? Visibility.Visible : Visibility.Collapsed;
             if (ScrollSettings != null) ScrollSettings.Visibility = (index == 3) ? Visibility.Visible : Visibility.Collapsed;
+            UpdateControllerSetupTab(changed);
             UpdateContextualGamepadHints();
             if (changed)
             {
-                FrameworkElement[] panels = { PanelDashboard, PanelCertifiedGames, PanelLearnedExecutables, ScrollSettings };
+                FrameworkElement[] panels = { PanelDashboard, PanelCertifiedGames, PanelLearnedExecutables, ScrollSettings, PanelControllerSetup };
                 AnimatePanelIn(panels[index]);
             }
 
@@ -1259,6 +1274,7 @@ namespace ApexSenseBridgeTray
             else if (NavTabCertified != null && NavTabCertified.IsChecked == true) SetCurrentTab(1);
             else if (NavTabLearned != null && NavTabLearned.IsChecked == true) SetCurrentTab(2);
             else if (NavTabSettings != null && NavTabSettings.IsChecked == true) SetCurrentTab(3);
+            else if (NavTabSetup != null && NavTabSetup.IsChecked == true) SetCurrentTab(SetupTab);
         }
 
         private void OnJumpToGamesClick(object sender, MouseButtonEventArgs e)
@@ -4102,6 +4118,7 @@ namespace ApexSenseBridgeTray
             dashboardFeaturedGames.Clear();
             CoverCacheService.ClearMemoryCache();
             gamepadNav?.Dispose();
+            CloseControllerSetup();
             base.OnClosed(e);
         }
 

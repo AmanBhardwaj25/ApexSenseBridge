@@ -51,7 +51,8 @@ namespace ApexSenseBridgeTray.Services
             {
                 case "pad":
                     // Mute is an output only: it is not among the sources.
-                    return parts.Length <= 2 && parts.All(p => p == Mute || (Sources.Contains(p) && !IsBackButton(p)))
+                    return parts.Length <= 2 && parts.Distinct().Count() == parts.Length &&
+                           parts.All(p => p == Mute || (Sources.Contains(p) && !IsBackButton(p)))
                         ? null : "Controller actions take one or two buttons other than M1 to M4.";
                 case "key":
                     ushort vk;

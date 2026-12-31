@@ -160,7 +160,8 @@
                 </Border>
 
                 <!-- ═══ 2. CONSOLE TABS (LB / RB) ═══ -->
-                <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="26,8,26,14">
+                <StackPanel Grid.Row="1">
+                <StackPanel Orientation="Horizontal" Margin="26,8,26,14">
                     <Border x:Name="HintBumperLeft" Style="{StaticResource GamepadBadgePill}" Margin="0,0,18,4" Visibility="Collapsed">
                         <TextBlock Text="LB" Style="{StaticResource GamepadBadgeText}"/>
                     </Border>
@@ -183,6 +184,9 @@
                                        Foreground="{DynamicResource TextMuted}" Margin="6,0,0,0" VerticalAlignment="Top"/>
                         </StackPanel>
                     </RadioButton>
+                    <RadioButton x:Name="NavTabSetup" Style="{StaticResource NavSegmentButton}" Checked="OnNavTabChanged">
+                        <TextBlock Text="{DynamicResource Loc_NavControllerSetup}"/>
+                    </RadioButton>
                     <RadioButton x:Name="NavTabSettings" Style="{StaticResource NavSegmentButton}" Checked="OnNavTabChanged">
                         <TextBlock Text="{DynamicResource Loc_NavSettings}"/>
                     </RadioButton>
@@ -191,9 +195,17 @@
                         <TextBlock Text="RB" Style="{StaticResource GamepadBadgeText}"/>
                     </Border>
                 </StackPanel>
+                <!-- Flydigi Space Station running during a session; see GameListWindow.ControllerSetup.cs -->
+                <Border x:Name="PnlSpaceStation" Visibility="Collapsed" Margin="26,-6,26,10" Padding="14,7" CornerRadius="10" Background="#33F59E0B">
+                    <TextBlock Text="{DynamicResource Loc_SpaceStationRunning}" FontSize="12" Foreground="#FDE68A" TextWrapping="Wrap"/>
+                </Border>
+                </StackPanel>
 
                 <!-- ═══ 3. CONTENT ═══ -->
                 <Grid Grid.Row="2">
+
+                    <!-- ────────── CONTROLLER SETUP (built from code) ────────── -->
+                    <Grid x:Name="PanelControllerSetup" Visibility="Collapsed" Margin="26,0,26,4"/>
 
                     <!-- ────────── TAB 0 : HOME ────────── -->
                     <Grid x:Name="PanelDashboard" Visibility="Visible" Margin="26,0,26,4">
@@ -869,17 +881,16 @@
                                                       AutomationProperties.Name="{DynamicResource Loc_ControllerType}"/>
                                         </StackPanel>
 
-                                        <!-- APEX 4 back buttons; rows are built in GameListWindow.BackButtons.cs -->
+                                        <!-- APEX 4 buttons; the mappings are edited on the Controller setup tab -->
                                         <StackPanel Margin="6,0,6,18">
                                             <TextBlock Text="{DynamicResource Loc_BackButtons}"
                                                        FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource TextMuted}" Margin="0,0,0,4"/>
                                             <TextBlock Text="{DynamicResource Loc_BackButtonsHint}" TextWrapping="Wrap"
                                                        FontSize="11" Foreground="{DynamicResource TextMuted}" Margin="0,0,0,8"/>
-                                            <StackPanel x:Name="PnlBackButtonRows"/>
-                                            <Button x:Name="BtnClearBackButtons" Style="{StaticResource BtnSecondary}" HorizontalAlignment="Left"
-                                                    FontSize="11.5" Margin="0,4,0,0" Click="OnClearBackButtonsClick">
-                                                <TextBlock Text="{DynamicResource Loc_BackButtonsClear}" FontSize="11.5"/>
-                                            </Button>
+                                            <TextBlock x:Name="TxtBackButtonSummary" TextWrapping="Wrap" FontSize="12"
+                                                       Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,8"/>
+                                            <Button x:Name="BtnOpenControllerSetup" Style="{StaticResource BtnSecondary}" HorizontalAlignment="Left"
+                                                    FontSize="11.5" Content="{DynamicResource Loc_Setup_OpenButton}" Click="OnOpenControllerSetupClick"/>
                                         </StackPanel>
 
                                         <StackPanel x:Name="PnlGameExecutable">

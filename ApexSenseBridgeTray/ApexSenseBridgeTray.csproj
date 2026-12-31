@@ -69,6 +69,10 @@
       <Generator>MSBuild:Compile</Generator>
       <SubType>Designer</SubType>
     </Page>
+    <Page Include="ControllerSetup\SetupStyles.xaml">
+      <SubType>Designer</SubType>
+      <Generator>MSBuild:Compile</Generator>
+    </Page>
     <Page Include="Themes\ConsoleTheme.xaml">
       <Generator>MSBuild:Compile</Generator>
       <SubType>Designer</SubType>
@@ -152,6 +156,25 @@
       <DependentUpon>GameListWindow.xaml</DependentUpon>
     </Compile>
     <Compile Include="ControllerNoticeWindow.cs" />
+    <Compile Include="ControllerSetup\SetupText.cs" />
+    <Compile Include="ControllerSetup\SetupModel.cs" />
+    <Compile Include="ControllerSetup\PickerState.cs" />
+    <Compile Include="ControllerSetup\SetupLogic.cs" />
+    <Compile Include="ControllerSetup\KeyboardLayout.cs" />
+    <Compile Include="ControllerSetup\SetupUi.cs" />
+    <Compile Include="ControllerSetup\PadDrawing.cs" />
+    <Compile Include="ControllerSetup\PadStage.cs" />
+    <Compile Include="ControllerSetup\InputChooser.cs" />
+    <Compile Include="ControllerSetup\KeyCaptureHook.cs" />
+    <Compile Include="ControllerSetup\ActionPickerWindow.cs" />
+    <Compile Include="ControllerSetup\ControllerSetupView.cs" />
+    <Compile Include="ControllerSetup\ControllerSetupView.Buttons.cs" />
+    <Compile Include="ControllerSetup\ControllerSetupView.Combos.cs" />
+    <Compile Include="ControllerSetup\ControllerSetupView.Mappings.cs" />
+    <Compile Include="ControllerSetup\ControllerSetupView.Sticks.cs" />
+    <Compile Include="GameListWindow.ControllerSetup.cs">
+      <DependentUpon>GameListWindow.xaml</DependentUpon>
+    </Compile>
     <Compile Include="Models\CustomApp.cs" />
     <Compile Include="Services\CustomAppRules.cs" />
     <Compile Include="Services\CustomAppPrivacy.cs" />

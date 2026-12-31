@@ -31,6 +31,7 @@
   <ItemGroup>
     <Compile Include="tray_learning_tests.cs" />
     <Compile Include="tray_remap_tests.cs" />
+    <Compile Include="tray_setup_tests.cs" />
     <Compile Include="update_package_tests.cs" />
     <Compile Include="..\ApexSenseBridgeTray\Services\SessionRecoveryState.cs" />
     <Compile Include="..\ApexSenseBridgeTray\Services\StartRetryPolicy.cs" />
@@ -126,6 +127,21 @@
     </Compile>
     <Compile Include="..\ApexSenseBridgeTray\Common\CoverDecodeSize.cs">
       <Link>Production\CoverDecodeSize.cs</Link>
+    </Compile>
+    <Compile Include="..\ApexSenseBridgeTray\ControllerSetup\SetupText.cs">
+      <Link>Production\SetupText.cs</Link>
+    </Compile>
+    <Compile Include="..\ApexSenseBridgeTray\ControllerSetup\SetupModel.cs">
+      <Link>Production\SetupModel.cs</Link>
+    </Compile>
+    <Compile Include="..\ApexSenseBridgeTray\ControllerSetup\PickerState.cs">
+      <Link>Production\PickerState.cs</Link>
+    </Compile>
+    <Compile Include="..\ApexSenseBridgeTray\ControllerSetup\SetupLogic.cs">
+      <Link>Production\SetupLogic.cs</Link>
+    </Compile>
+    <Compile Include="..\ApexSenseBridgeTray\ControllerSetup\KeyboardLayout.cs">
+      <Link>Production\KeyboardLayout.cs</Link>
     </Compile>
     <Compile Include="..\shared\InstallLocator.cs">
       <Link>Production\InstallLocator.cs</Link>

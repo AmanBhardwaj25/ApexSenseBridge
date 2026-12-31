@@ -29,6 +29,7 @@ internal static partial class TrayLearningTests
         TestMappingChannelHeldRelease();
         TestRemappingCoordinator(root);
         TestFocusDebounce();
+        RunSetupTests();
     }
 
     private static void TestDataFolderIsolation()

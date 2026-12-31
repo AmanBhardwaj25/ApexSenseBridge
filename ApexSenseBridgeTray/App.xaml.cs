@@ -838,6 +838,7 @@ namespace ApexSenseBridgeTray
                                 sessionManager, monitorService, updateChecker,
                                 initialTab: "dashboard");
                             dashboardWindow.Profiles = profiles;
+                            dashboardWindow.Remapping = remapping;
 
                             dashboardWindow.Closed += (s, e) =>
                             {

@@ -1,4 +1,5 @@
 using ApexSenseBridgeTray.Common;
+using ApexSenseBridgeTray.ControllerSetup;
 using ApexSenseBridgeTray.Models;
 using ApexSenseBridgeTray.Services;
 using System;
@@ -11,24 +12,18 @@ using System.Windows.Input;
 
 namespace ApexSenseBridgeTray
 {
-    // "Back buttons" section of the game details page.
+    // The buttons section of the game details page: a summary and the way into
+    // the Controller setup tab. Also the focus ring of that page's right side.
     public partial class GameListWindow
     {
-        // Rows as the buttons sit on an APEX 4 held normally, back facing away:
-        // top left, top right, bottom left, bottom right.
-        private static readonly string[] BackButtonRowOrder = { "M4", "M3", "M2", "M1" };
-        private ComboBox[] backButtonCombos;
-        private TextBlock[] backButtonLabels;
-        // The game the dropdowns were filled for; edits are saved to this one.
-        private string backButtonGame;
-        private string backButtonTitle;
-        private bool updatingBackButtons;
-        // Focus-ring row: -1 outside the section, then one per button, then "Clear all".
+        // Focus-ring row: -1 outside the section, then one per control.
         private int backButtonNavIndex = -1;
         private FrameworkElement backButtonNavElement;
         // A dropdown opened from the controller saves only once the choice is confirmed.
         private ComboBox browsingBackButton;
         private int browsingBackButtonStart;
+        // The game the summary was written for.
+        private string summaryGame;
 
         private ProfileToolset profiles;
 
@@ -39,118 +34,40 @@ namespace ApexSenseBridgeTray
             set { profiles = value; }
         }
 
-        private sealed class BackButtonOption
-        {
-            public string Action { get; set; }
-            public string Label { get; set; }
-        }
-
-        // The one place that names a row: physical position, then M-number.
-        private static string BackButtonRowLabel(string button)
-        {
-            return LocalizationManager.Get("Loc_BackButtonPosition_" + button);
-        }
-
-        private void EnsureBackButtonRows()
-        {
-            if (backButtonCombos != null) return;
-            backButtonCombos = new ComboBox[BackButtonRowOrder.Length];
-            backButtonLabels = new TextBlock[BackButtonRowOrder.Length];
-            for (int i = 0; i < backButtonCombos.Length; i++)
-            {
-                // The label sits above its dropdown: translated positions are long.
-                var row = new StackPanel { Margin = new Thickness(0, 0, 0, 8) };
-                var label = new TextBlock
-                {
-                    Style = (Style)FindResource("RowLabel"),
-                    FontSize = 12,
-                    Margin = new Thickness(2, 0, 0, 4)
-                };
-                var combo = new ComboBox
-                {
-                    Style = (Style)FindResource("ExecutableCombo"),
-                    DisplayMemberPath = "Label",
-                    Tag = BackButtonRowOrder[i]
-                };
-                combo.SelectionChanged += OnBackButtonSelectionChanged;
-                combo.DropDownClosed += OnBackButtonDropDownClosed;
-                row.Children.Add(label);
-                row.Children.Add(combo);
-                PnlBackButtonRows.Children.Add(row);
-                backButtonLabels[i] = label;
-                backButtonCombos[i] = combo;
-            }
-        }
-
         private void UpdateBackButtonPanel()
         {
             var game = SelectedGame;
-            if (PnlBackButtonRows == null || settings == null || game == null) return;
-            EnsureBackButtonRows();
-            bool sameGame = string.Equals(backButtonGame, game.Normalized, StringComparison.Ordinal);
-            // Do not replace the items under an open dropdown.
-            if (sameGame && backButtonCombos.Any(combo => combo.IsDropDownOpen)) return;
-            if (!sameGame) LeaveBackButtonNavigation(false);
-            backButtonGame = game.Normalized;
-            backButtonTitle = game.SettingsTitle;
-
-            var mapping = Profiles.GetBackButtons(game.Normalized);
-            var options = BackButtonMapping.ActionNames.Select(action => new BackButtonOption
-            {
-                Action = action,
-                Label = LocalizationManager.Get("Loc_BackButtonAction_" + action)
-            }).ToArray();
-            for (int i = 0; i < backButtonCombos.Length; i++)
-            {
-                backButtonLabels[i].Text = BackButtonRowLabel(BackButtonRowOrder[i]);
-                System.Windows.Automation.AutomationProperties.SetName(backButtonCombos[i], backButtonLabels[i].Text);
-            }
-            updatingBackButtons = true;
-            try
-            {
-                foreach (var combo in backButtonCombos)
-                {
-                    combo.ItemsSource = options;
-                    combo.SelectedIndex = Array.IndexOf(
-                        BackButtonMapping.ActionNames, mapping.GetAction((string)combo.Tag));
-                }
-            }
-            finally { updatingBackButtons = false; }
+            if (TxtBackButtonSummary == null || settings == null || game == null) return;
+            if (!string.Equals(summaryGame, game.Normalized, StringComparison.Ordinal)) LeaveBackButtonNavigation(false);
+            summaryGame = game.Normalized;
+            TxtBackButtonSummary.Text = MappingSummary(game.Normalized);
         }
 
-        private void OnBackButtonSelectionChanged(object sender, SelectionChangedEventArgs e)
+        // The first mappings in words, and how many there are.
+        private string MappingSummary(string appKey)
         {
-            if (updatingBackButtons || ReferenceEquals(sender, browsingBackButton)) return;
-            SaveBackButtons();
+            var profile = Profiles.HasProfile(appKey) ? Profiles.Read(appKey) : null;
+            if (profile == null || profile.Mappings.Count == 0) return LocalizationManager.Get("Loc_Setup_SummaryNone");
+            var mode = settings.GetModeButton();
+            var text = new SetupText(LocalizationManager.Get, settings.EffectiveControllerType(appKey),
+                mode == ControllerTypes.ModeButtonOff ? null : mode);
+            var rows = SetupModel.Rows(profile, text).Where(r => !r.BuiltIn).ToList();
+            var lines = rows.Take(4).Select(r => r.Control + ": " + r.Does).ToList();
+            if (rows.Count > lines.Count) lines.Add(text.Format("Loc_Setup_SummaryMore", rows.Count - lines.Count));
+            return string.Join(Environment.NewLine, lines.ToArray());
+        }
+
+        private void OnOpenControllerSetupClick(object sender, RoutedEventArgs e)
+        {
+            var game = SelectedGame;
+            if (game != null) OpenControllerSetup(game.Normalized);
         }
 
         private void OnBackButtonDropDownClosed(object sender, EventArgs e)
         {
             if (!ReferenceEquals(sender, browsingBackButton)) return;
             browsingBackButton = null;
-            CommitCombo((ComboBox)sender);
-        }
-
-        // The controller type dropdown shares this section's navigation.
-        private void CommitCombo(ComboBox combo)
-        {
-            if (combo == CmbControllerType) SaveControllerType();
-            else SaveBackButtons();
-        }
-
-        private void SaveBackButtons(bool clearAll = false)
-        {
-            if (settings == null || backButtonGame == null) return;
-            var mapping = new BackButtonMapping();
-            foreach (var combo in backButtonCombos)
-            {
-                var option = combo.SelectedItem as BackButtonOption;
-                if (option != null) mapping.SetAction((string)combo.Tag, option.Action);
-            }
-            var result = Profiles.SetBackButtons(backButtonGame, backButtonTitle, mapping, clearAll);
-            if (result.Errors.Count > 0)
-                AppLog.WriteLine("tray_remap.log", "Back buttons: " + string.Join(" ", result.Errors.ToArray()));
-            PushBackButtons(backButtonGame, backButtonTitle);
+            SaveControllerType();
         }
 
         // Off the UI thread: submitting can wait for the tuning writer lock.
@@ -159,18 +76,6 @@ namespace ApexSenseBridgeTray
             var manager = sessionManager;
             var current = settings;
             if (manager != null) Task.Run(() => manager.ApplyLiveBackButtons(current, game, title));
-        }
-
-        private void OnClearBackButtonsClick(object sender, RoutedEventArgs e)
-        {
-            if (settings == null || backButtonGame == null) return;
-            updatingBackButtons = true;
-            try
-            {
-                foreach (var combo in backButtonCombos) combo.SelectedIndex = 0;
-            }
-            finally { updatingBackButtons = false; }
-            SaveBackButtons(true);
         }
 
         // ── Controller and arrow-key navigation ──
@@ -182,8 +87,7 @@ namespace ApexSenseBridgeTray
         {
             var elements = CustomNavElements().ToList();
             elements.Add(CmbControllerType);
-            elements.AddRange(backButtonCombos);
-            elements.Add(BtnClearBackButtons);
+            elements.Add(BtnOpenControllerSetup);
             return elements;
         }
 
@@ -204,7 +108,7 @@ namespace ApexSenseBridgeTray
             browsingBackButton = null;
             if (open != null)
             {
-                if (save) CommitCombo(open);
+                if (save) SaveControllerType();
                 open.IsDropDownOpen = false;
             }
             if (backButtonNavIndex < 0) return;
@@ -236,7 +140,7 @@ namespace ApexSenseBridgeTray
         private bool TryBackButtonRight()
         {
             if (InBackButtonSection()) return true;
-            if (currentTabIndex != 1 || SelectedGame == null || backButtonCombos == null ||
+            if (currentTabIndex != 1 || SelectedGame == null ||
                 (!SelectedGame.IsCustom && !IsApexProfileLocked()))
                 return false;
             SetBackButtonNav(0);
@@ -270,11 +174,6 @@ namespace ApexSenseBridgeTray
         private bool TryActivateBackButton()
         {
             if (!InBackButtonSection()) return false;
-            if (backButtonNavElement == BtnClearBackButtons)
-            {
-                OnClearBackButtonsClick(BtnClearBackButtons, null);
-                return true;
-            }
             if (backButtonNavElement == RowCustomBridge)
             {
                 ToggleCustomBridge();
@@ -308,18 +207,17 @@ namespace ApexSenseBridgeTray
             {
                 browsingBackButton = null;
                 combo.IsDropDownOpen = false;
-                CommitCombo(combo);
+                SaveControllerType();
             }
             return true;
         }
 
         private bool BackButtonControlOwnsKey(Key key)
         {
-            if (backButtonCombos == null || backButtonNavIndex >= 0) return false;
-            if (CmbControllerType.IsDropDownOpen || backButtonCombos.Any(combo => combo.IsDropDownOpen)) return true;
+            if (backButtonNavIndex >= 0) return false;
+            if (CmbControllerType.IsDropDownOpen) return true;
             return key != Key.Escape && key != Key.Tab && key != Key.F &&
-                   (CmbControllerType.IsKeyboardFocusWithin ||
-                    backButtonCombos.Any(combo => combo.IsKeyboardFocusWithin) || BtnClearBackButtons.IsKeyboardFocused);
+                   (CmbControllerType.IsKeyboardFocusWithin || BtnOpenControllerSetup.IsKeyboardFocused);
         }
     }
 }
