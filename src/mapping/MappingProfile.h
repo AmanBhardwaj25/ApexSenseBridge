@@ -1,0 +1,130 @@
+#pragma once
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace asb::mapping {
+
+// Position-based source names, in the bit order of the INPUT line.
+inline constexpr std::size_t kSourceCount = 22;
+inline constexpr std::size_t kStandardSourceCount = 18; // M1-M4 follow
+inline constexpr std::array<std::string_view, kSourceCount> kSourceNames{
+    "Cross", "Circle", "Square", "Triangle", "L1", "R1", "L2", "R2", "L3", "R3",
+    "Create", "Options", "PS", "TouchpadClick", "DpadUp", "DpadDown", "DpadLeft",
+    "DpadRight", "M1", "M2", "M3", "M4"};
+
+namespace source {
+inline constexpr unsigned kL1 = 4, kR1 = 5, kL2 = 6, kR2 = 7, kCreate = 10, kOptions = 11,
+                          kDpadUp = 14, kM1 = 18;
+}
+
+[[nodiscard]] constexpr std::uint32_t sourceBit(std::size_t index) noexcept {
+    return std::uint32_t{1} << index;
+}
+
+// A key code is a virtual key; number pad Enter is VK_RETURN with this bit.
+inline constexpr std::uint16_t kNumpadBit = 0x100;
+inline constexpr std::uint16_t kNumpadEnter = kNumpadBit | 0x0D;
+inline constexpr std::size_t kKeyCodeCount = 0x200;
+
+enum class Activator : std::uint8_t { Single, Long, Double, Triple, Start, Release };
+inline constexpr std::size_t kActivatorCount = 6;
+
+enum class ActionKind : std::uint8_t { None, Pad, Key, Mouse, Wheel, Run };
+enum class MouseButton : std::uint8_t { Left, Right, Middle, X1, X2 };
+enum class WheelDirection : std::uint8_t { Up, Down, Left, Right };
+
+inline constexpr std::array<std::string_view, 5> kMouseNames{
+    "left", "right", "middle", "x1", "x2"};
+inline constexpr std::array<std::string_view, 4> kWheelNames{"up", "down", "left", "right"};
+
+struct Action {
+    ActionKind kind = ActionKind::None;
+    std::uint32_t pad = 0; // source bits, standard buttons only
+    std::array<std::uint16_t, 6> keys{};
+    std::uint8_t keyCount = 0;
+    std::uint8_t code = 0; // MouseButton or WheelDirection
+    std::string runId;
+};
+
+struct Binding {
+    Action action;
+    std::uint16_t turboMs = 0;
+    bool toggle = false;
+    bool hold = false;
+    bool present = false;
+    // The button's normal function, kept because nothing replaces it.
+    bool implicit = false;
+};
+
+// One physical button, or a shortcut of 2-4 of them.
+struct Control {
+    std::uint32_t members = 0;
+    std::array<Binding, kActivatorCount> bindings{};
+
+    [[nodiscard]] const Binding& binding(Activator activator) const noexcept {
+        return bindings[static_cast<std::size_t>(activator)];
+    }
+    [[nodiscard]] bool has(Activator activator) const noexcept {
+        return binding(activator).present;
+    }
+    [[nodiscard]] bool timed() const noexcept {
+        return has(Activator::Long) || has(Activator::Double) || has(Activator::Triple);
+    }
+};
+
+struct Timing {
+    std::uint32_t longMs = 300;
+    std::uint32_t multiMs = 250;
+    std::uint32_t shortcutMs = 60;
+};
+
+using Curve = std::array<std::uint8_t, 8>; // x1,y1 .. x4,y4
+inline constexpr Curve kLinearCurve{20, 20, 40, 40, 60, 60, 80, 80};
+
+struct StickSettings {
+    int inner = 0;
+    int outer = 0;
+    int anti = 0;
+    int sensitivity = 100;
+    Curve curve = kLinearCurve;
+    bool invertX = false;
+    bool invertY = false;
+    int rotate = 0;
+
+    bool operator==(const StickSettings&) const = default;
+};
+
+struct TriggerSettings {
+    int start = 0;
+    int end = 100;
+    Curve curve = kLinearCurve;
+
+    bool operator==(const TriggerSettings&) const = default;
+};
+
+struct TuningSettings {
+    StickSettings left;
+    StickSettings right;
+    bool swapSticks = false;
+    TriggerSettings leftTrigger;
+    TriggerSettings rightTrigger;
+    int gyroSensitivity = 100;
+};
+
+struct Profile {
+    std::uint32_t revision = 0;
+    Timing timing;
+    // controls[0, kSourceCount) are the single buttons, the rest shortcuts.
+    std::vector<Control> controls;
+    // Sources with a mapping of their own or in a shortcut.
+    std::uint32_t managed = 0;
+    std::uint32_t shortcutMembers = 0;
+    TuningSettings tuning;
+};
+
+} // namespace asb::mapping

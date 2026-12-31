@@ -31,6 +31,11 @@ struct BridgeTelemetry {
     std::string controllerType = "dualsense";
     std::uint32_t controllerSwitches = 0;
     std::uint32_t controllerSwitchFailures = 0;
+    std::uint64_t mappingProfileLoads = 0;
+    std::uint64_t mappingProfileErrors = 0;
+    std::uint64_t mappingActionsFired = 0;
+    std::uint64_t mappingSendFailures = 0;
+    std::uint64_t mappingEmergencyStops = 0;
     unsigned int independentTriggerStartupRecoveries = 0;
     unsigned int independentTriggerRuntimeRecoveries = 0;
     unsigned int physicalReattaches = 0;

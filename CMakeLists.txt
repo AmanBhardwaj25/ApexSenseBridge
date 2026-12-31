@@ -34,6 +34,13 @@ add_library(asb_core STATIC
     src/dualsense/LightbarBridge.cpp
     src/dualsense/ViiperProtocol.cpp
     src/haptics/HapticProcessor.cpp
+    src/mapping/InputDispatcher.cpp
+    src/mapping/MappingEngine.cpp
+    src/mapping/MappingProtocol.cpp
+    src/mapping/MappingRuntime.cpp
+    src/mapping/ProfileParser.cpp
+    src/mapping/Tuning.cpp
+    src/platform/MappingPipeName.cpp
     src/platform/Apex6InputFusion.cpp
     src/platform/AudioEndpointProtection.cpp
     src/platform/CompetingHapticsEngines.cpp
@@ -60,6 +67,8 @@ target_include_directories(asb_core PUBLIC src)
 if(WIN32)
     target_sources(asb_core PRIVATE
         src/platform/windows/WindowsHidTransport.cpp
+        src/platform/windows/WindowsKeyboardMouseOutput.cpp
+        src/platform/windows/WindowsMappingPipe.cpp
         src/platform/windows/WindowsAudioEndpointProtection.cpp
         src/platform/windows/WindowsAudioRouting.cpp
         src/platform/windows/WindowsLibViiperVirtualDualSense.cpp
@@ -72,10 +81,11 @@ if(WIN32)
         src/platform/windows/WindowsSessionTuning.cpp
         src/platform/windows/WindowsViiperGamepad.cpp
     )
-    target_link_libraries(asb_core PRIVATE setupapi hid cfgmgr32 ws2_32 xinput ole32)
+    target_link_libraries(asb_core PRIVATE setupapi hid cfgmgr32 ws2_32 xinput ole32 advapi32 user32)
 else()
     target_sources(asb_core PRIVATE
         src/platform/UnsupportedHidTransport.cpp
+        src/platform/UnsupportedMappingPlatform.cpp
         src/platform/UnsupportedAudioEndpointProtection.cpp
         src/platform/UnsupportedAudioRouting.cpp
         src/platform/UnsupportedVirtualDualSense.cpp
@@ -498,6 +508,18 @@ if(BUILD_TESTING)
             target_compile_options(ApexSenseBridge_${name}_tests PRIVATE -Wall -Wextra -Wpedantic)
             find_package(Threads REQUIRED)
             target_link_libraries(ApexSenseBridge_${name}_tests PRIVATE Threads::Threads)
+        endif()
+        add_test(NAME ${name} COMMAND ApexSenseBridge_${name}_tests)
+    endforeach()
+
+    find_package(Threads REQUIRED)
+    foreach(name IN ITEMS mapping_parser mapping_engine mapping_tuning mapping_runtime)
+        add_executable(ApexSenseBridge_${name}_tests tests/test_${name}.cpp)
+        target_link_libraries(ApexSenseBridge_${name}_tests PRIVATE asb_core Threads::Threads)
+        if(MSVC)
+            target_compile_options(ApexSenseBridge_${name}_tests PRIVATE /W4 /permissive- /EHsc)
+        else()
+            target_compile_options(ApexSenseBridge_${name}_tests PRIVATE -Wall -Wextra -Wpedantic)
         endif()
         add_test(NAME ${name} COMMAND ApexSenseBridge_${name}_tests)
     endforeach()

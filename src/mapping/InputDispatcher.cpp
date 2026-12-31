@@ -1,0 +1,169 @@
+#include "mapping/InputDispatcher.h"
+
+#include <algorithm>
+#include <cstdio>
+
+namespace asb::mapping {
+namespace {
+
+std::uint32_t identity(const OutputEvent& event) noexcept {
+    return (static_cast<std::uint32_t>(event.type) << 16) | event.code;
+}
+
+bool isWheel(const OutputEvent& event) noexcept {
+    return event.type == OutputEvent::Type::Wheel;
+}
+
+} // namespace
+
+InputDispatcher::InputDispatcher(std::unique_ptr<InputInjector> injector, HeldHandler held,
+                                 ErrorHandler error)
+    : injector_(std::move(injector)), held_(std::move(held)), error_(std::move(error)) {
+    queue_.reserve(kCapacity * 2);
+    thread_ = std::thread([this] { run(); });
+}
+
+InputDispatcher::~InputDispatcher() {
+    {
+        std::lock_guard lock(mutex_);
+        stopping_ = true;
+    }
+    wake_.notify_all();
+    if (thread_.joinable()) thread_.join();
+}
+
+void InputDispatcher::submit(const OutputEvent& event) {
+    {
+        std::lock_guard lock(mutex_);
+        const auto id = identity(event);
+        const auto queued = std::find(queuedDown_.begin(), queuedDown_.end(), id);
+        if (isWheel(event) || event.down) {
+            if (!isWheel(event) && queued != queuedDown_.end()) return;
+            if (queue_.size() >= kCapacity) {
+                ++dropped_;
+                return;
+            }
+            if (!isWheel(event)) queuedDown_.push_back(id);
+        } else {
+            // The release of a dropped press has nothing to undo.
+            if (queued == queuedDown_.end()) return;
+            queuedDown_.erase(queued);
+        }
+        queue_.push_back(event);
+    }
+    wake_.notify_all();
+}
+
+void InputDispatcher::repeatHeld() {
+    {
+        std::lock_guard lock(mutex_);
+        repeat_ = true;
+    }
+    wake_.notify_all();
+}
+
+void InputDispatcher::flush() {
+    std::unique_lock lock(mutex_);
+    idle_.wait(lock, [this] { return queue_.empty() && !repeat_ && !busy_; });
+}
+
+void InputDispatcher::run() {
+    std::vector<OutputEvent> batch;
+    batch.reserve(kCapacity * 2);
+    for (;;) {
+        bool repeat = false;
+        {
+            std::unique_lock lock(mutex_);
+            busy_ = false;
+            idle_.notify_all();
+            wake_.wait(lock, [this] { return stopping_ || repeat_ || !queue_.empty(); });
+            if (stopping_ && queue_.empty()) break;
+            batch.swap(queue_);
+            queue_.clear();
+            repeat = repeat_;
+            repeat_ = false;
+            busy_ = true;
+        }
+        process(batch);
+        if (repeat) reportHeld();
+        batch.clear();
+    }
+    // Nothing stays down, including a release that failed earlier.
+    if (down_.empty()) return;
+    for (std::size_t i = down_.size(); i-- > 0;) {
+        auto event = down_[i];
+        event.down = false;
+        if (inject(event)) down_.erase(down_.begin() + static_cast<std::ptrdiff_t>(i));
+    }
+    reportHeld();
+}
+
+bool InputDispatcher::inject(const OutputEvent& event) {
+    if (injector_->send(event)) return true;
+    ++failures_;
+    if (reportArmed_.exchange(false) && error_) error_();
+    return false;
+}
+
+// Runs of presses are announced first, runs of releases afterwards.
+void InputDispatcher::process(const std::vector<OutputEvent>& batch) {
+    const auto find = [this](const OutputEvent& event) {
+        return std::find_if(down_.begin(), down_.end(),
+            [&](const OutputEvent& other) { return identity(other) == identity(event); });
+    };
+    const auto pressing = [](const OutputEvent& event) { return event.down || isWheel(event); };
+    std::size_t start = 0;
+    while (start < batch.size()) {
+        const bool press = pressing(batch[start]);
+        std::size_t end = start + 1;
+        while (end < batch.size() && pressing(batch[end]) == press) ++end;
+        bool changed = false;
+        if (press) {
+            std::vector<OutputEvent> added;
+            for (std::size_t i = start; i < end; ++i) {
+                if (isWheel(batch[i]) || find(batch[i]) != down_.end()) continue;
+                down_.push_back(batch[i]);
+                added.push_back(batch[i]);
+            }
+            if (!added.empty()) reportHeld();
+            for (std::size_t i = start; i < end; ++i) {
+                if (inject(batch[i])) continue;
+                const bool wasAdded = std::any_of(added.begin(), added.end(),
+                    [&](const OutputEvent& other) { return identity(other) == identity(batch[i]); });
+                if (!wasAdded) continue;
+                down_.erase(find(batch[i]));
+                changed = true;
+            }
+        } else {
+            for (std::size_t i = start; i < end; ++i) {
+                // Still down if the release fails; tried again at shutdown.
+                if (find(batch[i]) == down_.end() || !inject(batch[i])) continue;
+                down_.erase(find(batch[i]));
+                changed = true;
+            }
+        }
+        if (changed) reportHeld();
+        start = end;
+    }
+}
+
+void InputDispatcher::reportHeld() {
+    if (!held_) return;
+    std::string line = "HELD ";
+    for (const auto& event : down_) {
+        if (line.size() > 5) line += ',';
+        if (event.type == OutputEvent::Type::Key) {
+            char code[8];
+            std::snprintf(code, sizeof(code), "k:%02X", static_cast<unsigned>(event.code & 0xFF));
+            line += code;
+            if ((event.code & kNumpadBit) != 0) line += 'n';
+        } else {
+            line += "m:";
+            line += kMouseNames[event.code];
+        }
+    }
+    if (down_.empty()) line += '-';
+    held_(line);
+}
+
+} // namespace asb::mapping

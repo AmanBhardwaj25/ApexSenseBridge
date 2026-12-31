@@ -45,6 +45,12 @@ struct PhysicalRawButtons {
     std::uint16_t physical = 0;
     // Standard buttons added by the rear mapping.
     std::uint16_t mapped = 0;
+    // D-pad and trigger travel as the controller reports them.
+    std::uint8_t dpad = 0;
+    std::uint8_t l2 = 0;
+    std::uint8_t r2 = 0;
+    // Set once a source that provides these has reported.
+    bool valid = false;
 };
 
 // Reads the complete physical APEX game state for the mandatory

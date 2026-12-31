@@ -240,7 +240,12 @@ int run(int argc, char** argv) {
         return commandVirtualDs(argc, argv);
     }
     if (command == "bridge-triggers") {
-        return commandBridgeTriggers(argc, argv);
+        // With a handler in place the stack unwinds, which releases held keys.
+        try {
+            return commandBridgeTriggers(argc, argv);
+        } catch (...) {
+            throw;
+        }
     }
     if (command == "test-rt") {
         return commandTestRt(argc, argv);

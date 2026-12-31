@@ -15,6 +15,7 @@
 #include "controller/ControllerSwitch.h"
 #include "controller/VirtualController.h"
 #include "mapping/FeedbackPulse.h"
+#include "mapping/MappingRuntime.h"
 #include "mapping/ModeButtonFilter.h"
 #include "dualsense/VirtualDualSense.h"
 #include "dualsense/VirtualDualSenseStartup.h"
@@ -30,6 +31,7 @@
 #include "flydigi/Apex5Device.h"
 #include "flydigi/Apex5Protocol.h"
 #include "platform/HidTransport.h"
+#include "platform/MappingPlatform.h"
 #include "flydigi/Apex6BatteryRefresher.h"
 #include "platform/AudioEndpointProtection.h"
 #include "platform/AudioRouting.h"
@@ -1422,9 +1424,14 @@ int commandBridgeTriggers(int argc, char** argv) {
         }
     };
 
+    // Created before the input loop, only for a session with a token.
+    std::unique_ptr<asb::mapping::MappingRuntime> mappingRuntime;
+    std::unique_ptr<asb::platform::MappingPipeServer> mappingPipe;
+
     // Set once the switcher below exists.
     const asb::controller::ControllerSwitcher* switcher = nullptr;
     const auto neutralizeForSwitch = [&]() {
+        if (mappingRuntime) mappingRuntime->releaseAll();
         asb::dualsense::DualSenseInputState neutral{};
         if (lastPhysicalInput) {
             neutral.batteryPercent = lastPhysicalInput->batteryPercent;
@@ -1554,17 +1561,32 @@ int commandBridgeTriggers(int argc, char** argv) {
         options.modeButton ? asb::platform::rear::kRearButtonMasks[*options.modeButton]
                            : std::uint8_t{0});
     const auto applyModeButton = [&](asb::dualsense::DualSenseInputState& state,
+                                     const asb::platform::PhysicalRawButtons& raw,
                                      std::chrono::steady_clock::time_point now) {
         if (!options.modeButton) return;
+        // A mapping profile supplies the mode button's own action instead.
+        const bool mapped = mappingRuntime && mappingRuntime->replacesRearMap();
         const auto events = modeButtonFilter.apply(
-            state, inputSource->rawButtons(),
-            options.rearButtonBindings[*options.modeButton], now);
+            state, raw,
+            mapped ? asb::platform::rear::RearAction{}
+                   : options.rearButtonBindings[*options.modeButton], now);
+        if (events.tapped && mappingRuntime) mappingRuntime->modeTap(now);
         if (events.requested) requestController(events.requested);
         if (events.saveRequested) {
             ++controllerState.saveRequestCounter;
             std::cout << "Save of the controller type requested." << std::endl;
             publishController();
         }
+    };
+    // Mode button, then mapping and tuning when the channel is in use.
+    const auto applyMappings = [&](asb::dualsense::DualSenseInputState& state,
+                                   std::chrono::steady_clock::time_point now) {
+        auto raw = inputSource->rawButtons();
+        if (mappingRuntime) mappingRuntime->restorePhysical(state, raw);
+        applyModeButton(state, raw, now);
+        if (!mappingRuntime) return;
+        mappingRuntime->process(state, raw, options.rearButtonBindings, now);
+        if (mappingRuntime->takeStopPulse()) feedbackPulse.start(2, now);
     };
 
     const auto attachReturningController = [&](const asb::HidDeviceInfo& lostInterface,
@@ -1889,7 +1911,7 @@ int commandBridgeTriggers(int argc, char** argv) {
                     if (lightbarBridge) (void)lightbarBridge->resume();
                     feedbackRouter.attach(makeFeedbackSink(), !apex6Pro);
                     auto resumed = fresh;
-                    applyModeButton(resumed, std::chrono::steady_clock::now());
+                    applyMappings(resumed, std::chrono::steady_clock::now());
                     if (!activeController->updateInput(resumed, neutralError)) {
                         if (sessionControl) sessionControl->markInterrupted(
                             asb::platform::SessionInterruption::VirtualDisconnected);
@@ -1934,6 +1956,7 @@ int commandBridgeTriggers(int argc, char** argv) {
                                 asb::platform::SessionInterruption interruption,
                                 std::string_view legacyMessage) -> LossOutcome {
         std::string failureMessage;
+        if (mappingRuntime) mappingRuntime->releaseAll();
         const auto outcome = reattachSupported
             ? resumeAfterPhysicalLoss(cause, failureMessage)
             : LossOutcome::GaveUp;
@@ -2016,6 +2039,21 @@ int commandBridgeTriggers(int argc, char** argv) {
     };
     publishTuning(0);
     publishController();
+    if (sessionControl && options.sessionToken) {
+        std::optional<unsigned> modeSource;
+        if (options.modeButton && *options.modeButton < 4) {
+            modeSource = asb::mapping::source::kM1 + static_cast<unsigned>(*options.modeButton);
+        }
+        mappingRuntime = std::make_unique<asb::mapping::MappingRuntime>(
+            modeSource, asb::platform::createKeyboardMouseInjector());
+        std::string pipeError;
+        mappingPipe = asb::platform::createMappingPipeServer(
+            *options.sessionToken, *mappingRuntime, pipeError);
+        if (!mappingPipe) {
+            std::cerr << "Controller mapping is unavailable: " << pipeError << '\n';
+            mappingRuntime.reset();
+        }
+    }
 
     while (!g_stopRequested.load(std::memory_order_relaxed) &&
            !globalSessionStop->stopRequested() &&
@@ -2030,6 +2068,13 @@ int commandBridgeTriggers(int argc, char** argv) {
             if (acknowledged != pulsedSaveAcknowledgement &&
                 acknowledged == controllerState.saveRequestCounter) {
                 pulsedSaveAcknowledgement = acknowledged;
+                feedbackPulse.start(2, std::chrono::steady_clock::now());
+            }
+        }
+        if (mappingRuntime) {
+            mappingRuntime->poll();
+            if (mappingRuntime->takeProfileChange()) modeButtonFilter.forgetAction();
+            if (mappingRuntime->takeStopPulse()) {
                 feedbackPulse.start(2, std::chrono::steady_clock::now());
             }
         }
@@ -2104,6 +2149,7 @@ int commandBridgeTriggers(int argc, char** argv) {
                 asb::dualsense::DualSenseInputState neutral{};
                 neutral.batteryPercent = input.batteryPercent;
                 neutral.chargeState = input.chargeState;
+                if (mappingRuntime) mappingRuntime->releaseAll();
                 if (virtualDualSense->updateInput(neutral, inputProxyError)) {
                     lastForwardedInput = neutral;
                     touchpadStickMapper.reset();
@@ -2159,7 +2205,7 @@ int commandBridgeTriggers(int argc, char** argv) {
                 ++buttonTransitions;
             }
             lastPhysicalInput = input;
-            applyModeButton(input, inputObservedAt);
+            applyMappings(input, inputObservedAt);
             mappedTouchpadHold.observe(
                 (input.buttons & asb::dualsense::button::kTouchpadClick) != 0,
                 inputObservedAt);
@@ -2194,7 +2240,11 @@ int commandBridgeTriggers(int argc, char** argv) {
             if (lastPhysicalInput) {
                 input = silent ? asb::cli::holdDuringSilence(*lastPhysicalInput)
                                : *lastPhysicalInput;
-                applyModeButton(input, inputObservedAt);
+                if (silent && mappingRuntime) {
+                    mappingRuntime->silence(input);
+                } else {
+                    applyMappings(input, inputObservedAt);
+                }
                 if (options.touchpadProfile != asb::dualsense::TouchpadGestureProfile::None) {
                     touchpadGestureMapper.transform(input, inputObservedAt);
                 }
@@ -2320,6 +2370,15 @@ int commandBridgeTriggers(int argc, char** argv) {
     const auto runtimeMilliseconds = std::chrono::duration_cast<std::chrono::milliseconds>(
         std::chrono::steady_clock::now() - started).count();
     const auto trackingFinishedAt = std::chrono::steady_clock::now();
+    // Nothing stays pressed once the loop has ended.
+    asb::mapping::MappingCounters mappingCounters{};
+    if (mappingRuntime) {
+        mappingRuntime->releaseAll();
+        mappingRuntime->flushOutput();
+        mappingCounters = mappingRuntime->counters();
+        mappingPipe.reset();
+        mappingRuntime.reset();
+    }
     // A feedback writer can notice unplugging before the input reader does.
     // Only classify it as physical loss after a successful enumeration proves
     // that this exact selected interface disappeared. Never infer it from an
@@ -2474,6 +2533,11 @@ int commandBridgeTriggers(int argc, char** argv) {
             asb::controller::controllerTypeName(controllerSwitcher.current());
         telemetry.controllerSwitches = controllerState.switchCounter;
         telemetry.controllerSwitchFailures = controllerSwitchFailures;
+        telemetry.mappingProfileLoads = mappingCounters.profileLoads;
+        telemetry.mappingProfileErrors = mappingCounters.profileErrors;
+        telemetry.mappingActionsFired = mappingCounters.actionsFired;
+        telemetry.mappingSendFailures = mappingCounters.sendFailures;
+        telemetry.mappingEmergencyStops = mappingCounters.emergencyStops;
         telemetry.independentTriggerStartupRecoveries = independentTriggerStartupRecoveries;
         telemetry.independentTriggerRuntimeRecoveries = independentTriggerRuntimeRecoveries;
         telemetry.physicalReattaches = physicalReattaches;
@@ -2541,6 +2605,11 @@ int commandBridgeTriggers(int argc, char** argv) {
               << "virtual_backend=" << virtualStats.backendVersion << '\n'
               << "input_mode=mandatory-full-proxy\n"
               << "input_backend=" << inputBackend << '\n'
+              << "mapping_profile_loads=" << mappingCounters.profileLoads << '\n'
+              << "mapping_profile_errors=" << mappingCounters.profileErrors << '\n'
+              << "mapping_actions_fired=" << mappingCounters.actionsFired << '\n'
+              << "mapping_send_failures=" << mappingCounters.sendFailures << '\n'
+              << "mapping_emergency_stops=" << mappingCounters.emergencyStops << '\n'
               << "input_event_driven=" << (inputSource && inputSource->eventDriven() ? "yes" : "no") << '\n'
               << "independent_trigger_startup_recoveries=" << independentTriggerStartupRecoveries << '\n'
               << "independent_trigger_runtime_recoveries=" << independentTriggerRuntimeRecoveries << '\n'

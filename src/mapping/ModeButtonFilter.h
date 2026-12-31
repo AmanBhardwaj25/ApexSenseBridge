@@ -15,6 +15,8 @@ inline constexpr std::chrono::milliseconds kModeTapDuration{50};
 struct ModeButtonEvents {
     std::optional<controller::ControllerType> requested;
     bool saveRequested = false;
+    // The button was released without a command: its own action is due.
+    bool tapped = false;
 };
 
 // Holding the mode button turns the face buttons into commands. The source
@@ -51,6 +53,7 @@ public:
         } else if (held_ && !used_) {
             tapAction_ = heldAction_;
             tapUntil_ = now + kModeTapDuration;
+            events.tapped = true;
         }
         // Each button stays suppressed until it is released.
         suppressed_ = static_cast<std::uint16_t>((suppressed_ & faces) | (held ? faces : 0));
@@ -67,6 +70,12 @@ public:
             tapUntil_.reset();
         }
         return events;
+    }
+
+    // Drops an action captured before the mappings changed.
+    void forgetAction() noexcept {
+        heldAction_ = tapAction_ = {};
+        tapUntil_.reset();
     }
 
     void reset() noexcept { *this = ModeButtonFilter(mask_); }

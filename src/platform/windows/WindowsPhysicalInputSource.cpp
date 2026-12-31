@@ -928,7 +928,7 @@ public:
             const auto rear = flydigi::decodeApex4RearButtons(received);
             dualsense::DualSenseInputState mapped{};
             rearButtons_.apply(rear, mapped);
-            raw_ = {rear, state.buttons, mapped.buttons};
+            raw_ = {rear, state.buttons, mapped.buttons, state.dpad, state.l2, state.r2, true};
             rearButtons_.apply(rear, state);
             return PhysicalInputStatus::State;
         }
