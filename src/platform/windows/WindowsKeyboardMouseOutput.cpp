@@ -1,5 +1,6 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#include <timeapi.h>
 
 #include "mapping/KeyStroke.h"
 #include "platform/MappingPlatform.h"
@@ -13,7 +14,25 @@ class SendInputInjector final : public mapping::InputInjector {
 public:
     bool send(const mapping::OutputEvent& event) noexcept override {
         INPUT input{};
-        if (event.type == mapping::OutputEvent::Type::Key) {
+        if (event.type == mapping::OutputEvent::Type::Move) {
+            input.type = INPUT_MOUSE;
+            input.mi.dwFlags = MOUSEEVENTF_MOVE;
+            input.mi.dx = event.x;
+            input.mi.dy = event.y;
+        } else if (event.type == mapping::OutputEvent::Type::Scroll) {
+            std::array<INPUT, 2> wheels{};
+            UINT count = 0;
+            const auto add = [&](DWORD flags, int delta) {
+                if (delta == 0) return;
+                wheels[count].type = INPUT_MOUSE;
+                wheels[count].mi.dwFlags = flags;
+                wheels[count].mi.mouseData = static_cast<DWORD>(delta);
+                ++count;
+            };
+            add(MOUSEEVENTF_WHEEL, event.y);
+            add(MOUSEEVENTF_HWHEEL, event.x);
+            return count == 0 || SendInput(count, wheels.data(), sizeof(INPUT)) == count;
+        } else if (event.type == mapping::OutputEvent::Type::Key) {
             const auto stroke = mapping::keyStroke(
                 event.code, MapVirtualKeyW(event.code & 0xFF, MAPVK_VK_TO_VSC_EX));
             input.type = INPUT_KEYBOARD;
@@ -48,6 +67,12 @@ public:
             input.mi.mouseData = static_cast<DWORD>(negative ? -WHEEL_DELTA : WHEEL_DELTA);
         }
         return SendInput(1, &input, sizeof(input)) == 1;
+    }
+
+    // Timer waits are about 16 ms long without this.
+    void setFineTiming(bool fine) noexcept override {
+        if (fine) timeBeginPeriod(1);
+        else timeEndPeriod(1);
     }
 };
 

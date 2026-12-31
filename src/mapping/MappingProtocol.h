@@ -17,9 +17,9 @@
 namespace asb::mapping {
 
 struct ClientCommand {
-    enum class Type { Hello, Profile, Clear, InputOn, InputOff, OverlayOn, OverlayOff, CaptureOn, CaptureOff, Stop, Resume, Reply, Disconnected };
+    enum class Type { Hello, Profile, Clear, InputOn, InputOff, OverlayOn, OverlayOff, CaptureOn, CaptureOff, Layout, LayoutClear, MouseOn, MouseOff, Stop, Resume, Reply, Disconnected };
     Type type = Type::Reply;
-    std::shared_ptr<const mapping::Profile> profile;
+    std::shared_ptr<const mapping::Profile> profile; // for Profile and Layout
     std::string reply; // for Reply
     bool profileError = false;
 };
@@ -39,6 +39,7 @@ public:
 private:
     void line(std::string_view text, bool tooLong);
     void finishProfile();
+    [[nodiscard]] const char* blockName() const noexcept { return inLayout_ ? "LAYOUT" : "PROFILE"; }
     void reply(std::string text, bool profileError = false);
     void send(ClientCommand::Type type);
 
@@ -47,7 +48,8 @@ private:
     std::string buffer_;
     bool overflow_ = false;
     bool greeted_ = false;
-    bool inProfile_ = false;
+    bool inProfile_ = false; // inside a PROFILE or a LAYOUT block
+    bool inLayout_ = false;
     std::uint32_t revision_ = 0;
     std::vector<std::string> profileLines_;
     std::size_t badLine_ = 0;
@@ -73,10 +75,11 @@ private:
     bool closed_ = false;
 };
 
-// Lines for the client. Bounded: INPUT lines go first, HELD, MENU and CAPTURE lines never.
+// Lines for the client. Bounded: INPUT lines go first, HELD, MENU, CAPTURE and
+// MOUSE lines never.
 class OutgoingQueue {
 public:
-    enum class Kind { Input, Held, Menu, Capture, Other };
+    enum class Kind { Input, Held, Menu, Capture, Mouse, Other };
     static constexpr std::size_t kCapacity = 256;
 
     void setConnected(bool connected);

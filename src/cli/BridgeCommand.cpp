@@ -1609,16 +1609,17 @@ int commandBridgeTriggers(int argc, char** argv) {
         applyModeButton(state, raw, now);
         if (!mappingRuntime) return;
         mappingRuntime->process(state, raw, options.rearButtonBindings, now);
+        if (const auto pulses = mappingRuntime->takeMousePulse()) feedbackPulse.start(pulses, now);
         if (mappingRuntime->takeStopPulse()) feedbackPulse.start(2, now);
         const auto type = mappingRuntime->takeTypeRequest();
         applyTypeCommand(type.requested, type.saveRequested);
     };
 
-    // Touchpad gestures and the touch stick. While input is captured the virtual
-    // controller has no touches, and a gesture in progress is dropped.
+    // Touchpad gestures and the touch stick. While input is captured, or in mouse
+    // mode, the virtual controller has no touches and a gesture is dropped.
     const auto applyTouchInput = [&](asb::dualsense::DualSenseInputState& state,
                                      std::chrono::steady_clock::time_point now) {
-        if (mappingRuntime && mappingRuntime->captured()) {
+        if (mappingRuntime && mappingRuntime->neutralized()) {
             touchpadGestureMapper.reset();
             touchpadStickMapper.reset();
             touchpadStickBlocked = true;
@@ -1937,6 +1938,7 @@ int commandBridgeTriggers(int argc, char** argv) {
             if (mappingRuntime->takeProfileChange()) modeButtonFilter.forgetAction();
             // There is no controller to rumble.
             (void)mappingRuntime->takeStopPulse();
+            (void)mappingRuntime->takeMousePulse();
         }
     };
 
@@ -2189,6 +2191,9 @@ int commandBridgeTriggers(int argc, char** argv) {
         if (mappingRuntime) {
             mappingRuntime->poll();
             if (mappingRuntime->takeProfileChange()) modeButtonFilter.forgetAction();
+            if (const auto pulses = mappingRuntime->takeMousePulse()) {
+                feedbackPulse.start(pulses, std::chrono::steady_clock::now());
+            }
             if (mappingRuntime->takeStopPulse()) {
                 feedbackPulse.start(2, std::chrono::steady_clock::now());
             }

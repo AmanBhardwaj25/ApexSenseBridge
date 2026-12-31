@@ -88,8 +88,18 @@ bool validId(std::string_view value) {
            });
 }
 
-bool parseAction(std::string_view text, Action& action, std::string& error) {
+bool parseAction(std::string_view text, bool layout, Action& action, std::string& error) {
     if (text == "none") return true;
+    if (text == "mousemode") {
+        action.kind = ActionKind::MouseMode;
+        return true;
+    }
+    if (text == "slow") {
+        action.kind = ActionKind::Slow;
+        if (layout) return true;
+        error = "slow is only for the mouse layout";
+        return false;
+    }
     if (text == "switcher") {
         action.kind = ActionKind::Switcher;
         return true;
@@ -210,10 +220,18 @@ bool parseOptions(const std::vector<std::string_view>& tokens, std::size_t first
         error = "menu: takes no turbo or toggle";
         return false;
     }
+    if (binding.action.kind == ActionKind::MouseMode && (seenTurbo || binding.toggle || binding.hold)) {
+        error = "mousemode takes no turbo, toggle or hold";
+        return false;
+    }
+    if (binding.action.kind == ActionKind::Slow && seenTurbo) {
+        error = "slow takes no turbo";
+        return false;
+    }
     return true;
 }
 
-bool parseMap(const std::vector<std::string_view>& tokens, Profile& profile,
+bool parseMap(const std::vector<std::string_view>& tokens, bool layout, Profile& profile,
               std::optional<unsigned> modeSource, std::string& error,
               std::vector<std::pair<std::size_t, std::size_t>>& menuMaps, std::size_t line) {
     if (tokens.size() < 4) {
@@ -252,7 +270,7 @@ bool parseMap(const std::vector<std::string_view>& tokens, Profile& profile,
 
     Binding binding;
     binding.present = true;
-    if (!parseAction(tokens[3], binding.action, error)) return false;
+    if (!parseAction(tokens[3], layout, binding.action, error)) return false;
     if (!parseOptions(tokens, 4, activator == Activator::Start, binding, error)) return false;
     if (binding.action.kind == ActionKind::Switcher) {
         if (activator != Activator::Single) {
@@ -429,8 +447,8 @@ bool parseMenu(const std::vector<std::string_view>& tokens, PendingMenu& pending
 }
 
 // ITEM <menu> <n> ... or SUBITEM <menu> <item> <n> ...
-bool parseEntry(const std::vector<std::string_view>& tokens, bool nested, PendingMenu& pending,
-                std::string& error) {
+bool parseEntry(const std::vector<std::string_view>& tokens, bool nested, bool layout,
+                PendingMenu& pending, std::string& error) {
     const std::size_t at = nested ? 4 : 3;
     long long item = 0, subitem = 0;
     if (!number(tokens[2], 1, kMaximumMenuItems, item) ||
@@ -453,7 +471,7 @@ bool parseEntry(const std::vector<std::string_view>& tokens, bool nested, Pendin
         return false;
     }
     entry.binding.present = true;
-    if (!parseAction(tokens[at], entry.binding.action, error)) return false;
+    if (!parseAction(tokens[at], layout, entry.binding.action, error)) return false;
     if (entry.binding.action.kind == ActionKind::Menu ||
         entry.binding.action.kind == ActionKind::Switcher) {
         error = "a menu entry cannot open a menu or the switcher";
@@ -518,7 +536,7 @@ bool buildMenu(PendingMenu& pending, Profile& profile, std::string& error) {
 
 std::shared_ptr<const Profile> parseProfile(
     std::span<const std::string> lines, std::uint32_t revision,
-    std::optional<unsigned> modeSource, ParseError& error) {
+    std::optional<unsigned> modeSource, ParseError& error, bool layout) {
     auto profile = std::make_shared<Profile>();
     profile->revision = revision;
     profile->controls.resize(kSourceCount);
@@ -554,7 +572,8 @@ std::shared_ptr<const Profile> parseProfile(
         auto& tuning = profile->tuning;
         bool valid = true;
         if (keyword == "MAP") {
-            valid = parseMap(tokens, *profile, modeSource, error.text, menuMaps, index + 1);
+            valid = parseMap(tokens, layout, *profile, modeSource, error.text, menuMaps,
+                             index + 1);
         } else if (keyword == "MENU" && tokens.size() >= 2) {
             auto* pending = menuNamed(menus, tokens[1], index + 1, error.text);
             if (pending && pending->line != 0) {
@@ -566,7 +585,8 @@ std::shared_ptr<const Profile> parseProfile(
         } else if ((keyword == "ITEM" && tokens.size() >= 4) ||
                    (keyword == "SUBITEM" && tokens.size() >= 5)) {
             auto* pending = menuNamed(menus, tokens[1], index + 1, error.text);
-            valid = pending && parseEntry(tokens, keyword == "SUBITEM", *pending, error.text);
+            valid = pending && parseEntry(tokens, keyword == "SUBITEM", layout, *pending,
+                                          error.text);
         } else if (keyword == "TIMING") {
             valid = once("TIMING") && settings(tokens, 1, error.text,
                 [&](std::string_view key, std::string_view value) {
@@ -581,9 +601,23 @@ std::shared_ptr<const Profile> parseProfile(
                 });
         } else if (keyword == "STICK" && tokens.size() >= 2 &&
                    (tokens[1] == "left" || tokens[1] == "right")) {
-            auto& stick = tokens[1] == "left" ? tuning.left : tuning.right;
+            const std::size_t side = tokens[1] == "left" ? 0 : 1;
+            auto& stick = side == 0 ? tuning.left : tuning.right;
+            auto& mouse = profile->mouseSticks[side];
+            bool seenInner = false;
             valid = once("STICK " + std::string(tokens[1])) && settings(tokens, 2, error.text,
                 [&](std::string_view key, std::string_view value) {
+                    if (layout && key == "speed") return integer(value, 1, 100, mouse.speed);
+                    if (layout && key == "accel") return integer(value, 0, 100, mouse.accel);
+                    if (layout && key == "role") {
+                        static constexpr std::array<std::string_view, 5> kRoles{
+                            "off", "pointer", "scroll", "wasd", "arrows"};
+                        const auto found = std::find(kRoles.begin(), kRoles.end(), value);
+                        if (found == kRoles.end()) return false;
+                        mouse.role = static_cast<StickRole>(found - kRoles.begin());
+                        return true;
+                    }
+                    seenInner = seenInner || key == "inner";
                     if (key == "inner") return integer(value, 0, 90, stick.inner);
                     if (key == "outer") return integer(value, 0, 90, stick.outer);
                     if (key == "anti") return integer(value, 0, 90, stick.anti);
@@ -594,6 +628,7 @@ std::shared_ptr<const Profile> parseProfile(
                     if (key == "rotate") return integer(value, -180, 180, stick.rotate);
                     return false;
                 });
+            if (valid && mouse.role != StickRole::Off && !seenInner) stick.inner = kMouseStickInner;
             if (valid && stick.inner + stick.outer > 95) {
                 error.text = "inner + outer leaves less than 5% of travel";
                 valid = false;
@@ -649,6 +684,10 @@ std::shared_ptr<const Profile> parseProfile(
         action.code = static_cast<std::uint8_t>(found - profile->menus.begin());
     }
 
+    if (layout) {
+        profile->mouseSticks[0].shape = profile->tuning.left;
+        profile->mouseSticks[1].shape = profile->tuning.right;
+    }
     // A button with mappings but none for single or start keeps its function.
     for (std::size_t i = 0; i < kStandardSourceCount; ++i) {
         auto& control = profile->controls[i];

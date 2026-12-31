@@ -32,7 +32,7 @@ void ProtocolReader::feed(std::string_view bytes) {
 void ProtocolReader::reset() {
     buffer_.clear();
     profileLines_.clear();
-    overflow_ = greeted_ = inProfile_ = false;
+    overflow_ = greeted_ = inProfile_ = inLayout_ = false;
     badLine_ = 0;
 }
 
@@ -55,13 +55,17 @@ void ProtocolReader::line(std::string_view text, bool tooLong) {
         send(ClientCommand::Type::Stop);
         return;
     }
-    const bool begin = !tooLong && text.starts_with("PROFILE BEGIN ");
+    const bool beginProfile = !tooLong && text.starts_with("PROFILE BEGIN ");
+    const bool beginLayout = !tooLong && text.starts_with("LAYOUT BEGIN ");
+    const bool begin = beginProfile || beginLayout;
     if (inProfile_ && !begin) {
-        if (!tooLong && (text == "PROFILE END" || text.starts_with("PROFILE END "))) {
+        const std::string end = std::string(blockName()) + " END";
+        if (!tooLong && (text == end || text.starts_with(end + ' '))) {
             std::uint32_t endRevision = 0;
-            const bool parsed = text.size() > 12 && parseRevision(text.substr(12), endRevision);
+            const bool parsed = text.size() > end.size() + 1 &&
+                                parseRevision(text.substr(end.size() + 1), endRevision);
             if (!parsed || endRevision != revision_) {
-                reply("PROFILE ERROR " + std::to_string(revision_) + ' ' +
+                reply(std::string(blockName()) + " ERROR " + std::to_string(revision_) + ' ' +
                           std::to_string(profileLines_.size() + 1) +
                           " END does not match BEGIN", true);
                 inProfile_ = false;
@@ -101,15 +105,18 @@ void ProtocolReader::line(std::string_view text, bool tooLong) {
     }
     if (begin) {
         std::uint32_t revision = 0;
-        if (!parseRevision(text.substr(14), revision)) {
-            reply("ERROR invalid profile revision");
+        if (!parseRevision(text.substr(beginLayout ? 13 : 14), revision)) {
+            reply(beginLayout ? "ERROR invalid layout revision" : "ERROR invalid profile revision");
             return;
         }
         if (inProfile_) {
-            reply("PROFILE ERROR " + std::to_string(revision_) + ' ' +
-                      std::to_string(profileLines_.size() + 1) + " the profile was not ended", true);
+            reply(std::string(blockName()) + " ERROR " + std::to_string(revision_) + ' ' +
+                      std::to_string(profileLines_.size() + 1) +
+                      (inLayout_ ? " the layout was not ended" : " the profile was not ended"),
+                  true);
         }
         inProfile_ = true;
+        inLayout_ = beginLayout;
         revision_ = revision;
         profileLines_.clear();
         badLine_ = 0;
@@ -123,13 +130,16 @@ void ProtocolReader::line(std::string_view text, bool tooLong) {
     else if (text == "CAPTURE ON") send(ClientCommand::Type::CaptureOn);
     else if (text == "CAPTURE OFF") send(ClientCommand::Type::CaptureOff);
     else if (text == "RESUME") send(ClientCommand::Type::Resume);
+    else if (text == "LAYOUT") send(ClientCommand::Type::LayoutClear);
+    else if (text == "MOUSE ON") send(ClientCommand::Type::MouseOn);
+    else if (text == "MOUSE OFF") send(ClientCommand::Type::MouseOff);
     else reply("ERROR unknown command");
 }
 
 void ProtocolReader::finishProfile() {
     inProfile_ = false;
     ParseError error;
-    auto profile = parseProfile(profileLines_, revision_, modeSource_, error);
+    auto profile = parseProfile(profileLines_, revision_, modeSource_, error, inLayout_);
     // The kept lines come before the one that was rejected on arrival.
     if (profile && badLine_ != 0) {
         profile = nullptr;
@@ -137,12 +147,12 @@ void ProtocolReader::finishProfile() {
     }
     profileLines_.clear();
     if (!profile) {
-        reply("PROFILE ERROR " + std::to_string(revision_) + ' ' + std::to_string(error.line) +
-                  ' ' + error.text, true);
+        reply(std::string(blockName()) + " ERROR " + std::to_string(revision_) + ' ' +
+                  std::to_string(error.line) + ' ' + error.text, true);
         return;
     }
     ClientCommand command;
-    command.type = ClientCommand::Type::Profile;
+    command.type = inLayout_ ? ClientCommand::Type::Layout : ClientCommand::Type::Profile;
     command.profile = std::move(profile);
     sink_(std::move(command));
 }
@@ -195,9 +205,9 @@ std::uint64_t OutgoingQueue::push(std::string line, Kind kind) {
     if (!connected_) return 0;
     if (entries_.size() >= kCapacity) {
         if (kind == Kind::Input) return 0;
-        // Only the latest capture state matters to a client this far behind.
-        if (kind == Kind::Capture) {
-            std::erase_if(entries_, [](const Entry& entry) { return entry.kind == Kind::Capture; });
+        // Only the latest capture or mouse state matters to a client this far behind.
+        if (kind == Kind::Capture || kind == Kind::Mouse) {
+            std::erase_if(entries_, [kind](const Entry& entry) { return entry.kind == kind; });
         }
         const auto input = std::find_if(entries_.begin(), entries_.end(),
             [](const Entry& entry) { return entry.kind == Kind::Input; });

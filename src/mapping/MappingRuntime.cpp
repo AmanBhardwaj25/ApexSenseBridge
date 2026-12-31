@@ -1,5 +1,6 @@
 #include "mapping/MappingRuntime.h"
 
+#include "mapping/MouseLayout.h"
 #include "mapping/RadialMenu.h"
 #include "mapping/Tuning.h"
 
@@ -152,6 +153,7 @@ void MappingRuntime::startCapture(Clock::time_point now) {
     if (capturing_) return;
     // Releases every output, closes a menu and cancels the switcher.
     engine_.releaseAll();
+    publishMotion({});
     capturing_ = true;
     captureChanged_ = true;
     captureCombo_ = false;
@@ -179,6 +181,7 @@ bool MappingRuntime::takeCaptureChange() noexcept {
 void MappingRuntime::setControllerPresent(bool present) {
     controllerPresent_ = present;
     if (present) return;
+    publishMotion({});
     endCapture();
     restartInput();
 }
@@ -189,6 +192,51 @@ void MappingRuntime::shutdown() {
     if (captureTicket_ != 0) {
         outgoing_.waitWritten(captureTicket_, std::chrono::milliseconds(50));
     }
+}
+
+void MappingRuntime::releaseAll() {
+    engine_.releaseAll();
+    publishMotion({});
+    // Sticks and buttons count again once they were let go.
+    if (mouseOn_) release_.arm();
+}
+
+void MappingRuntime::publishMotion(const MotionInput& input) {
+    if (input == motion_) return;
+    motion_ = input;
+    dispatcher_.setMotion(input);
+}
+
+void MappingRuntime::sendMouse(bool on) {
+    outgoing_.push(on ? "MOUSE ON\n" : "MOUSE OFF\n", OutgoingQueue::Kind::Mouse);
+}
+
+void MappingRuntime::applyProfile() {
+    remerge_ = false;
+    engine_.setProfile(mouseOn_ ? mouseModeProfile(*layout_, appProfile_.get()) : appProfile_,
+                       false);
+}
+
+bool MappingRuntime::setMouseMode(bool on, bool announce) {
+    if (on && (!layout_ || engine_.stopped() || !controllerPresent_)) return false;
+    if (on == mouseOn_) return true;
+    publishMotion({});
+    mouseOn_ = on;
+    applyProfile();
+    profileChanged_ = true;
+    // As after capture: what is held now does nothing until it is let go.
+    release_.arm();
+    switched_ = true;
+    if (modeSource_ && (lastRear_ & rearMask(*modeSource_)) != 0) ignoreModeTap_ = true;
+    mousePulse_ = on ? 1U : 2U;
+    if (announce) sendMouse(on);
+    return true;
+}
+
+unsigned MappingRuntime::takeMousePulse() noexcept {
+    const unsigned pulse = mousePulse_;
+    mousePulse_ = 0;
+    return pulse;
 }
 
 void MappingRuntime::restartInput() noexcept {
@@ -207,15 +255,21 @@ void MappingRuntime::poll(Clock::time_point now) {
         case ClientCommand::Type::Hello:
             inputOn_ = false;
             engine_.setOverlay(false);
-            sendLine(engine_.stopped() ? "HELLO 1 map,tune,keys,input,menu,switcher,capture,stopped"
-                                       : "HELLO 1 map,tune,keys,input,menu,switcher,capture");
+            sendLine(engine_.stopped()
+                         ? "HELLO 1 map,tune,keys,input,menu,switcher,capture,mouse,stopped"
+                         : "HELLO 1 map,tune,keys,input,menu,switcher,capture,mouse");
             if (engine_.stopped()) sendLine("STOPPED");
+            if (mouseOn_) sendMouse(true);
             endCapture();
             dispatcher_.repeatHeld();
             break;
         case ClientCommand::Type::Profile: {
             const auto revision = command.profile->revision;
-            engine_.setProfile(std::move(command.profile));
+            appProfile_ = std::move(command.profile);
+            // Mouse mode takes it in once no button is in use, so that a drag
+            // across windows is not let go by the profile that follows it.
+            if (mouseOn_) remerge_ = true;
+            else engine_.setProfile(appProfile_);
             dispatcher_.rearmErrorReport();
             profileChanged_ = true;
             ignoreModeTap_ = modeSource_ && (lastRear_ & rearMask(*modeSource_)) != 0;
@@ -224,10 +278,38 @@ void MappingRuntime::poll(Clock::time_point now) {
             break;
         }
         case ClientCommand::Type::Clear:
-            engine_.setProfile(nullptr);
+            appProfile_ = nullptr;
+            if (mouseOn_) remerge_ = true;
+            else engine_.setProfile(nullptr);
             profileChanged_ = true;
             sendLine("CLEARED");
             break;
+        case ClientCommand::Type::Layout: {
+            const auto revision = command.profile->revision;
+            layout_ = std::move(command.profile);
+            if (mouseOn_) {
+                publishMotion({});
+                applyProfile();
+                release_.arm();
+                profileChanged_ = true;
+            }
+            dispatcher_.rearmErrorReport();
+            sendLine("LAYOUT OK " + std::to_string(revision));
+            break;
+        }
+        case ClientCommand::Type::LayoutClear:
+            setMouseMode(false);
+            layout_ = nullptr;
+            sendLine("LAYOUT CLEARED");
+            break;
+        case ClientCommand::Type::MouseOn:
+        case ClientCommand::Type::MouseOff: {
+            const bool on = command.type == ClientCommand::Type::MouseOn;
+            // A change announces itself; anything else is answered with the state.
+            const bool before = mouseOn_;
+            if (!setMouseMode(on) || before == mouseOn_) sendMouse(mouseOn_);
+            break;
+        }
         case ClientCommand::Type::InputOn:
             inputOn_ = true;
             restartInput();
@@ -238,6 +320,8 @@ void MappingRuntime::poll(Clock::time_point now) {
         case ClientCommand::Type::Disconnected:
             // A new client may be connected already: nothing to tell it.
             endCapture(false);
+            setMouseMode(false, false);
+            layout_ = nullptr;
             inputOn_ = false;
             engine_.setOverlay(false);
             break;
@@ -259,6 +343,11 @@ void MappingRuntime::poll(Clock::time_point now) {
             if (!engine_.stopped()) stopPulse_ = true;
             engine_.stop();
             seenStops_ = engine_.emergencyStops();
+            if (mouseOn_) {
+                setMouseMode(false);
+                // The stop's own pulses say it.
+                mousePulse_ = 0;
+            }
             break;
         case ClientCommand::Type::Resume:
             engine_.resume();
@@ -351,6 +440,7 @@ void MappingRuntime::process(dualsense::DualSenseInputState& state,
         engine_.step(0, now);
         neutralize(state);
     } else {
+        if (remerge_ && down == 0 && !engine_.menuOpen()) applyProfile();
         // The engine uses the mode button in shortcuts only.
         engine_.step(down, now, {state.lx, state.ly, state.rx, state.ry});
     }
@@ -362,10 +452,24 @@ void MappingRuntime::process(dualsense::DualSenseInputState& state,
     }
     announceStopChange();
 
+    // Switches asked for while the engine stepped, or by the mode button's tap.
+    const bool stopped = engine_.stopped() && mouseOn_;
+    if (stopped) {
+        setMouseMode(false);
+        mousePulse_ = 0;
+    } else if (toggleMouse_ && !capturing_) {
+        setMouseMode(!mouseOn_);
+    }
+    toggleMouse_ = false;
+    publishMotion(mouseOn_ && !capturing_ && !switched_ ? engine_.motion() : MotionInput{});
+    const bool quiet = mouseOn_ || switched_;
+    if (quiet) neutralize(state);
+    switched_ = false;
+
     const auto* profile = engine_.profile();
     const bool clearing = !profile && (engine_.blocked() != 0 || engine_.hidesStick());
     // A neutral controller stays exactly neutral: no tuning, no rear map.
-    if (!capturing_ && (profile || clearing)) {
+    if (!capturing_ && !quiet && (profile || clearing)) {
         engine_.compose(state);
         if (profile && !engine_.stopped()) applyTuning(profile->tuning, state);
         // After a CLEAR, the rear map returns for buttons that are not held over.
@@ -425,7 +529,8 @@ void MappingRuntime::silence(dualsense::DualSenseInputState& state) {
     gated_ = false;
     physical_.reset();
     engine_.releaseAll();
-    if (capturing_) neutralize(state);
+    publishMotion({});
+    if (neutralized()) neutralize(state);
     else if (replacesRearMap() || engine_.hidesStick()) engine_.compose(state);
 }
 

@@ -38,6 +38,8 @@ add_library(asb_core STATIC
     src/mapping/MappingEngine.cpp
     src/mapping/MappingProtocol.cpp
     src/mapping/MappingRuntime.cpp
+    src/mapping/MouseLayout.cpp
+    src/mapping/MouseMotion.cpp
     src/mapping/ProfileParser.cpp
     src/mapping/RadialMenu.cpp
     src/mapping/Tuning.cpp
@@ -83,7 +85,7 @@ if(WIN32)
         src/platform/windows/WindowsSessionTuning.cpp
         src/platform/windows/WindowsViiperGamepad.cpp
     )
-    target_link_libraries(asb_core PRIVATE setupapi hid cfgmgr32 ws2_32 xinput ole32 advapi32 user32)
+    target_link_libraries(asb_core PRIVATE setupapi hid cfgmgr32 ws2_32 xinput ole32 advapi32 user32 winmm)
 else()
     target_sources(asb_core PRIVATE
         src/platform/UnsupportedHidTransport.cpp
@@ -524,6 +526,8 @@ if(BUILD_TESTING)
             src/mapping/MappingEngine.cpp
             src/mapping/MappingProtocol.cpp
             src/mapping/MappingRuntime.cpp
+            src/mapping/MouseLayout.cpp
+            src/mapping/MouseMotion.cpp
             src/mapping/ProfileParser.cpp
             src/mapping/RadialMenu.cpp
             src/mapping/Tuning.cpp
@@ -540,7 +544,7 @@ if(BUILD_TESTING)
     endif()
 
     find_package(Threads REQUIRED)
-    foreach(name IN ITEMS mapping_parser mapping_engine mapping_tuning mapping_runtime mapping_menu mapping_switcher)
+    foreach(name IN ITEMS mapping_parser mapping_engine mapping_tuning mapping_runtime mapping_menu mapping_switcher mouse_mode)
         add_executable(ApexSenseBridge_${name}_tests tests/test_${name}.cpp)
         target_link_libraries(ApexSenseBridge_${name}_tests PRIVATE asb_core Threads::Threads)
         if(MSVC)

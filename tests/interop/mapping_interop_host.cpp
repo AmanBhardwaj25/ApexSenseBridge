@@ -32,7 +32,15 @@ class PrintingInjector final : public mapping::InputInjector {
 public:
     bool send(const mapping::OutputEvent& event) noexcept override {
         static constexpr const char* kTypes[]{"K", "M", "W"};
-        char line[32];
+        char line[48];
+        if (event.type == mapping::OutputEvent::Type::Move ||
+            event.type == mapping::OutputEvent::Type::Scroll) {
+            std::snprintf(line, sizeof(line), "%s %d %d",
+                          event.type == mapping::OutputEvent::Type::Move ? "MOVE" : "SCROLL",
+                          event.x, event.y);
+            print(line);
+            return true;
+        }
         std::snprintf(line, sizeof(line), "SEND %s %c%X",
                       kTypes[static_cast<int>(event.type)], event.down ? '+' : '-',
                       static_cast<unsigned>(event.code));
@@ -187,6 +195,7 @@ int main(int argc, char** argv) {
         }
         runtime.process(state, raw, {}, now);
         if (runtime.takeStopPulse()) print("PULSE");
+        if (const auto pulses = runtime.takeMousePulse()) print("BUZZ " + std::to_string(pulses));
         // What the bridge would hand to the controller switcher.
         const auto type = runtime.takeTypeRequest();
         if (type.requested) print("TYPE " + std::to_string(static_cast<unsigned>(*type.requested)));

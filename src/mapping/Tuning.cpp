@@ -22,6 +22,28 @@ void applyStick(const StickSettings& settings, std::uint8_t& rawX, std::uint8_t&
     if (settings == StickSettings{}) return;
     double x = toUnit(rawX);
     double y = toUnit(rawY);
+    shapeStick(settings, x, y);
+    rawX = fromUnit(x);
+    rawY = fromUnit(y);
+}
+
+void applyTrigger(const TriggerSettings& settings, std::uint8_t& value, std::uint16_t bit,
+                  std::uint16_t& buttons) noexcept {
+    if (settings == TriggerSettings{}) return;
+    const double start = settings.start / 100.0;
+    const double end = settings.end / 100.0;
+    const double travel = std::clamp((value / 255.0 - start) / (end - start), 0.0, 1.0);
+    value = static_cast<std::uint8_t>(std::lround(applyCurve(settings.curve, travel) * 255.0));
+    buttons = static_cast<std::uint16_t>(value > 0 ? buttons | bit : buttons & ~bit);
+}
+
+std::int16_t scaleGyro(std::int16_t value, int percent) noexcept {
+    return static_cast<std::int16_t>(std::clamp(value * percent / 100, -32768, 32767));
+}
+
+} // namespace
+
+void shapeStick(const StickSettings& settings, double& x, double& y) noexcept {
     if (settings.rotate != 0) {
         const double radians = settings.rotate * 3.14159265358979323846 / 180.0;
         const double turnedX = x * std::cos(radians) - y * std::sin(radians);
@@ -50,25 +72,7 @@ void applyStick(const StickSettings& settings, std::uint8_t& rawX, std::uint8_t&
         x *= scale;
         y *= scale;
     }
-    rawX = fromUnit(x);
-    rawY = fromUnit(y);
 }
-
-void applyTrigger(const TriggerSettings& settings, std::uint8_t& value, std::uint16_t bit,
-                  std::uint16_t& buttons) noexcept {
-    if (settings == TriggerSettings{}) return;
-    const double start = settings.start / 100.0;
-    const double end = settings.end / 100.0;
-    const double travel = std::clamp((value / 255.0 - start) / (end - start), 0.0, 1.0);
-    value = static_cast<std::uint8_t>(std::lround(applyCurve(settings.curve, travel) * 255.0));
-    buttons = static_cast<std::uint16_t>(value > 0 ? buttons | bit : buttons & ~bit);
-}
-
-std::int16_t scaleGyro(std::int16_t value, int percent) noexcept {
-    return static_cast<std::int16_t>(std::clamp(value * percent / 100, -32768, 32767));
-}
-
-} // namespace
 
 double applyCurve(const Curve& curve, double value) noexcept {
     value = std::clamp(value, 0.0, 1.0);

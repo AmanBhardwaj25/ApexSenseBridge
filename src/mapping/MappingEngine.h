@@ -32,6 +32,8 @@ public:
     virtual void menu(const std::string& line) = 0;
     // type: an index of kTypeNames.
     virtual void type(std::uint8_t code) = 0;
+    // mousemode. The mode is switched after step() has returned.
+    virtual void toggleMouseMode() {}
 };
 
 // Shortcuts, activators and held outputs. No clock of its own.
@@ -42,8 +44,10 @@ public:
     explicit MappingEngine(MappingSink& sink) noexcept : sink_(sink) {}
 
     // Releases everything held, then replaces the profile (null removes it).
-    // A new profile also leaves the stopped state.
-    void setProfile(std::shared_ptr<const Profile> profile);
+    // A new profile also leaves the stopped state, unless resume is false.
+    void setProfile(std::shared_ptr<const Profile> profile, bool resume = true);
+    // What the sticks of a mouse mode layout ask of the pointer and the wheel.
+    [[nodiscard]] MotionInput motion() const noexcept;
     [[nodiscard]] const Profile* profile() const noexcept { return profile_.get(); }
 
     // down: physical source bits, after the mode button filter.
@@ -125,6 +129,9 @@ private:
     void endSwitcher();
     void sendSwitcherKeys();
     void pressKey(std::uint16_t code, bool down);
+    // The keys of sticks with the wasd or arrows role.
+    void updateStickKeys();
+    void setStickKeys(unsigned side, unsigned directions);
     // pressed: sources going down in this step.
     [[nodiscard]] bool couldShortcut(unsigned source, std::uint32_t down,
                                      std::uint32_t pressed) const noexcept;
@@ -172,6 +179,9 @@ private:
     std::array<std::uint16_t, kPadOutputCount> pad_{};
     std::array<std::uint16_t, kKeyCodeCount> keys_{};
     std::array<std::uint16_t, 5> mouse_{};
+    std::uint16_t slow_ = 0;
+    std::array<std::uint8_t, 2> stickKeys_{}; // up, down, left, right
+    std::array<StickRole, 2> stickKeyRoles_{};
     std::array<Clock::time_point, kSourceCount> pendingSince_{};
     std::uint32_t lastDown_ = 0;
     std::uint32_t previous_ = 0; // unblocked sources at the last step

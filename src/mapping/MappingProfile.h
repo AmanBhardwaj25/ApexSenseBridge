@@ -1,5 +1,7 @@
 #pragma once
 
+#include "mapping/MouseMotion.h"
+
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -38,7 +40,9 @@ inline constexpr std::size_t kKeyCodeCount = 0x200;
 enum class Activator : std::uint8_t { Single, Long, Double, Triple, Start, Release };
 inline constexpr std::size_t kActivatorCount = 6;
 
-enum class ActionKind : std::uint8_t { None, Pad, Key, Mouse, Wheel, Run, Menu, Type, Switcher };
+// MouseMode toggles mouse and keyboard mode; Slow is for its layout only.
+enum class ActionKind : std::uint8_t {
+    None, Pad, Key, Mouse, Wheel, Run, Menu, Type, Switcher, MouseMode, Slow };
 enum class MouseButton : std::uint8_t { Left, Right, Middle, X1, X2 };
 enum class WheelDirection : std::uint8_t { Up, Down, Left, Right };
 
@@ -78,6 +82,8 @@ struct Binding {
 struct Control {
     std::uint32_t members = 0;
     std::array<Binding, kActivatorCount> bindings{};
+    // For RUN lines, when it is not the profile's own.
+    std::uint32_t revision = 0;
 
     [[nodiscard]] const Binding& binding(Activator activator) const noexcept {
         return bindings[static_cast<std::size_t>(activator)];
@@ -146,6 +152,16 @@ struct Menu {
     bool keep = false;
     std::uint32_t subDelayMs = 300;
     std::vector<MenuItem> items;
+    // For its OPEN line, when it is not the profile's own.
+    std::uint32_t revision = 0;
+};
+
+// What a stick does in mouse and keyboard mode.
+struct MouseStick {
+    StickRole role = StickRole::Off;
+    int speed = 50;
+    int accel = 0;
+    StickSettings shape;
 };
 
 struct Profile {
@@ -162,6 +178,8 @@ struct Profile {
     // The mode button's source bit; it only ever acts in shortcuts here.
     std::uint32_t modeBit = 0;
     TuningSettings tuning;
+    // Left and right; in a mouse mode layout only.
+    std::array<MouseStick, 2> mouseSticks{};
 };
 
 } // namespace asb::mapping

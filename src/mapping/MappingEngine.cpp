@@ -1,6 +1,10 @@
 #include "mapping/MappingEngine.h"
 
+#include "mapping/Tuning.h"
+
+#include <algorithm>
 #include <bit>
+#include <cmath>
 
 namespace asb::mapping {
 namespace {
@@ -28,12 +32,36 @@ constexpr bool mixesBackAndOther(std::uint32_t members) noexcept {
     return (members & kBackSources) != 0 && (members & ~kBackSources) != 0;
 }
 
+// A direction of a stick as keys: pressed past the first, let go below the second.
+constexpr double kStickKeyPress = 0.45;
+constexpr double kStickKeyRelease = 0.35;
+// Up, down, left, right.
+constexpr std::array<std::uint16_t, 4> kWasdKeys{0x57, 0x53, 0x41, 0x44};
+constexpr std::array<std::uint16_t, 4> kArrowKeys{0x26, 0x28, 0x25, 0x27};
+
+// One stick after its layout's shaping, at most full travel.
+void shaped(const MouseStick& stick, std::uint8_t rawX, std::uint8_t rawY,
+            double& x, double& y) noexcept {
+    const auto unit = [](std::uint8_t value) {
+        const int offset = static_cast<int>(value) - 128;
+        return offset >= 0 ? offset / 127.0 : offset / 128.0;
+    };
+    x = unit(rawX);
+    y = unit(rawY);
+    shapeStick(stick.shape, x, y);
+    const double travel = std::hypot(x, y);
+    if (travel > 1.0) {
+        x /= travel;
+        y /= travel;
+    }
+}
+
 } // namespace
 
-void MappingEngine::setProfile(std::shared_ptr<const Profile> profile) {
+void MappingEngine::setProfile(std::shared_ptr<const Profile> profile, bool resume) {
     const std::uint32_t oldManaged = profile_ && !stopped_ ? profile_->managed : 0;
     releaseAll();
-    if (profile) stopped_ = false;
+    if (profile && resume) stopped_ = false;
     profile_ = std::move(profile);
     controls_.assign(profile_ ? profile_->controls.size() : 0, ControlState{});
     findBackShortcuts();
@@ -48,6 +76,7 @@ void MappingEngine::releaseAll() {
     closeMenu();
     menuRequest_.reset();
     applied_.reset();
+    for (unsigned side = 0; side < 2; ++side) setStickKeys(side, 0);
     for (std::size_t i = controls_.size(); i-- > 0;) {
         for (std::size_t a = kActivatorCount; a-- > 0;) disengage(i, a);
         controls_[i] = ControlState{};
@@ -151,6 +180,62 @@ void MappingEngine::step(std::uint32_t down, Clock::time_point now, const Sticks
     updateMenu(now);
     updateSwitcher(now);
     evaluate(now);
+    updateStickKeys();
+}
+
+MotionInput MappingEngine::motion() const noexcept {
+    MotionInput result;
+    if (stopped_ || !profile_) return result;
+    for (unsigned side = 0; side < 2; ++side) {
+        const auto& stick = profile_->mouseSticks[side];
+        if ((stick.role != StickRole::Pointer && stick.role != StickRole::Scroll) ||
+            stickHidden(side == 1)) {
+            continue;
+        }
+        double x = 0, y = 0;
+        shaped(stick, side == 0 ? sticks_.lx : sticks_.rx, side == 0 ? sticks_.ly : sticks_.ry,
+               x, y);
+        if (x == 0 && y == 0) continue;
+        result.sticks[side] = {stick.role, static_cast<float>(x), static_cast<float>(y),
+                               static_cast<std::uint8_t>(stick.speed),
+                               static_cast<std::uint8_t>(stick.accel)};
+    }
+    result.slow = slow_ != 0;
+    return result;
+}
+
+void MappingEngine::updateStickKeys() {
+    for (unsigned side = 0; side < 2; ++side) {
+        const auto& stick = profile_->mouseSticks[side];
+        unsigned wanted = 0;
+        if ((stick.role == StickRole::Wasd || stick.role == StickRole::Arrows) &&
+            !stickHidden(side == 1)) {
+            double x = 0, y = 0;
+            shaped(stick, side == 0 ? sticks_.lx : sticks_.rx,
+                   side == 0 ? sticks_.ly : sticks_.ry, x, y);
+            const std::array<double, 4> travel{-y, y, -x, x};
+            for (unsigned i = 0; i < travel.size(); ++i) {
+                const bool held = (stickKeys_[side] & (1U << i)) != 0;
+                if (travel[i] >= (held ? kStickKeyRelease : kStickKeyPress)) wanted |= 1U << i;
+            }
+            stickKeyRoles_[side] = stick.role;
+        }
+        setStickKeys(side, wanted);
+    }
+}
+
+void MappingEngine::setStickKeys(unsigned side, unsigned directions) {
+    const auto changed = directions ^ stickKeys_[side];
+    if (changed == 0) return;
+    const auto& keys = stickKeyRoles_[side] == StickRole::Wasd ? kWasdKeys : kArrowKeys;
+    // Releases first.
+    for (unsigned i = 0; i < keys.size(); ++i) {
+        if ((changed & stickKeys_[side] & (1U << i)) != 0) pressKey(keys[i], false);
+    }
+    for (unsigned i = 0; i < keys.size(); ++i) {
+        if ((changed & directions & (1U << i)) != 0) pressKey(keys[i], true);
+    }
+    stickKeys_[side] = static_cast<std::uint8_t>(directions);
 }
 
 // A press waits only for shortcuts it can still complete: one with the mode
@@ -238,7 +323,8 @@ void MappingEngine::openMenu(const MenuRequest& request) {
     hidden_ |= members | sourceBit(menu.apply) | sourceBit(menu.back);
     menuPrevious_ = lastDown_;
     menu_.open(menu, request.held && !menu.toggle, sticks_);
-    sink_.menu("OPEN " + menu.id + ' ' + std::to_string(profile_->revision));
+    sink_.menu("OPEN " + menu.id + ' ' +
+               std::to_string(menu.revision != 0 ? menu.revision : profile_->revision));
     claimButtons();
 }
 
@@ -564,7 +650,12 @@ void MappingEngine::trigger(std::size_t index, Activator activator, bool held,
     if (!binding.implicit) ++actionsFired_;
     if (binding.action.kind == ActionKind::None) return;
     if (binding.action.kind == ActionKind::Run) {
-        sink_.run(binding.action.runId, profile_->revision);
+        const auto revision = profile_->controls[index].revision;
+        sink_.run(binding.action.runId, revision != 0 ? revision : profile_->revision);
+        return;
+    }
+    if (binding.action.kind == ActionKind::MouseMode) {
+        sink_.toggleMouseMode();
         return;
     }
     if (binding.action.kind == ActionKind::Type) {
@@ -624,11 +715,15 @@ void MappingEngine::engage(std::size_t index, std::size_t activator) {
     case ActionKind::Wheel:
         sink_.wheel(static_cast<WheelDirection>(action.code));
         break;
+    case ActionKind::Slow:
+        ++slow_;
+        break;
     case ActionKind::None:
     case ActionKind::Run:
     case ActionKind::Menu:
     case ActionKind::Type:
     case ActionKind::Switcher:
+    case ActionKind::MouseMode:
         break;
     }
 }
@@ -651,6 +746,9 @@ void MappingEngine::disengage(std::size_t index, std::size_t activator) {
         break;
     case ActionKind::Mouse:
         if (--mouse_[action.code] == 0) sink_.mouse(static_cast<MouseButton>(action.code), false);
+        break;
+    case ActionKind::Slow:
+        --slow_;
         break;
     default:
         break;

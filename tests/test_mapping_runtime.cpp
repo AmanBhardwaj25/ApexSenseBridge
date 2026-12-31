@@ -133,7 +133,7 @@ void noProfileChangesNothing() {
 void profileReplacesRearMapAndClearRestoresIt() {
     Harness h;
     h.connect();
-    assert(h.lines() == "HELLO 1 map,tune,keys,input,menu,switcher,capture\nHELD -\n");
+    assert(h.lines() == "HELLO 1 map,tune,keys,input,menu,switcher,capture,mouse\nHELD -\n");
     h.load({"MAP M1 single key:41"}, 9);
     assert(h.lines() == "PROFILE OK 9\n");
     h.raw.rear = kM1;
@@ -188,7 +188,7 @@ void heldRunsAndStop() {
     h.step();
     assert(h.lines().find("STOPPED\n") != std::string::npos);
     h.send("HELLO 1");
-    assert(h.lines().starts_with("HELLO 1 map,tune,keys,input,menu,switcher,capture,stopped\nSTOPPED\n"));
+    assert(h.lines().starts_with("HELLO 1 map,tune,keys,input,menu,switcher,capture,mouse,stopped\nSTOPPED\n"));
     assert(h.runtime.takeStopPulse() && !h.runtime.takeStopPulse());
     assert(h.keyboard.take() == "-m0 -10D -11");
     h.send("RESUME");
@@ -905,7 +905,7 @@ void pipeLoopback() {
     {
         Client client(name);
         client.send("HELLO 1\n");
-        client.expect(runtime, "HELLO 1 map,tune,keys,input,menu,switcher,capture\n");
+        client.expect(runtime, "HELLO 1 map,tune,keys,input,menu,switcher,capture,mouse\n");
         client.send("PROFILE BEGIN 2\nMAP M1 single key:41\nPROFILE END 2\n");
         client.expect(runtime, "PROFILE OK 2\n");
         raw.rear = kM1;

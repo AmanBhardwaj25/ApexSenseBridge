@@ -95,6 +95,11 @@ public:
     void gate(dualsense::DualSenseInputState& state, platform::PhysicalRawButtons& raw,
               Clock::time_point now);
     [[nodiscard]] bool captured() const noexcept { return capturing_; }
+    // True while the game gets a neutral controller: capture or mouse mode.
+    [[nodiscard]] bool neutralized() const noexcept { return capturing_ || mouseOn_; }
+    [[nodiscard]] bool mouseMode() const noexcept { return mouseOn_; }
+    // Confirmation pulses after a switch: 1 on, 2 off, 0 none.
+    [[nodiscard]] unsigned takeMousePulse() noexcept;
     // True once after capture started or ended: the mode button filter starts over.
     [[nodiscard]] bool takeCaptureChange() noexcept;
     // A lost controller ends capture, and there is none to capture until it returns.
@@ -107,7 +112,7 @@ public:
                  const platform::rear::RearButtonBindings& rearBindings, Clock::time_point now);
     // The input stream stopped reporting: nothing mapped stays pressed.
     void silence(dualsense::DualSenseInputState& state);
-    void releaseAll() { engine_.releaseAll(); }
+    void releaseAll();
     // True once for each emergency stop.
     [[nodiscard]] bool takeStopPulse() noexcept;
     [[nodiscard]] TypeRequest takeTypeRequest() noexcept;
@@ -123,6 +128,13 @@ private:
     void run(const std::string& actionId, std::uint32_t revision) override;
     void menu(const std::string& line) override;
     void type(std::uint8_t code) override;
+    void toggleMouseMode() override { toggleMouse_ = true; }
+    // False when it cannot be turned on. Releases everything on a change.
+    bool setMouseMode(bool on, bool announce = true);
+    // The engine's profile: the app's, or in mouse mode the layout's.
+    void applyProfile();
+    void publishMotion(const MotionInput& input);
+    void sendMouse(bool on);
     void sendLine(std::string line);
     void announceStopChange();
     void startCapture(Clock::time_point now);
@@ -162,6 +174,16 @@ private:
     MappingEngine engine_;
     std::vector<ClientCommand> commands_;
     bool profileChanged_ = false;
+    std::shared_ptr<const Profile> appProfile_;
+    std::shared_ptr<const Profile> layout_;
+    bool mouseOn_ = false;
+    bool toggleMouse_ = false;
+    // The app profile changed while a button was in use in mouse mode.
+    bool remerge_ = false;
+    // This pass switched: the controller is neutral for it.
+    bool switched_ = false;
+    unsigned mousePulse_ = 0;
+    MotionInput motion_;
     bool ignoreModeTap_ = false;
     // A shortcut used the mode button: its release is not a tap.
     bool modeUsed_ = false;

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "mapping/MappingProfile.h"
+#include "mapping/MouseMotion.h"
 
 #include <atomic>
 #include <condition_variable>
@@ -15,10 +16,13 @@
 namespace asb::mapping {
 
 struct OutputEvent {
-    enum class Type : std::uint8_t { Key, Mouse, Wheel };
+    // Move: x, y in pixels. Scroll: x, y in wheel units.
+    enum class Type : std::uint8_t { Key, Mouse, Wheel, Move, Scroll };
     Type type = Type::Key;
     std::uint16_t code = 0; // key code, MouseButton or WheelDirection
     bool down = false;
+    int x = 0;
+    int y = 0;
 };
 
 // Sends one event to the system. Called on the dispatcher's thread only.
@@ -26,6 +30,8 @@ class InputInjector {
 public:
     virtual ~InputInjector() = default;
     virtual bool send(const OutputEvent& event) noexcept = 0;
+    // True while the pointer moves: waits of a few milliseconds must be exact.
+    virtual void setFineTiming(bool) noexcept {}
 };
 
 // Bounded queue and worker thread in front of the injector. Under overflow
@@ -42,6 +48,9 @@ public:
     ~InputDispatcher();
 
     void submit(const OutputEvent& event);
+    // Where the sticks push the pointer and the wheel. While that is anything,
+    // the worker moves them on its own fixed tick.
+    void setMotion(const MotionInput& input);
     // Sends the current HELD line again, for a new client.
     void repeatHeld();
     // Allows one more failure report.
@@ -55,6 +64,7 @@ public:
 private:
     void run();
     void process(const std::vector<OutputEvent>& batch);
+    void move(const MotionStep& step);
     bool inject(const OutputEvent& event);
     void reportHeld();
 
@@ -67,6 +77,7 @@ private:
     std::condition_variable idle_;
     std::vector<OutputEvent> queue_;
     std::vector<std::uint32_t> queuedDown_; // state at the end of the queue
+    MotionInput motion_;
     bool repeat_ = false;
     bool busy_ = false;
     bool stopping_ = false;

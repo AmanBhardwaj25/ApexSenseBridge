@@ -54,6 +54,27 @@ void InputDispatcher::submit(const OutputEvent& event) {
     wake_.notify_all();
 }
 
+void InputDispatcher::setMotion(const MotionInput& input) {
+    bool wake = false;
+    {
+        std::lock_guard lock(mutex_);
+        if (input == motion_) return;
+        // A new direction is picked up at the next tick.
+        wake = input.active() != motion_.active();
+        motion_ = input;
+    }
+    if (wake) wake_.notify_all();
+}
+
+void InputDispatcher::move(const MotionStep& step) {
+    if (step.x != 0 || step.y != 0) {
+        inject({OutputEvent::Type::Move, 0, false, step.x, step.y});
+    }
+    if (step.wheelX != 0 || step.wheelY != 0) {
+        inject({OutputEvent::Type::Scroll, 0, false, step.wheelX, step.wheelY});
+    }
+}
+
 void InputDispatcher::repeatHeld() {
     {
         std::lock_guard lock(mutex_);
@@ -70,14 +91,26 @@ void InputDispatcher::flush() {
 void InputDispatcher::run() {
     std::vector<OutputEvent> batch;
     batch.reserve(kCapacity * 2);
+    MouseMotion motion;
+    MotionInput input;
+    bool moving = false;
+    MouseMotion::Clock::time_point tick{};
     for (;;) {
         bool repeat = false;
         {
             std::unique_lock lock(mutex_);
             busy_ = false;
             idle_.notify_all();
-            wake_.wait(lock, [this] { return stopping_ || repeat_ || !queue_.empty(); });
+            const auto ready = [this] { return stopping_ || repeat_ || !queue_.empty(); };
+            // Without motion the worker sleeps until there is something to do.
+            if (!motion_.active() && !moving) {
+                wake_.wait(lock, [this, &ready] { return ready() || motion_.active(); });
+            } else if (moving) {
+                wake_.wait_until(lock, tick,
+                                 [this, &ready] { return ready() || !motion_.active(); });
+            }
             if (stopping_ && queue_.empty()) break;
+            input = motion_;
             batch.swap(queue_);
             queue_.clear();
             repeat = repeat_;
@@ -87,7 +120,20 @@ void InputDispatcher::run() {
         process(batch);
         if (repeat) reportHeld();
         batch.clear();
+        if (input.active() != moving) {
+            moving = input.active();
+            injector_->setFineTiming(moving);
+            motion.reset();
+            tick = {};
+        }
+        if (!moving) continue;
+        const auto now = MouseMotion::Clock::now();
+        if (now < tick) continue;
+        move(motion.step(input, now));
+        tick += kMotionTick;
+        if (tick <= now) tick = now + kMotionTick;
     }
+    if (moving) injector_->setFineTiming(false);
     // Nothing stays down, including a release that failed earlier.
     if (down_.empty()) return;
     for (std::size_t i = down_.size(); i-- > 0;) {
