@@ -1131,6 +1131,9 @@
   "Loc_Mouse_Role_off": "なし",
   "Loc_Mouse_PointerSpeed": "ポインターの速度",
   "Loc_Mouse_ScrollSpeed": "スクロール速度",
-  "Loc_Mouse_Speed": "速度",
-  "Loc_Mouse_Acceleration": "加速"
+  "Loc_Mouse_Acceleration": "加速",
+  "Loc_Radial_SubOpen": "サブメニューの開き方",
+  "Loc_Radial_SubOpenButton": "決定ボタンで開く",
+  "Loc_Radial_SubOpenDelay": "一定時間後に開く",
+  "Loc_Radial_Open": "開く"
 }

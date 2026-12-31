@@ -1131,6 +1131,9 @@
   "Loc_Mouse_Role_off": "Nada",
   "Loc_Mouse_PointerSpeed": "Velocidade do ponteiro",
   "Loc_Mouse_ScrollSpeed": "Velocidade de rolagem",
-  "Loc_Mouse_Speed": "Velocidade",
-  "Loc_Mouse_Acceleration": "Aceleração"
+  "Loc_Mouse_Acceleration": "Aceleração",
+  "Loc_Radial_SubOpen": "O submenu abre",
+  "Loc_Radial_SubOpenButton": "Com o botão Aplicar",
+  "Loc_Radial_SubOpenDelay": "Após um tempo",
+  "Loc_Radial_Open": "Abrir"
 }

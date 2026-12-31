@@ -267,6 +267,7 @@ namespace ApexSenseBridgeTray.Services
                 if ((menu.Name ?? string.Empty).Length > RadialMenu.MaximumText) errors.Add(name + ": the name is too long.");
                 if ((menu.Mode != "hold" && menu.Mode != "toggle") || (menu.Stick != "left" && menu.Stick != "right") ||
                     (menu.Run != "release" && menu.Run != "button") || menu.Zone < 10 || menu.Zone > 90 ||
+                    (menu.SubOpen != "button" && menu.SubOpen != "delay") ||
                     menu.SubDelay < 0 || menu.SubDelay > 2000)
                     errors.Add(name + ": a menu option is out of range.");
                 if (!Sources.Contains(menu.Apply) || !Sources.Contains(menu.Back) || menu.Apply == menu.Back)
@@ -350,7 +351,7 @@ namespace ApexSenseBridgeTray.Services
         // refuse the whole profile. So are menus and what needs them, for an
         // engine that does not know them.
         internal static List<string> Lines(RemapProfile profile, string modeButton = null, string sessionModeButton = null,
-            bool menus = true, bool switcher = true, bool mouse = true)
+            bool menus = true, bool switcher = true, bool mouse = true, bool subOpen = true)
         {
             if (!mouse) profile = MouseLayouts.Without(profile);
             var lines = new List<string>();
@@ -363,7 +364,7 @@ namespace ApexSenseBridgeTray.Services
                 foreach (var menu in profile.Menus)
                 {
                     if (UsesButton(menu, modeButton) || UsesButton(menu, sessionModeButton)) dropped.Add("menu:" + menu.Id);
-                    else AddMenu(lines, menu);
+                    else AddMenu(lines, menu, subOpen);
                 }
             foreach (var mapping in profile.Mappings)
             {
@@ -403,11 +404,12 @@ namespace ApexSenseBridgeTray.Services
             return profile.Mappings.Any(m => m != null && NeedsSwitcher(m, modeButton, sessionModeButton));
         }
 
-        private static void AddMenu(List<string> lines, RadialMenu menu)
+        private static void AddMenu(List<string> lines, RadialMenu menu, bool subOpen)
         {
             lines.Add(Format("MENU {0} mode={1} stick={2} zone={3} run={4} apply={5} back={6} close={7} keep={8} subdelay={9}",
                 menu.Id, menu.Mode, menu.Stick, menu.Zone, menu.Run, menu.Apply, menu.Back,
-                menu.Close ? 1 : 0, menu.Keep ? 1 : 0, menu.SubDelay));
+                menu.Close ? 1 : 0, menu.Keep ? 1 : 0, menu.SubDelay) +
+                (subOpen ? " subopen=" + menu.SubOpen : string.Empty));
             for (int i = 0; i < menu.Items.Count; i++)
             {
                 var item = menu.Items[i];

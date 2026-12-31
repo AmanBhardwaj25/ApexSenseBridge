@@ -446,6 +446,24 @@ try {
     Check ((Menu).Mode -eq "toggle") "Menu mode"
     Go $view "size"; Tap $view "Left"
     Check ((Menu).Size -lt 100) "Menu size"
+    Check ((Menu).SubOpen -eq "button" -and (Items $view) -notcontains "value:subdelay" -and
+        (Items $view) -notcontains "subdelay") "A delay is offered while A opens submenus"
+    Go $view "subopen"; Tap $view "Right"
+    Check ((Menu).SubOpen -eq "delay" -and (Items $view) -contains "subdelay") "Submenu after a delay: $((Items $view) -join ', ')"
+    Go $view "subopen"; Tap $view "Right"
+    Check ((Menu).SubOpen -eq "button" -and (Items $view) -notcontains "subdelay") "Submenu with A again"
+    # The overlay says what A does on a lit submenu, only while A is the way in.
+    function Apply-Word($menu, [int]$highlight) {
+        $arguments = [object[]]@((Read-Profile "alphagame"), $menu, 0, $highlight, (Get-Member2 $view "text"), $script:TestTrayData)
+        $frame = (Get-TrayType "ControllerSetup.RadialFrame").GetMethod("Build", $all).Invoke($null, (Unwrap $arguments))
+        (Get-Member2 $frame "Hints").Children[0].Child.Children[1].Text
+    }
+    $menu = Menu
+    $sub = 1 + @($menu.Items | ForEach-Object { $_.Items.Count -gt 0 }).IndexOf($true)
+    Check ($sub -ge 1 -and (Apply-Word $menu $sub) -eq (Text "Loc_Radial_Open")) "No Open hint"
+    Check ((Apply-Word $menu 1) -eq (Text "Loc_Radial_Apply")) "Open on an ordinary entry"
+    $menu.SubOpen = "delay"
+    Check ((Apply-Word $menu $sub) -eq (Text "Loc_Radial_Apply")) "Open hint with a delay"
     Tap $view "B"
     Choose $view "menu-openers"; Choose $view "record"
     Down $view "M1"; Down $view "M2"; Up $view "M1"; Up $view "M2"
@@ -582,11 +600,16 @@ try {
     Choose $view "kind:mouse"
     Choose $view "choice:10"
     Check ((Layout-Of "@mouse:alphagame" "Cross") -eq "slow") "Slow pointer: $(Layout-Of '@mouse:alphagame' 'Cross')"
-    Check ((Layout-Of "@mouse" "Cross") -eq "key:0D" -and ((Read-Profile "alphagame") | ConvertTo-Json -Depth 8 -Compress) -eq $profileBefore) "The wrong thing changed"
+    Check ((Layout-Of "@mouse" "Cross") -eq "wheel:down" -and ((Read-Profile "alphagame") | ConvertTo-Json -Depth 8 -Compress) -eq $profileBefore) "The wrong thing changed"
     Tap $view "B"
     Go $view "mouse:Sticks"; Tap $view "A"
-    Check ((Items $view) -contains "role" -and (Items $view) -contains "value:speed" -and (Items $view) -notcontains "value:accel" -and
-        (Items $view) -notcontains "analog:L2" -and (Items $view) -notcontains "swap") "The scrolling stick: $((Items $view) -join ', ')"
+    Check ((Items $view) -contains "role" -and (Items $view) -notcontains "value:speed" -and (Items $view) -notcontains "value:accel" -and
+        (Items $view) -notcontains "analog:L2" -and (Items $view) -notcontains "swap") "The arrow stick: $((Items $view) -join ', ')"
+    Go $view "role"; Tap $view "Left"
+    Check ((Read-Profile "@mouse:alphagame").LeftStick.Role -eq "wasd" -and (Items $view) -notcontains "value:speed") "A speed for a WASD stick"
+    Tap $view "Left"
+    Check ((Read-Profile "@mouse:alphagame").LeftStick.Role -eq "scroll" -and (Items $view) -contains "value:speed" -and
+        (Items $view) -notcontains "value:accel") "The scrolling stick: $((Items $view) -join ', ')"
     Go $view "value:speed"; Tap $view "Right"; Wait-Tick $view 500
     Check ((Read-Profile "@mouse:alphagame").LeftStick.Speed -eq 51) "Scroll speed"
     Go $view "role"; Tap $view "Right"
@@ -596,7 +619,7 @@ try {
     Tap $view "View"; Choose $view "undo"; Tap $view "B"
     Check ((Read-Profile "@mouse:alphagame").LeftStick.Role -eq "scroll") "Undo of a role"
     Go $view "mouse-reset"; Tap $view "A"; Choose $view "yes"
-    Check ((Layout-Of "@mouse:alphagame" "Cross") -eq "key:0D" -and (Read-Profile "@mouse:alphagame").LeftStick.Speed -eq 50) "Reset to the global layout"
+    Check ((Layout-Of "@mouse:alphagame" "Cross") -eq "wheel:down" -and (Read-Profile "@mouse:alphagame").LeftStick.Speed -eq 50) "Reset to the global layout"
     Choose $view "global"
     Check ((Items $view) -contains "mouse-auto" -and -not $settings.MouseModeAutomatic) "No automatic switch, or on by default"
     $settings.HideRadialMenus = $false

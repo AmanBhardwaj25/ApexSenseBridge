@@ -387,7 +387,7 @@ void layoutMessages() {
     h.send("MOUSE ON");
     assert(h.take() == "MOUSE ON\n" && h.runtime.takeMousePulse() == 0);
     h.send("HELLO 1");
-    assert(h.take().find("capture,mouse\nMOUSE ON\n") != std::string::npos);
+    assert(h.take().find("capture,mouse,subopen\nMOUSE ON\n") != std::string::npos);
     h.send("MOUSE OFF");
     assert(h.take() == "MOUSE OFF\n" && h.runtime.takeMousePulse() == 2);
     h.on();
@@ -483,6 +483,93 @@ void slowAndStickKeys() {
     h.ly = 0;
     h.run(2);
     assert(h.state.ly == 0 && h.output.take().empty());
+}
+
+// Arrow keys repeat like a keyboard's while the stick is held; wasd does not.
+void arrowsRepeat() {
+    const auto held = [](Harness& h) {
+        h.connect();
+        h.block("LAYOUT", {"STICK right role=arrows", "STICK left role=wasd",
+                           "MAP Circle single switcher"}, 8);
+        h.on();
+        (void)h.output.take();
+        h.ly = 0;
+        h.ry = 0;
+        h.run(1);
+        assert(h.output.take() == "+57 +26");
+        h.run(399);
+        assert(h.output.take().empty());
+        h.run(1);
+        assert(h.output.take() == "+26");
+        h.run(120);
+        assert(h.output.take() == "+26 +26 +26");
+    };
+    const auto quiet = [](Harness& h) {
+        h.run(3);
+        const auto released = h.output.take();
+        assert(released.find("-26") != std::string::npos);
+        assert(released.find("+26", released.find("-26")) == std::string::npos);
+        h.run(1000);
+        assert(h.output.take().find("+26") == std::string::npos);
+    };
+    {
+        Harness h;
+        held(h);
+        h.ry = 128;
+        quiet(h);
+        h.ry = 0; // again: the delay starts over
+        h.run(400);
+        assert(h.output.take() == "+26");
+        h.run(2);
+        assert(h.output.take() == "+26");
+    }
+    {
+        Harness h;
+        held(h);
+        h.send("MOUSE OFF");
+        quiet(h);
+    }
+    {
+        Harness h;
+        held(h);
+        h.send("CAPTURE ON");
+        quiet(h);
+    }
+    {
+        Harness h;
+        held(h);
+        h.rearButton(kM4, true); // the app's menu takes the right stick
+        quiet(h);
+    }
+    {
+        Harness h;
+        held(h);
+        h.raw.physical = button::kCircle; // so does the switcher
+        h.run(600);
+        const auto events = h.output.take();
+        const auto released = events.find("-26");
+        // After its own Alt+Tab, no arrow of the layout's comes again.
+        assert(released != std::string::npos && events.find("+26", released) == std::string::npos);
+        h.run(1000);
+        assert(h.output.take().find("+26") == std::string::npos);
+    }
+    {
+        Harness h;
+        held(h);
+        h.runtime.releaseAll();
+        h.runtime.setControllerPresent(false);
+        h.runtime.flushOutput();
+        const auto released = h.output.take();
+        assert(released.find("-26") != std::string::npos);
+        std::this_thread::sleep_for(std::chrono::milliseconds(80));
+        assert(h.output.take().empty());
+    }
+    {
+        Harness h;
+        held(h);
+        h.send("STOP");
+        quiet(h);
+    }
 }
 
 void everyWayToSwitch() {
@@ -940,6 +1027,7 @@ int main() {
     timed("layoutMessages", layoutMessages);
     timed("layoutDrivesKeysAndPointer", layoutDrivesKeysAndPointer);
     timed("slowAndStickKeys", slowAndStickKeys);
+    timed("arrowsRepeat", arrowsRepeat);
     timed("everyWayToSwitch", everyWayToSwitch);
     timed("heldButtonsWaitForRelease", heldButtonsWaitForRelease);
     timed("nothingReachesThePad", nothingReachesThePad);

@@ -130,6 +130,7 @@ namespace ApexSenseBridgeTray.Services
         private bool hasSwitcher;
         private bool hasCapture;
         private bool hasMouse;
+        private bool hasSubOpen;
         private bool overlay;
 
         // The handshake finished; sent again after every reconnect.
@@ -156,6 +157,8 @@ namespace ApexSenseBridgeTray.Services
 
         // It has the mouse and keyboard mode.
         internal bool HasMouse { get { lock (sync) return ready && hasMouse; } }
+        // Its menus take subopen; an older engine rejects the whole profile for it.
+        internal bool HasSubOpen { get { lock (sync) return ready && hasSubOpen; } }
 
         // True: mouse mode went on; false: off. Repeats are possible.
         internal event Action<bool> MouseReported;
@@ -397,6 +400,7 @@ namespace ApexSenseBridgeTray.Services
                             hasSwitcher = parts[2].Split(',').Contains("switcher");
                             hasCapture = parts[2].Split(',').Contains("capture");
                             hasMouse = parts[2].Split(',').Contains("mouse");
+                            hasSubOpen = parts[2].Split(',').Contains("subopen");
                             if (hasMenu && overlay) Send("OVERLAY ON\n");
                         }
                         if (input) Send("INPUT ON\n");

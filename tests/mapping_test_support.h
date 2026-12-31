@@ -88,6 +88,12 @@ public:
     void run(const std::string& id, std::uint32_t revision) override {
         log.push_back("run " + id + " " + std::to_string(revision));
     }
+    void repeatKey(std::uint16_t code) override {
+        assert(keys.count(code) == 1);
+        char text[12];
+        std::snprintf(text, sizeof(text), "*%X", static_cast<unsigned>(code));
+        log.push_back(text);
+    }
     std::vector<std::string> menus;
     void menu(const std::string& line) override { menus.push_back(line); }
     void type(std::uint8_t code) override { log.push_back("type " + std::to_string(code)); }

@@ -23,6 +23,8 @@ struct OutputEvent {
     bool down = false;
     int x = 0;
     int y = 0;
+    // A held key pressed again. Dropped unless the key is still down.
+    bool repeat = false;
 };
 
 // Sends one event to the system. Called on the dispatcher's thread only.

@@ -132,10 +132,10 @@ namespace ApexSenseBridgeTray.ControllerSetup
         internal static IList<TuningField> Mouse(string analog, string role)
         {
             var fields = new List<TuningField>();
-            if (role == "off") return fields;
+            // A stick as keys has no speed.
+            if (role != "pointer" && role != "scroll") return fields;
             Func<RemapProfile, StickTuning> s = p => Stick(p, analog);
-            fields.Add(Field("speed", role == "pointer" ? "Loc_Mouse_PointerSpeed"
-                    : role == "scroll" ? "Loc_Mouse_ScrollSpeed" : "Loc_Mouse_Speed", 1, 100,
+            fields.Add(Field("speed", role == "pointer" ? "Loc_Mouse_PointerSpeed" : "Loc_Mouse_ScrollSpeed", 1, 100,
                 p => s(p).Speed, (p, v) => s(p).Speed = v, string.Empty));
             if (role == "pointer")
                 fields.Add(Field("accel", "Loc_Mouse_Acceleration", 0, 100, p => s(p).Acceleration,

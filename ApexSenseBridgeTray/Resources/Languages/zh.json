@@ -1131,6 +1131,9 @@
   "Loc_Mouse_Role_off": "无",
   "Loc_Mouse_PointerSpeed": "指针速度",
   "Loc_Mouse_ScrollSpeed": "滚动速度",
-  "Loc_Mouse_Speed": "速度",
-  "Loc_Mouse_Acceleration": "加速"
+  "Loc_Mouse_Acceleration": "加速",
+  "Loc_Radial_SubOpen": "子菜单打开方式",
+  "Loc_Radial_SubOpenButton": "按确定键",
+  "Loc_Radial_SubOpenDelay": "停留片刻后",
+  "Loc_Radial_Open": "打开"
 }

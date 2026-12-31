@@ -47,17 +47,27 @@ internal static partial class TrayLearningTests
         Assert(ProfileText.Validate(layout, "M3").Count == 0,
             string.Join(" ", ProfileText.Validate(layout, "M3").ToArray()));
         var lines = ProfileText.Lines(layout);
+        // The whole of reWASD's preset, and nothing else.
+        var table = new[]
+        {
+            "MAP R1 single mouse:left", "MAP L1 single mouse:right",
+            "MAP R2 single wheel:up turbo=80", "MAP L2 single wheel:down turbo=80",
+            "MAP Triangle single wheel:up turbo=80", "MAP Cross single wheel:down turbo=80",
+            "MAP Circle single switcher", "MAP Square single key:12+73", "MAP Create single key:11+10+1B",
+            "MAP Options single key:5B+44", "MAP L3 single key:1B", "MAP R3 single key:0D",
+            "MAP DpadUp single key:11+43", "MAP DpadDown single key:11+56",
+            "MAP DpadLeft single key:11+5A", "MAP DpadRight single key:11+58"
+        };
+        var maps = lines.Where(l => l.StartsWith("MAP ")).OrderBy(l => l, StringComparer.Ordinal).ToArray();
+        Assert(maps.SequenceEqual(table.OrderBy(l => l, StringComparer.Ordinal)),
+            "The default layout: " + string.Join("|", maps));
         foreach (var line in new[]
         {
-            "MAP R2 single mouse:left", "MAP L2 single mouse:right", "MAP L1 single slow", "MAP R1 single mouse:middle",
-            "MAP DpadUp single key:26", "MAP Cross single key:0D", "MAP Circle single key:1B",
-            "MAP Square single key:08", "MAP Triangle single run:mouse-keyboard", "MAP Options single key:5B",
-            "MAP Create single key:09",
-            "STICK left inner=10 outer=0 anti=0 sens=100 curve=20,20,40,40,60,60,80,80 invertx=0 inverty=0 rotate=0 role=scroll speed=50 accel=0",
+            "STICK left inner=10 outer=0 anti=0 sens=100 curve=20,20,40,40,60,60,80,80 invertx=0 inverty=0 rotate=0 role=arrows speed=50 accel=0",
             "STICK right inner=10 outer=0 anti=0 sens=100 curve=20,20,40,40,60,60,80,80 invertx=0 inverty=0 rotate=0 role=pointer speed=50 accel=50"
         })
             Assert(lines.Contains(line), "Missing layout line " + line + " in " + string.Join("|", lines.ToArray()));
-        Assert(layout.Actions["mouse-keyboard"].Command == "keyboard", "Y does not open the keyboard.");
+        Assert(layout.Actions.Count == 0 && layout.Menus.Count == 0, "The layout adds nothing of its own.");
 
         var profile = ProfileWith(Map("M1", "single", "slow"));
         profile.Id = "game";
@@ -83,7 +93,7 @@ internal static partial class TrayLearningTests
                !toolset.HasMouseLayout("game"), "The defaults.");
         Change(toolset, game, p => SetSingle(p, "Cross", "key:41"));
         Assert(toolset.HasMouseLayout("game") && toolset.OwnItems(game).SequenceEqual(new[] { "map:Cross" }) &&
-               Does(toolset.Read(game), "Cross") == "key:41" && Does(toolset.Read("@mouse"), "Cross") == "key:0D",
+               Does(toolset.Read(game), "Cross") == "key:41" && Does(toolset.Read("@mouse"), "Cross") == "wheel:down",
             "An app's own part.");
         Change(toolset, "@mouse", p => p.RightStick.Speed = 80);
         Assert(toolset.Read(game).RightStick.Speed == 80 && Does(toolset.Read(game), "Cross") == "key:41",
@@ -92,7 +102,7 @@ internal static partial class TrayLearningTests
                !toolset.ListProfiles().Any() && (settings.GameBackButtons == null || settings.GameBackButtons.Count == 0),
             "A layout counted as a profile.");
 
-        Assert(toolset.ResetToGlobal(game).Success && Does(toolset.Read(game), "Cross") == "key:0D" &&
+        Assert(toolset.ResetToGlobal(game).Success && Does(toolset.Read(game), "Cross") == "wheel:down" &&
                !toolset.HasMouseLayout("game"), "Reset to the global layout.");
         Assert(toolset.Undo(game).Success && Does(toolset.Read(game), "Cross") == "key:41", "Undo.");
         Assert(toolset.RestoreDefaults("@mouse").Success && toolset.Read("@mouse").RightStick.Speed == 50 &&
@@ -153,6 +163,12 @@ internal static partial class TrayLearningTests
     {
         var settings = new TraySettings();
         var toolset = MouseToolset(root, "mouse-coordinator", settings);
+        // A layout may run a Tray action of its own.
+        Change(toolset, "@mouse", p =>
+        {
+            p.Actions["mouse-keyboard"] = new TrayAction { Type = "system", Command = "keyboard" };
+            SetSingle(p, "Options", "run:mouse-keyboard");
+        });
         using (var engine = new FakeEngine { Menus = true, Switcher = true, Captures = true, Mouse = true })
         {
             var endpoint = new SessionEndpoint
@@ -186,7 +202,7 @@ internal static partial class TrayLearningTests
                 var profile = block("PROFILE");
                 Assert(first != profile && coordinator.MouseSupported && !coordinator.MouseOn, "The first exchange.");
 
-                // Y of the layout, by the layout's revision.
+                // An action of the layout, by the layout's revision.
                 engine.Say("RUN mouse-keyboard " + first);
                 WaitUntil(() => keyboard == 1, TimeSpan.FromSeconds(5), "The keyboard did not open.");
 

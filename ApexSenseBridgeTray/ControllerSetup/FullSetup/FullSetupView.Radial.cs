@@ -386,8 +386,12 @@ namespace ApexSenseBridgeTray.ControllerSetup
                     by => change(m => RadialModel.SetMenuButton(m, false, NextButton(m.Back, by))));
                 value("close", Get("Loc_Radial_CloseAfter"), OnOff(menu.Close), by => change(m => m.Close = !m.Close));
                 value("keep", Get("Loc_Radial_Keep"), OnOff(menu.Keep), by => change(m => m.Keep = !m.Keep));
-                value("subdelay", Get("Loc_Radial_SubDelay"), menu.SubDelay + " ms",
-                    by => change(m => m.SubDelay = Math.Max(0, Math.Min(2000, m.SubDelay + by * 50))));
+                value("subopen", Get("Loc_Radial_SubOpen"),
+                    Get(menu.SubOpen == "delay" ? "Loc_Radial_SubOpenDelay" : "Loc_Radial_SubOpenButton"),
+                    by => change(m => m.SubOpen = m.SubOpen == "delay" ? "button" : "delay"));
+                if (menu.SubOpen == "delay")
+                    value("subdelay", Get("Loc_Radial_SubDelay"), menu.SubDelay + " ms",
+                        by => change(m => m.SubDelay = Math.Max(0, Math.Min(2000, m.SubDelay + by * 50))));
                 Row(column, "duplicate", Get("Loc_Full_Duplicate"), null, () =>
                 {
                     RadialMenu copy = null;

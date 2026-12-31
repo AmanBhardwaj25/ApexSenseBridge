@@ -84,7 +84,9 @@ void parsing() {
     const auto& menu = plain->menus.at(0);
     assert(!menu.toggle && menu.rightStick && menu.zone == 35 && !menu.runOnButton);
     assert(menu.apply == 0 && menu.back == 1 && menu.closeAfter && !menu.keep);
-    assert(menu.subDelayMs == 300 && menu.items.size() == 3);
+    assert(menu.subDelayMs == 300 && menu.items.size() == 3 && !menu.subByDelay);
+    assert(profile(ring(3, "subopen=delay"))->menus.at(0).subByDelay);
+    assert(!profile(ring(3, "subopen=button"))->menus.at(0).subByDelay);
     const auto fails = [](std::vector<std::string> lines) {
         ParseError error;
         assert(!parseProfile(lines, 1, 20U, error));
@@ -95,7 +97,8 @@ void parsing() {
     fails(ring(3, "", "MAP L1 single menu:m turbo=100"));
     fails(ring(3, "", "MAP L1 single menu:m toggle=1"));
     for (const char* bad : {"mode=x", "zone=9", "zone=91", "subdelay=2001", "apply=Mute",
-                            "apply=Circle", "back=M3", "stick=up", "close=2", "what=1"}) {
+                            "apply=Circle", "back=M3", "stick=up", "close=2", "what=1",
+                            "subopen=x", "subopen=1"}) {
         fails(ring(3, bad));
     }
     const auto with = [](std::vector<std::string> extra) {
@@ -223,7 +226,7 @@ void runSettings() {
 
 void submenu() {
     const std::vector<std::string> lines{
-        "MAP L1 single menu:m", "MENU m mode=toggle run=button close=0",
+        "MAP L1 single menu:m", "MENU m mode=toggle run=button close=0 subopen=delay",
         "ITEM m 1 run:a", "ITEM m 2 sub", "ITEM m 3 run:c",
         "SUBITEM m 2 1 run:one", "SUBITEM m 2 2 run:two", "SUBITEM m 2 3 run:three"};
     MenuRig rig(lines);
@@ -267,7 +270,7 @@ void submenu() {
 
     // Held, run on release: an entry runs, the sub item itself does not.
     auto held = lines;
-    held[1] = "MENU m subdelay=100";
+    held[1] = "MENU m subopen=delay subdelay=100";
     for (const bool inside : {false, true}) {
         MenuRig h(held);
         h.hold({"L1"});
@@ -281,6 +284,90 @@ void submenu() {
         assert(h.sink.take() == (inside ? "run three 7" : ""));
         assert(!h.engine.menuOpen());
     }
+}
+
+std::vector<std::string> nested(const std::string& options) {
+    return {"MAP L1 single menu:m", "MENU m " + options,
+            "ITEM m 1 run:a", "ITEM m 2 sub", "ITEM m 3 run:c",
+            "SUBITEM m 2 1 run:one", "SUBITEM m 2 2 run:two", "SUBITEM m 2 3 run:three"};
+}
+
+// subopen=button, the default: Apply opens, resting and centring never do.
+void submenuByButton() {
+    for (const char* options : {"", "subdelay=0", "keep=1", "run=button",
+                                "mode=toggle", "mode=toggle keep=1", "mode=toggle run=button"}) {
+        const bool toggle = std::string(options).find("toggle") != std::string::npos;
+        MenuRig rig(nested(options));
+        rig.hold({"L1"});
+        if (toggle) rig.hold({});
+        rig.sink.takeMenu();
+        rig.point(aim(120));
+        assert(rig.sink.takeMenu() == "AT 2 0");
+        rig.step(1000);
+        rig.point(aim(120, 0.5));
+        rig.centre();
+        rig.step(1000);
+        assert(rig.sink.takeMenu().empty() && rig.engine.menuOpen());
+        // Another entry takes over, and the sub entry can be taken again.
+        rig.point(aim(0));
+        assert(rig.sink.takeMenu() == "AT 1 0");
+        rig.point(aim(120));
+        assert(rig.sink.takeMenu() == "AT 2 0");
+        rig.centre();
+        const auto apply = toggle ? mask({"Cross"}) : mask({"L1", "Cross"});
+        rig.down = apply;
+        rig.step();
+        assert(rig.sink.takeMenu() == "SUB 2" && rig.sink.take().empty());
+        // Apply is still held: the first aim highlights at once and runs nothing.
+        rig.step(500);
+        rig.point(aim(0));
+        assert(rig.sink.takeMenu() == "AT 2 1" && rig.sink.take().empty());
+    }
+
+    // Held, run on release, after Apply with the stick centred.
+    MenuRig rig(nested(""));
+    rig.hold({"L1"});
+    rig.point(aim(120));
+    rig.centre();
+    rig.hold({"L1", "Cross"});
+    rig.hold({"L1"});
+    rig.point(aim(240));
+    rig.hold({});
+    assert(rig.sink.take() == "run three 7" && !rig.engine.menuOpen());
+
+    // Apply with the stick still aimed: nothing is lit until it moves.
+    rig.hold({"L1"});
+    rig.sink.takeMenu();
+    rig.point(aim(120));
+    rig.hold({"L1", "Cross"});
+    assert(rig.sink.takeMenu() == "AT 2 0; SUB 2");
+    rig.hold({"L1"});
+    rig.step(400);
+    assert(rig.sink.takeMenu().empty());
+    rig.hold({});
+    assert(rig.sink.take().empty() && !rig.engine.menuOpen());
+
+    // Letting go on a lit sub entry runs nothing, with Apply in the same report or not.
+    for (const bool apply : {false, true}) {
+        rig.centre();
+        rig.hold({"L1"});
+        rig.point(aim(120));
+        rig.centre();
+        rig.sink.takeMenu();
+        if (apply) rig.hold({"Cross"});
+        else rig.hold({});
+        assert(rig.sink.takeMenu() == "CLOSE" && rig.sink.take().empty());
+        assert(!rig.engine.menuOpen());
+        rig.hold({});
+    }
+
+    // Back closes from a lit sub entry, and returns from inside one.
+    rig.hold({"L1"});
+    rig.point(aim(120));
+    rig.centre();
+    rig.sink.takeMenu();
+    rig.hold({"L1", "Circle"});
+    assert(rig.sink.takeMenu() == "CLOSE");
 }
 
 void openers() {
@@ -509,7 +596,7 @@ void fuzz() {
         std::vector<std::string> lines{
             "MENU m mode=" + pick({"hold", "toggle"}) + " run=" + pick({"release", "button"}) +
             " close=" + pick({"0", "1"}) + " keep=" + pick({"0", "1"}) + " subdelay=" +
-            pick({"0", "20", "300"}) + " apply=" + pick({"Cross", "L2", "M1"}) +
+            pick({"0", "20", "300"}) + " subopen=" + pick({"button", "delay"}) + " apply=" + pick({"Cross", "L2", "M1"}) +
             " back=" + pick({"Circle", "R2"})};
         const auto action = [&] {
             auto text = pick(actions);
@@ -712,6 +799,7 @@ int main() {
     edges();
     runSettings();
     submenu();
+    submenuByButton();
     openers();
     stickAfterClose();
     aimingWhenOpened();

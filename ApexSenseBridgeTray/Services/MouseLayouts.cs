@@ -15,7 +15,8 @@ namespace ApexSenseBridgeTray.Services
         internal const int DefaultSpeed = 50;
         internal const int DefaultDeadZone = 10;
         internal static readonly string[] Roles = { "pointer", "scroll", "wasd", "arrows", "off" };
-        private const string KeyboardId = "mouse-keyboard";
+        // A held wheel button notches this often.
+        private const int WheelTurbo = 80;
 
         // False once a connected engine turns out not to know the mode.
         internal static Func<bool> Supported = () => true;
@@ -34,7 +35,7 @@ namespace ApexSenseBridgeTray.Services
         {
             return new StickTuning
             {
-                Inner = DefaultDeadZone, Role = left ? "scroll" : "pointer",
+                Inner = DefaultDeadZone, Role = left ? "arrows" : "pointer",
                 Speed = DefaultSpeed, Acceleration = left ? 0 : DefaultSpeed
             };
         }
@@ -44,17 +45,23 @@ namespace ApexSenseBridgeTray.Services
             var layout = new RemapProfile { Id = Key, Name = get("Loc_Mouse_Mode") };
             layout.LeftStick = DefaultStick(true);
             layout.RightStick = DefaultStick(false);
-            layout.Actions[KeyboardId] = new TrayAction { Type = "system", Command = "keyboard" };
+            // reWASD's preset "Gamepad to Keyboard and Mouse".
             foreach (var pair in new[]
             {
-                "R2 mouse:left", "L2 mouse:right", "L1 " + Slow, "R1 mouse:middle",
-                "DpadUp key:26", "DpadDown key:28", "DpadLeft key:25", "DpadRight key:27",
-                "Cross key:0D", "Circle key:1B", "Square key:08", "Triangle run:" + KeyboardId,
-                "Options key:5B", "Create key:09"
+                "R1 mouse:left", "L1 mouse:right",
+                "R2 wheel:up", "L2 wheel:down", "Triangle wheel:up", "Cross wheel:down",
+                "Circle " + ProfileText.Switcher,
+                "Square key:12+73",     // Alt+F4
+                "Create key:11+10+1B",  // Ctrl+Shift+Esc
+                "Options key:5B+44",    // Win+D
+                "L3 key:1B", "R3 key:0D",
+                "DpadUp key:11+43", "DpadDown key:11+56", "DpadLeft key:11+5A", "DpadRight key:11+58"
             })
             {
                 var parts = pair.Split(' ');
-                layout.Mappings.Add(RemapMapping.Single(parts[0], parts[1]));
+                var mapping = RemapMapping.Single(parts[0], parts[1]);
+                if (parts[1].StartsWith("wheel:", StringComparison.Ordinal)) mapping.Turbo = WheelTurbo;
+                layout.Mappings.Add(mapping);
             }
             return layout;
         }

@@ -418,13 +418,16 @@ namespace ApexSenseBridgeTray.ControllerSetup
             var parent = submenu > 0 && RadialModel.Ring(menu, submenu) != null ? menu.Items[submenu - 1] : null;
             var sectors = RadialDrawing.Sectors(profile, menu, parent != null ? submenu : 0, text, dataRoot);
             var title = parent != null ? RadialDrawing.Sector(profile, parent, text, dataRoot).Name : menu.Name;
+            // With Apply as the only way in, a lit submenu says what Apply does.
+            var opens = parent == null && menu.SubOpen != "delay" && highlight > 0 && highlight <= sectors.Count &&
+                        sectors[highlight - 1].Submenu;
             return new RadialFrame
             {
                 Sectors = sectors,
                 Menu = RadialDrawing.Draw(sectors, highlight, RadialDrawing.Accent(menu), title,
                     text.Get("Loc_Radial_PointToChoose"), text.Get("Loc_Radial_Empty")),
                 Hints = RadialDrawing.Hints(
-                    RadialModel.Glyph(menu.Apply, text.ControllerType, text), text.Get("Loc_Radial_Apply"),
+                    RadialModel.Glyph(menu.Apply, text.ControllerType, text), text.Get(opens ? "Loc_Radial_Open" : "Loc_Radial_Apply"),
                     RadialModel.Glyph(menu.Back, text.ControllerType, text), text.Get("Loc_Radial_Back"))
             };
         }

@@ -6,6 +6,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading;
 
 // The global profile, what apps inherit from it, and the window switcher.
 internal static partial class TrayLearningTests
@@ -20,6 +21,72 @@ internal static partial class TrayLearningTests
         TestOlderProfiles(root);
         TestSwitcherRules();
         TestGlobalCoordinator(root);
+        TestNothingBeforeReady(root);
+        TestComparisonIgnoresKeyOrder(root);
+    }
+
+    // The same object with every JSON object's keys the other way round.
+    private static object Reversed(object value)
+    {
+        var map = value as IDictionary<string, object>;
+        if (map != null) return map.Reverse().ToDictionary(p => p.Key, p => Reversed(p.Value));
+        var list = value as object[];
+        return list != null ? list.Select(Reversed).ToArray() : value;
+    }
+
+    private static void TestComparisonIgnoresKeyOrder(string root)
+    {
+        var serializer = new System.Web.Script.Serialization.JavaScriptSerializer();
+        var profile = GlobalDefaults.Profile(GlobalDefaults.English);
+        var json = profile.ToJson();
+        var turned = serializer.Serialize(Reversed(serializer.DeserializeObject(json)));
+        Assert(turned != json && ComparableJson.OfText(turned) == ComparableJson.OfText(json),
+            "Key order made a difference.");
+        profile.Menus[0].Items[0].Label += "!";
+        Assert(ComparableJson.Of(profile) != ComparableJson.OfText(json), "A real difference was lost.");
+        profile = GlobalDefaults.Profile(GlobalDefaults.English);
+        profile.Menus[0].Items.Reverse();
+        Assert(ComparableJson.Of(profile) != ComparableJson.OfText(json), "The order of a list was lost.");
+
+        // An untouched older default whose actions were read in another order is still untouched.
+        var older = GlobalDefaults.Earlier(GlobalDefaults.English).First();
+        older.Actions = older.Actions.Reverse().ToDictionary(p => p.Key, p => p.Value);
+        var toolset = GlobalToolset(root, "key-order");
+        Assert(toolset.Apply(Global, older).Success, "Save failed.");
+        Assert(toolset.Read(Global).Menus[0].Items.Count == GlobalDefaults.Profile(GlobalDefaults.English)
+            .Menus[0].Items.Count, "An untouched older default did not migrate.");
+    }
+
+    // A change on another thread while the handshake is being handled must not
+    // send a profile that OnReady then sends again: each one releases what is held.
+    private static void TestNothingBeforeReady(string root)
+    {
+        var settings = new TraySettings();
+        var toolset = GlobalToolset(root, "ready", settings);
+        using (var engine = new FakeEngine { Switcher = true })
+        {
+            var endpoint = new SessionEndpoint { Token = "r", ProcessId = 8 };
+            RemappingCoordinator coordinator = null;
+            var early = 0;
+            using (coordinator = new RemappingCoordinator(toolset, settings, () => endpoint, e =>
+                {
+                    var channel = new MappingChannel(engine.Name, () => false, new FakeReleaser());
+                    // Subscribed first, so it runs in that window on every connection.
+                    channel.Ready += () => { coordinator.Refresh(); Interlocked.Increment(ref early); };
+                    return channel;
+                }, new ActionRunner(new FakePlatform(), a => false), work => work()))
+            {
+                coordinator.SessionChanged();
+                for (var connection = 0; connection < 2; connection++)
+                {
+                    Assert(engine.Next() == "HELLO 1", "No connection.");
+                    Assert(engine.NextProfile().SequenceEqual(new[] { "MAP M2 single switcher" }), "No profile.");
+                    engine.Quiet();
+                    Assert(early == connection + 1, "The window was not exercised.");
+                    if (connection == 0) engine.Break();
+                }
+            }
+        }
     }
 
     private static ProfileToolset GlobalToolset(string root, string folder, TraySettings settings = null)
@@ -63,7 +130,7 @@ internal static partial class TrayLearningTests
                global.Menus.Single().Mode == "hold" && global.Menus[0].Items.Count == 9 &&
                global.Actions.Count == 4, "The original defaults are wrong.");
         Assert(ProfileText.Validate(global.Clone(), "M3").Count == 0, "The defaults are not valid.");
-        Assert(global.ToJson() == toolset.Read(Global).ToJson(), "The defaults change between reads.");
+        Assert(ComparableJson.Of(global) == ComparableJson.Of(toolset.Read(Global)), "The defaults change between reads.");
         var app = toolset.Read("Some Game");
         Assert(app.Id != Global && Does(app, "M4") == "menu:general" && Does(app, "M2") == "switcher" &&
                !toolset.HasProfile("Some Game") && toolset.OwnItems("Some Game").Count == 0 &&

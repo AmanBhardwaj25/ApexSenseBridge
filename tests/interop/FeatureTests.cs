@@ -228,8 +228,13 @@ namespace ApexSenseBridgeTray.InteropTests
                 m = host.Mark();
                 host.Press("M4");
                 rig.Aim(true, 6, 9);
+                rig.Menu(menu, "AT 6 0");
+                // Resting there opens nothing; the entry stays lit for A once the stick is back.
+                Thread.Sleep(500);
+                rig.Centre();
+                rig.That(rig.MenuMark == menu + 2, "a submenu opens by A only");
+                host.Tap("Cross");
                 rig.Menu(menu, "SUB 6");
-                // The stick still points into the first third, which therefore does not count yet.
                 rig.Aim(true, 2, 3);
                 rig.Menu(menu, "AT 6 2");
                 host.Release("M4");
@@ -267,8 +272,15 @@ namespace ApexSenseBridgeTray.InteropTests
                 rig.Centre();
 
                 m = host.Mark();
-                host.Tap("Cross");
-                rig.Sends(m, "A is Enter in mouse mode", "K +D", "K -D");
+                host.Tap("R3");
+                rig.Sends(m, "R3 is Enter in mouse mode", "K +D", "K -D");
+                m = host.Mark();
+                host.Press("Circle");
+                rig.Sends(m, "a held B is the switcher", "K +12", "K +9", "K -9");
+                Thread.Sleep(300);
+                m = host.Mark();
+                host.Release("Circle");
+                rig.Sends(m, "letting go of B chooses", "K -12");
 
                 // The radial menu is the way out.
                 menu = rig.MenuMark;
@@ -373,7 +385,7 @@ namespace ApexSenseBridgeTray.InteropTests
                     Item("type:save", "Save type"), Item("run:web", "Web again")));
             main.Name = "Main menu \u00e9\u00e8";
             main.Mode = "toggle"; main.Stick = "left"; main.Zone = 60; main.Run = "button"; main.Apply = "Square";
-            main.Back = "Triangle"; main.Close = false; main.Keep = true; main.SubDelay = 500;
+            main.Back = "Triangle"; main.Close = false; main.Keep = true; main.SubDelay = 500; main.SubOpen = "delay";
             p.Menus.Add(main);
             p.Menus.Add(Menu("quick", Item("key:51"), Item("key:52"), Item("key:53")));
             p.Actions["web"] = Web();
@@ -390,7 +402,7 @@ namespace ApexSenseBridgeTray.InteropTests
                 rig.Apply(Rig.App, Menus(), false);
                 var lines = ProfileText.Lines(rig.Toolset.Read(Rig.App), "M3", "M3");
                 rig.That(lines.Contains("MENU main mode=toggle stick=left zone=60 run=button apply=Square back=Triangle " +
-                    "close=0 keep=1 subdelay=500"), "option line", string.Join(" / ", lines.ToArray()));
+                    "close=0 keep=1 subdelay=500 subopen=delay"), "option line", string.Join(" / ", lines.ToArray()));
                 rig.That(lines.All(l => l.All(c => c >= ' ' && c < 127)), "no labels or icons on the wire");
                 rig.Coordinator.SetOverlayReady(true);
                 rig.Connect();
@@ -773,6 +785,8 @@ namespace ApexSenseBridgeTray.InteropTests
             menu("subdelay 0", true, x => x.SubDelay = 0);
             menu("subdelay 2000", true, x => x.SubDelay = 2000);
             menu("subdelay 2001", false, x => x.SubDelay = 2001);
+            menu("subopen delay", true, x => x.SubOpen = "delay");
+            menu("subopen unknown", false, x => x.SubOpen = "hover");
             menu("bad mode", false, x => x.Mode = "press");
             menu("bad stick", false, x => x.Stick = "both");
             menu("bad run", false, x => x.Run = "never");

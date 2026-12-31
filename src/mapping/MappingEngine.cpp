@@ -180,7 +180,7 @@ void MappingEngine::step(std::uint32_t down, Clock::time_point now, const Sticks
     updateMenu(now);
     updateSwitcher(now);
     evaluate(now);
-    updateStickKeys();
+    updateStickKeys(now);
 }
 
 MotionInput MappingEngine::motion() const noexcept {
@@ -204,7 +204,7 @@ MotionInput MappingEngine::motion() const noexcept {
     return result;
 }
 
-void MappingEngine::updateStickKeys() {
+void MappingEngine::updateStickKeys(Clock::time_point now) {
     for (unsigned side = 0; side < 2; ++side) {
         const auto& stick = profile_->mouseSticks[side];
         unsigned wanted = 0;
@@ -220,7 +220,21 @@ void MappingEngine::updateStickKeys() {
             }
             stickKeyRoles_[side] = stick.role;
         }
+        const unsigned before = stickKeys_[side];
         setStickKeys(side, wanted);
+        // Only layouts have these roles. wasd is for games: no repeat.
+        if (stick.role != StickRole::Arrows) continue;
+        for (unsigned i = 0; i < kArrowKeys.size(); ++i) {
+            if ((wanted & (1U << i)) == 0) continue;
+            auto& at = repeatAt_[side][i];
+            if ((before & (1U << i)) == 0) {
+                at = now + kKeyRepeatDelay;
+            } else if (now >= at) {
+                sink_.repeatKey(kArrowKeys[i]);
+                // No burst after a gap between reports.
+                at = std::max(at + kKeyRepeat, now + kKeyRepeat / 2);
+            }
+        }
     }
 }
 

@@ -1131,6 +1131,9 @@
   "Loc_Mouse_Role_off": "Ничем",
   "Loc_Mouse_PointerSpeed": "Скорость указателя",
   "Loc_Mouse_ScrollSpeed": "Скорость прокрутки",
-  "Loc_Mouse_Speed": "Скорость",
-  "Loc_Mouse_Acceleration": "Ускорение"
+  "Loc_Mouse_Acceleration": "Ускорение",
+  "Loc_Radial_SubOpen": "Подменю открывается",
+  "Loc_Radial_SubOpenButton": "Кнопкой «Выбрать»",
+  "Loc_Radial_SubOpenDelay": "После задержки",
+  "Loc_Radial_Open": "Открыть"
 }

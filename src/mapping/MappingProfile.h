@@ -150,6 +150,8 @@ struct Menu {
     unsigned back = 1;  // Circle
     bool closeAfter = true;
     bool keep = false;
+    // A submenu opens by Apply only, or also by resting on its entry.
+    bool subByDelay = false;
     std::uint32_t subDelayMs = 300;
     std::vector<MenuItem> items;
     // For its OPEN line, when it is not the profile's own.

@@ -93,6 +93,8 @@ namespace ApexSenseBridgeTray.Services
         private Timer captureTimer;
         // CAPTURE OFF answers still to come for our own CAPTURE OFF.
         private int ownCaptureOffs;
+        // The channel whose handshake OnReady has handled.
+        private MappingChannel greeted;
 
         // Ended: the engine dropped or refused it. Stopped: emergency stop or session end.
         // Ready: a channel that can capture just connected.
@@ -434,6 +436,7 @@ namespace ApexSenseBridgeTray.Services
                 {
                     if (target == channel)
                     {
+                        greeted = null;
                         closed = CloseMenu();
                         // The engine leaves the mode with its client.
                         mouseOn = false;
@@ -463,6 +466,7 @@ namespace ApexSenseBridgeTray.Services
         // it may have changed meanwhile.
         private void OnReady()
         {
+            greeted = channel;
             wanted = wantedLayout = null;
             ownCaptureOffs = 0;
             if (capture == HeldBack.Engine) channel.SetCapture(true);
@@ -572,7 +576,9 @@ namespace ApexSenseBridgeTray.Services
         // Call with the lock held.
         private void Update()
         {
-            if (disposed || stopped || channel == null || !channel.IsReady) return;
+            // Before OnReady nothing is sent: it would send the same again, and
+            // every profile releases what is held.
+            if (disposed || stopped || channel == null || !channel.IsReady || greeted != channel) return;
             UpdateLayout();
             // An app nothing is known about still gets the global profile.
             var profile = capture == HeldBack.Muted ? MutedProfile()
@@ -587,7 +593,7 @@ namespace ApexSenseBridgeTray.Services
             // The engine keeps the button it started with until the next session.
             bool menus = channel.HasMenu;
             var lines = ProfileText.Lines(profile, mode == ControllerTypes.ModeButtonOff ? null : mode,
-                session.ModeButton, menus, channel.HasSwitcher, channel.HasMouse);
+                session.ModeButton, menus, channel.HasSwitcher, channel.HasMouse, channel.HasSubOpen);
             // The menu drawn must be the menu sent.
             if (!channel.HasMouse) profile = MouseLayouts.Without(profile);
             if (!menus && !menusWarned && ProfileText.UsesMenus(profile))
@@ -619,7 +625,7 @@ namespace ApexSenseBridgeTray.Services
             copy.Apps.Clear();
             copy.Executables.Clear();
             copy.Own = null;
-            return copy.ToJson();
+            return ComparableJson.Of(copy);
         }
 
         private void OnStopped(MappingChannel source, bool value)

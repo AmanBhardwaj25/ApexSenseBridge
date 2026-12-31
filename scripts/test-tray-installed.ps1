@@ -370,6 +370,10 @@ try {
     Click (Find-Id $setup "mouse-Sticks")
     Set-Layout $setup 1280 800
     Check ($null -ne (Find-Id $setup "role") -and $null -eq (Find-Id $setup "swap") -and $null -eq (Find-Id $setup "analog-L2")) "The stick page"
+    Check ($null -eq (Find-Id $setup "slider-speed") -and $null -eq (Find-Id $setup "slider-accel")) "A speed for a stick as arrow keys"
+    (Find-Id $setup "role").SelectedIndex = 1
+    Set-Layout $setup 1280 800
+    Check ($null -ne (Find-Id $setup "slider-speed")) "No speed for a scrolling stick"
     if ($Shots) { Save-Shot $setup ([Windows.Media.Brushes]::Black) @{ Name = "800"; W = 1280; H = 800 } "desktop-mouse-sticks" }
     Click (Find-Id $setup "mouse-Buttons")
     Set-Layout $setup 1280 800
@@ -377,6 +381,17 @@ try {
     Click (Find-Id $setup "nav-Buttons")
     Set-Layout $setup 1280 800
     Check ($null -eq (Find-Id $setup "mouse-auto")) "The mouse page stayed"
+
+    # A menu's settings: the delay is asked for only when submenus open by it.
+    Click (Find-Id $setup "nav-Radial")
+    Set-Layout $setup 1280 800
+    Click (Find-Id $setup "tab-menu")
+    Set-Layout $setup 1280 800
+    $choice = Find-Id $setup "menu-subopen"
+    Check ($choice -and $choice.SelectedIndex -eq 0 -and $null -eq (Find-Id $setup "slider-subdelay")) "Submenus open with A by default"
+    $choice.SelectedIndex = 1
+    Set-Layout $setup 1280 800
+    Check ((Call $toolset "Read" @("@global")).Menus[0].SubOpen -eq "delay" -and (Find-Id $setup "slider-subdelay")) "No delay after choosing it"
     [void](Call $setup "Close")
     $count++
 

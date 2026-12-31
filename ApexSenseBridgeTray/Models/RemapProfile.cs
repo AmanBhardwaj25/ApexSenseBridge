@@ -6,6 +6,36 @@ using System.Web.Script.Serialization;
 
 namespace ApexSenseBridgeTray.Models
 {
+    // Serialized text for comparing only. JavaScriptSerializer writes properties in the
+    // order reflection gives them, which .NET Framework may change within a process.
+    internal static class ComparableJson
+    {
+        internal static string Of(object value)
+        {
+            return OfText(new JavaScriptSerializer().Serialize(value));
+        }
+
+        // Object keys in ordinal order at every level, lists as they are.
+        internal static string OfText(string json)
+        {
+            var serializer = new JavaScriptSerializer();
+            return serializer.Serialize(Ordered(serializer.DeserializeObject(json)));
+        }
+
+        private static object Ordered(object value)
+        {
+            var map = value as IDictionary<string, object>;
+            if (map != null)
+            {
+                var sorted = new SortedDictionary<string, object>(StringComparer.Ordinal);
+                foreach (var pair in map) sorted.Add(pair.Key, Ordered(pair.Value));
+                return sorted;
+            }
+            var list = value as object[];
+            return list != null ? list.Select(Ordered).ToArray() : value;
+        }
+    }
+
     public sealed class RemapMapping
     {
         // One button, or the 2 to 4 buttons of a shortcut.
@@ -149,6 +179,8 @@ namespace ApexSenseBridgeTray.Models
         public string Back { get; set; }
         public bool Close { get; set; }
         public bool Keep { get; set; }
+        // "button": Apply opens a submenu. "delay": also resting on its entry for SubDelay.
+        public string SubOpen { get; set; }
         public int SubDelay { get; set; }
         // Percent of the full size and of a black background.
         public int Size { get; set; }
@@ -167,6 +199,7 @@ namespace ApexSenseBridgeTray.Models
             Apply = "Cross";
             Back = "Circle";
             Close = true;
+            SubOpen = "button";
             SubDelay = 300;
             Size = 92;
             Tint = 35;
@@ -371,7 +404,7 @@ namespace ApexSenseBridgeTray.Models
 
         private static string Json(object value)
         {
-            return new JavaScriptSerializer().Serialize(value);
+            return ComparableJson.Of(value);
         }
 
         // Tray actions are compared by what they do, not by their ID.

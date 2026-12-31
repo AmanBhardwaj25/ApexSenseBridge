@@ -429,6 +429,7 @@ bool parseMenu(const std::vector<std::string_view>& tokens, PendingMenu& pending
             if (key == "back") return button(value, menu.back);
             if (key == "close") return flag(value, menu.closeAfter);
             if (key == "keep") return flag(value, menu.keep);
+            if (key == "subopen") return choice(value, "button", "delay", menu.subByDelay);
             if (key == "subdelay") {
                 int parsed = 0;
                 if (!integer(value, 0, 2000, parsed)) return false;

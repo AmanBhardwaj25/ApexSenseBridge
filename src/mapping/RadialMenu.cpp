@@ -109,6 +109,9 @@ void RadialMenu::update(const Sticks& sticks, bool apply, bool back, bool releas
     if (armed_) {
         if (outside_) {
             highlight(sector_, now, events);
+        } else if (!menu_->subByDelay && sub_ == 0 && highlight_ != 0 &&
+                   !menu_->items[highlight_ - 1].sub.empty()) {
+            // The thumb that aims also presses Apply, so the entry stays lit.
         } else if (runsOnCentre()) {
             if (highlight_ != 0) {
                 const bool sub = sub_ == 0 && !menu_->items[highlight_ - 1].sub.empty();
@@ -135,7 +138,8 @@ void RadialMenu::update(const Sticks& sticks, bool apply, bool back, bool releas
 
     const bool onSub = sub_ == 0 && highlight_ != 0 && !menu_->items[highlight_ - 1].sub.empty();
     if (onSub && !released &&
-        (apply || now - since_ >= std::chrono::milliseconds(menu_->subDelayMs))) {
+        (apply || (menu_->subByDelay &&
+                   now - since_ >= std::chrono::milliseconds(menu_->subDelayMs)))) {
         openSub(highlight_, sticks, events);
         return;
     }

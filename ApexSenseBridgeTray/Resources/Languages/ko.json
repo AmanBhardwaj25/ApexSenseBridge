@@ -1131,6 +1131,9 @@
   "Loc_Mouse_Role_off": "없음",
   "Loc_Mouse_PointerSpeed": "포인터 속도",
   "Loc_Mouse_ScrollSpeed": "스크롤 속도",
-  "Loc_Mouse_Speed": "속도",
-  "Loc_Mouse_Acceleration": "가속"
+  "Loc_Mouse_Acceleration": "가속",
+  "Loc_Radial_SubOpen": "하위 메뉴 열기",
+  "Loc_Radial_SubOpenButton": "적용 버튼으로",
+  "Loc_Radial_SubOpenDelay": "잠시 후",
+  "Loc_Radial_Open": "열기"
 }

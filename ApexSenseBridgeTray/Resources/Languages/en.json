@@ -1131,6 +1131,9 @@
   "Loc_Mouse_Role_off": "Nothing",
   "Loc_Mouse_PointerSpeed": "Pointer speed",
   "Loc_Mouse_ScrollSpeed": "Scroll speed",
-  "Loc_Mouse_Speed": "Speed",
-  "Loc_Mouse_Acceleration": "Acceleration"
+  "Loc_Mouse_Acceleration": "Acceleration",
+  "Loc_Radial_SubOpen": "Submenu opens",
+  "Loc_Radial_SubOpenButton": "With the Apply button",
+  "Loc_Radial_SubOpenDelay": "After a delay",
+  "Loc_Radial_Open": "Open"
 }

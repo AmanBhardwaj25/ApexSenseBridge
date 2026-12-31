@@ -37,7 +37,10 @@ void InputDispatcher::submit(const OutputEvent& event) {
         std::lock_guard lock(mutex_);
         const auto id = identity(event);
         const auto queued = std::find(queuedDown_.begin(), queuedDown_.end(), id);
-        if (isWheel(event) || event.down) {
+        if (event.repeat) {
+            // Never at the cost of a press: a repeat is only worth a short queue.
+            if (queued == queuedDown_.end() || queue_.size() >= kCapacity / 2) return;
+        } else if (isWheel(event) || event.down) {
             if (!isWheel(event) && queued != queuedDown_.end()) return;
             if (queue_.size() >= kCapacity) {
                 ++dropped_;
@@ -167,12 +170,14 @@ void InputDispatcher::process(const std::vector<OutputEvent>& batch) {
         if (press) {
             std::vector<OutputEvent> added;
             for (std::size_t i = start; i < end; ++i) {
-                if (isWheel(batch[i]) || find(batch[i]) != down_.end()) continue;
+                if (isWheel(batch[i]) || batch[i].repeat || find(batch[i]) != down_.end()) continue;
                 down_.push_back(batch[i]);
                 added.push_back(batch[i]);
             }
             if (!added.empty()) reportHeld();
             for (std::size_t i = start; i < end; ++i) {
+                // A repeat of a press that failed is not sent.
+                if (batch[i].repeat && find(batch[i]) == down_.end()) continue;
                 if (inject(batch[i])) continue;
                 const bool wasAdded = std::any_of(added.begin(), added.end(),
                     [&](const OutputEvent& other) { return identity(other) == identity(batch[i]); });

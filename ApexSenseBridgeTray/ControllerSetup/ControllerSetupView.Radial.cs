@@ -783,8 +783,12 @@ namespace ApexSenseBridgeTray.ControllerSetup
                 on => ChangeMenu((p, m) => m.Close = on)));
             panel.Children.Add(Flag("Loc_Radial_Keep", "menu-keep", menu.Keep,
                 on => ChangeMenu((p, m) => m.Keep = on)));
-            panel.Children.Add(SetupUi.At(Slider("subdelay", text.Get("Loc_Radial_SubDelay"), menu.SubDelay, 0, 2000, " ms",
-                (p, v) => { set(m => m.SubDelay = v, p); return v; }), 0, 10));
+            panel.Children.Add(Choice(text.Get("Loc_Radial_SubOpen"), "menu-subopen",
+                Options("button", "Loc_Radial_SubOpenButton", "delay", "Loc_Radial_SubOpenDelay"), menu.SubOpen,
+                value => ChangeMenu((p, m) => m.SubOpen = value)));
+            if (menu.SubOpen == "delay")
+                panel.Children.Add(SetupUi.At(Slider("subdelay", text.Get("Loc_Radial_SubDelay"), menu.SubDelay, 0, 2000,
+                    " ms", (p, v) => { set(m => m.SubDelay = v, p); return v; }), 0, 10));
 
             panel.Children.Add(Heading(text.Get("Loc_Radial_AllMenus")));
             panel.Children.Add(Flag("Loc_Radial_HideAll", "menu-hide", host.Settings.HideRadialMenus, on =>

@@ -15,6 +15,9 @@
 namespace asb::mapping {
 
 inline constexpr std::chrono::milliseconds kShortTap{40};
+// A stick held as arrow keys repeats like a keyboard.
+inline constexpr std::chrono::milliseconds kKeyRepeatDelay{400};
+inline constexpr std::chrono::milliseconds kKeyRepeat{40};
 inline constexpr std::chrono::milliseconds kEmergencyStopHold{500};
 inline constexpr std::uint32_t kEmergencyStopSources =
     sourceBit(source::kCreate) | sourceBit(source::kOptions) | sourceBit(source::kL1) |
@@ -28,6 +31,8 @@ public:
     virtual void mouse(MouseButton button, bool down) = 0;
     virtual void wheel(WheelDirection direction) = 0;
     virtual void run(const std::string& actionId, std::uint32_t revision) = 0;
+    // A key still held, pressed again as a keyboard repeats it.
+    virtual void repeatKey(std::uint16_t /*code*/) {}
     // A MENU line without its first word.
     virtual void menu(const std::string& line) = 0;
     // type: an index of kTypeNames.
@@ -130,7 +135,7 @@ private:
     void sendSwitcherKeys();
     void pressKey(std::uint16_t code, bool down);
     // The keys of sticks with the wasd or arrows role.
-    void updateStickKeys();
+    void updateStickKeys(Clock::time_point now);
     void setStickKeys(unsigned side, unsigned directions);
     // pressed: sources going down in this step.
     [[nodiscard]] bool couldShortcut(unsigned source, std::uint32_t down,
@@ -182,6 +187,7 @@ private:
     std::uint16_t slow_ = 0;
     std::array<std::uint8_t, 2> stickKeys_{}; // up, down, left, right
     std::array<StickRole, 2> stickKeyRoles_{};
+    std::array<std::array<Clock::time_point, 4>, 2> repeatAt_{};
     std::array<Clock::time_point, kSourceCount> pendingSince_{};
     std::uint32_t lastDown_ = 0;
     std::uint32_t previous_ = 0; // unblocked sources at the last step

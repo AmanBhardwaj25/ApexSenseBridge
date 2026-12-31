@@ -63,6 +63,13 @@ internal static partial class TrayLearningTests
         var back = RemapProfile.FromJson(profile.ToJson());
         Assert(back.Menus.Count == 3 && back.Menus[0].Items[2].Items.Count == 3 && back.Menus[0].Size == 92 &&
                back.Menus[0].Tint == 35 && back.Menus[0].Monitor == null, "Menus did not round-trip.");
+        Assert(back.Menus[0].SubOpen == "button", "A new menu opens submenus with Apply.");
+        back.Menus[0].SubOpen = "delay";
+        Assert(RemapProfile.FromJson(back.ToJson()).Menus[0].SubOpen == "delay", "The delay was not kept.");
+        // Saved before the setting existed.
+        var saved = back.ToJson().Replace("\"SubOpen\":\"delay\",", string.Empty);
+        Assert(!saved.Contains("\"SubOpen\":\"delay\"") &&
+               RemapProfile.FromJson(saved).Menus[0].SubOpen == "button", "An older menu did not become button.");
         while (profile.Menus.Count < RadialMenu.MaximumMenus) RadialModel.Add(profile, false, EnglishSetupText().Get);
         Assert(RadialModel.Add(profile, false, EnglishSetupText().Get) == null, "A seventeenth menu.");
     }
@@ -85,11 +92,13 @@ internal static partial class TrayLearningTests
         var lines = ProfileText.Lines(profile);
         var expected = new[]
         {
-            "MENU m1 mode=hold stick=right zone=35 run=release apply=Cross back=Circle close=1 keep=0 subdelay=300",
+            "MENU m1 mode=hold stick=right zone=35 run=release apply=Cross back=Circle close=1 keep=0 subdelay=300 subopen=button",
             "ITEM m1 1 key:41 turbo=100", "ITEM m1 2 type:xbox", "ITEM m1 3 sub", "SUBITEM m1 3 1 mouse:left toggle=1",
             "MAP M1 single menu:m1", "MAP M2 single type:save", "MAP M4 single key:42"
         };
         Assert(lines.SequenceEqual(expected), "Menu lines: " + string.Join(" | ", lines.ToArray()));
+        Assert(ProfileText.Lines(profile, null, null, true, true, true, false)[0] ==
+               expected[0].Replace(" subopen=button", string.Empty), "An engine without subopen got it.");
         var without = ProfileText.Lines(profile, null, null, false);
         Assert(without.SequenceEqual(new[] { "MAP M4 single key:42" }),
             "An old engine was sent: " + string.Join(" | ", without.ToArray()));

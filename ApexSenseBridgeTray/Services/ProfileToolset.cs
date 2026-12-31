@@ -161,7 +161,7 @@ namespace ApexSenseBridgeTray.Services
             copy.Apps.Clear();
             copy.Executables.Clear();
             copy.Own = null;
-            return copy.ToJson();
+            return ComparableJson.Of(copy);
         }
 
         // What is kept for a key: the global profile, or an app's own parts.
@@ -587,7 +587,7 @@ namespace ApexSenseBridgeTray.Services
 
         private static string Json(object value)
         {
-            return new System.Web.Script.Serialization.JavaScriptSerializer().Serialize(value);
+            return ComparableJson.Of(value);
         }
 
         private static void Compare(List<string> changes, string what, object before, object after)

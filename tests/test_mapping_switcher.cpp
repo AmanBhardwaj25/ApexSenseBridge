@@ -221,6 +221,29 @@ void hiding() {
     assert(pad.output().rx == 255);
 }
 
+// A switcher on Circle: holding it must not cancel itself.
+void onCircle() {
+    Pad pad({"MAP Circle single switcher"});
+    pad.hold({"Circle"});
+    pad.step(350);
+    assert(pad.sink.take() == "+12 +9 -9");
+    assert(pad.output(button::kCircle).buttons == 0);
+    pad.step(2000);
+    assert(pad.sink.take().empty());
+    pad.point(aim(90));
+    pad.step(40);
+    assert(pad.sink.take() == "+27 -27");
+    pad.point({});
+    pad.hold({});
+    pad.step(40);
+    assert(pad.sink.take() == "-12" && pad.sink.idle()); // chosen, no Esc
+
+    pad.hold({"Circle"});
+    pad.hold({});
+    pad.step(100);
+    assert(pad.sink.take() == "+12 +9 -9 -12" && pad.sink.idle());
+}
+
 void cancel() {
     Pad pad({"MAP M2 single switcher", "MAP Circle release key:59"});
     pad.open();
@@ -550,6 +573,7 @@ int main() {
     tapAndHold();
     repeatAndDirections();
     hiding();
+    onCircle();
     cancel();
     forcedEnds();
     sharedAlt();

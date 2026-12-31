@@ -123,6 +123,7 @@ public:
 
 private:
     void key(std::uint16_t code, bool down) override;
+    void repeatKey(std::uint16_t code) override;
     void mouse(MouseButton button, bool down) override;
     void wheel(WheelDirection direction) override;
     void run(const std::string& actionId, std::uint32_t revision) override;

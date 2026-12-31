@@ -256,8 +256,8 @@ void MappingRuntime::poll(Clock::time_point now) {
             inputOn_ = false;
             engine_.setOverlay(false);
             sendLine(engine_.stopped()
-                         ? "HELLO 1 map,tune,keys,input,menu,switcher,capture,mouse,stopped"
-                         : "HELLO 1 map,tune,keys,input,menu,switcher,capture,mouse");
+                         ? "HELLO 1 map,tune,keys,input,menu,switcher,capture,mouse,subopen,stopped"
+                         : "HELLO 1 map,tune,keys,input,menu,switcher,capture,mouse,subopen");
             if (engine_.stopped()) sendLine("STOPPED");
             if (mouseOn_) sendMouse(true);
             endCapture();
@@ -562,6 +562,10 @@ void MappingRuntime::type(std::uint8_t code) {
 
 void MappingRuntime::key(std::uint16_t code, bool down) {
     dispatcher_.submit({OutputEvent::Type::Key, code, down});
+}
+
+void MappingRuntime::repeatKey(std::uint16_t code) {
+    dispatcher_.submit({OutputEvent::Type::Key, code, true, 0, 0, true});
 }
 
 void MappingRuntime::mouse(MouseButton button, bool down) {

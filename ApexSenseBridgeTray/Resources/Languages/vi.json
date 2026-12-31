@@ -1131,6 +1131,9 @@
   "Loc_Mouse_Role_off": "Không làm gì",
   "Loc_Mouse_PointerSpeed": "Tốc độ con trỏ",
   "Loc_Mouse_ScrollSpeed": "Tốc độ cuộn",
-  "Loc_Mouse_Speed": "Tốc độ",
-  "Loc_Mouse_Acceleration": "Gia tốc"
+  "Loc_Mouse_Acceleration": "Gia tốc",
+  "Loc_Radial_SubOpen": "Cách mở menu con",
+  "Loc_Radial_SubOpenButton": "Bằng nút Chọn",
+  "Loc_Radial_SubOpenDelay": "Sau một khoảng chờ",
+  "Loc_Radial_Open": "Mở"
 }
