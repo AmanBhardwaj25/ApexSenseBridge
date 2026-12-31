@@ -181,3 +181,7 @@ ISSUE_TRIAGE_*.md
 ApexSenseBridgeWidget/AppPackages/
 ApexSenseBridgeWidget/BundleArtifacts/
 *.pfx
+
+# Private plans, notes and local values
+/research/
+*.env
