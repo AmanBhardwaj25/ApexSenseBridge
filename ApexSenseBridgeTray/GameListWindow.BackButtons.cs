@@ -118,7 +118,14 @@ namespace ApexSenseBridgeTray
         {
             if (!ReferenceEquals(sender, browsingBackButton)) return;
             browsingBackButton = null;
-            SaveBackButtons();
+            CommitCombo((ComboBox)sender);
+        }
+
+        // The controller type dropdown shares this section's navigation.
+        private void CommitCombo(ComboBox combo)
+        {
+            if (combo == CmbControllerType) SaveControllerType();
+            else SaveBackButtons();
         }
 
         private void SaveBackButtons()
@@ -163,6 +170,7 @@ namespace ApexSenseBridgeTray
         private List<FrameworkElement> BackButtonNavElements()
         {
             var elements = CustomNavElements().ToList();
+            elements.Add(CmbControllerType);
             elements.AddRange(backButtonCombos);
             elements.Add(BtnClearBackButtons);
             return elements;
@@ -185,7 +193,7 @@ namespace ApexSenseBridgeTray
             browsingBackButton = null;
             if (open != null)
             {
-                if (save) SaveBackButtons();
+                if (save) CommitCombo(open);
                 open.IsDropDownOpen = false;
             }
             if (backButtonNavIndex < 0) return;
@@ -289,7 +297,7 @@ namespace ApexSenseBridgeTray
             {
                 browsingBackButton = null;
                 combo.IsDropDownOpen = false;
-                SaveBackButtons();
+                CommitCombo(combo);
             }
             return true;
         }
@@ -297,9 +305,10 @@ namespace ApexSenseBridgeTray
         private bool BackButtonControlOwnsKey(Key key)
         {
             if (backButtonCombos == null || backButtonNavIndex >= 0) return false;
-            if (backButtonCombos.Any(combo => combo.IsDropDownOpen)) return true;
+            if (CmbControllerType.IsDropDownOpen || backButtonCombos.Any(combo => combo.IsDropDownOpen)) return true;
             return key != Key.Escape && key != Key.Tab && key != Key.F &&
-                   (backButtonCombos.Any(combo => combo.IsKeyboardFocusWithin) || BtnClearBackButtons.IsKeyboardFocused);
+                   (CmbControllerType.IsKeyboardFocusWithin ||
+                    backButtonCombos.Any(combo => combo.IsKeyboardFocusWithin) || BtnClearBackButtons.IsKeyboardFocused);
         }
     }
 }

@@ -9,7 +9,7 @@ using System.Threading;
 
 namespace ApexSenseBridgeTray.Services
 {
-    public class EngineSessionManager
+    public partial class EngineSessionManager
     {
         private const string HidHideBusyMarker = "HidHide is busy: ";
         private const string HidHideFilterMissingMarker = "HidHide filter missing: ";
@@ -123,6 +123,7 @@ namespace ApexSenseBridgeTray.Services
             this.externalSessionProbe = externalSessionProbe;
             sessionDiscoveryName = discoveryName;
             healthTimer = new Timer(CheckHealth, null, 500, 500);
+            StartControllerWatch();
         }
 
         public string StateName { get { lock (syncLock) { return isStarting ? "Starting" : isStopping ? "Stopping" : activeSession != null ? activeSession.ReadStatus().Phase.ToString() : failed ? "Failed" : "Stopped"; } } }
@@ -223,7 +224,7 @@ namespace ApexSenseBridgeTray.Services
             return true;
         }
 
-        public void Dispose() { healthTimer.Dispose(); }
+        public void Dispose() { healthTimer.Dispose(); StopControllerWatch(); }
 
         public bool TryTakeUnexpectedExit(out int exitCode, out string reason)
         {
@@ -438,6 +439,7 @@ namespace ApexSenseBridgeTray.Services
             error = null;
             exitCode = 0;
             int engineExitCode = 0;
+            string launchError = null;
 
             lock (syncLock)
             {
@@ -487,21 +489,45 @@ namespace ApexSenseBridgeTray.Services
                     ? settings.BuildBackButtonArguments(SettingsKeyFor(gameTitle)) : string.Empty;
                 var args = BuildArguments(profileName, settings, apexProfileSlot, SettingsKeyFor(gameTitle)) +
                     ControllerSelection.DeviceIndexArgument(settings != null ? settings.SelectedControllerKey : null);
-                RaiseLogMessage(string.Format("Starting bridge: {0} {1}", enginePath, args));
+                watchSettings = settings;
+                var typeKey = ControllerTypeKeyFor(gameTitle, settings);
+                var temporary = TemporaryTypeFor(typeKey);
+                var configuredType = settings != null ? settings.EffectiveControllerType(typeKey) : null;
+                var wantedType = temporary ?? configuredType;
+                var typeArguments = settings != null ? settings.BuildControllerTypeArguments(wantedType) : string.Empty;
+                bool typeUnsupported = false;
 
                 int timeoutSec = Math.Max(MinimumInitializationSeconds,
                     settings != null ? settings.InitializationTimeoutSeconds : 20);
-                var session = BridgeSession.TryStart(
+                Func<string, BridgeSession> launch = arguments =>
+                {
+                RaiseLogMessage(string.Format("Starting bridge: {0} {1}", enginePath, arguments));
+                string startError;
+                var started = BridgeSession.TryStart(
                     enginePath,
-                    args,
+                    arguments,
                     TimeSpan.FromSeconds(timeoutSec),
                     msg => RaiseLogMessage(msg),
                     err => RaiseLogMessage("[ERROR] " + err),
-                    out error, gameTitle, activeProfile, sessionDiscoveryName, progressChanged: state =>
+                    out startError, gameTitle, activeProfile, sessionDiscoveryName, progressChanged: state =>
                     {
                         if (state.Phase == SessionPhase.Failed) engineExitCode = state.ExitCode;
                         lock (syncLock) recovery.Observe(state.Stages);
                     });
+                launchError = startError;
+                return started;
+                };
+                var session = launch(args + typeArguments);
+                // Other controllers and the APEX 4 XInput mode refuse the new options.
+                // Starting as a plain DualSense beats not starting at all.
+                if (session == null && typeArguments.Length > 0 && IsControllerTypeUnsupported(launchError))
+                {
+                    RaiseLogMessage("This controller connection only supports DualSense; starting without the mode button.");
+                    typeUnsupported = wantedType != ControllerTypes.DualSense;
+                    engineExitCode = 0;
+                    session = launch(args + " --controller-type dualsense");
+                }
+                error = launchError;
 
                 if (session == null)
                 {
@@ -536,6 +562,16 @@ namespace ApexSenseBridgeTray.Services
                 if (settings != null &&
                     settings.BuildBackButtonArguments(SettingsKeyFor(gameTitle)) != backButtons)
                     ApplyLiveBackButtons(settings, SettingsKeyFor(gameTitle), null);
+                PollControllerType();
+                if (settings != null && settings.EffectiveControllerType(typeKey) != configuredType)
+                    ApplyLiveControllerType(settings, typeKey, null);
+                var notified = ControllerTypeNotified;
+                if (typeUnsupported && notified != null)
+                    notified(new ControllerTypeNotice
+                    {
+                        Kind = ControllerTypeNoticeKind.Unsupported,
+                        Type = ControllerTypes.DualSense
+                    });
 
                 try
                 {
@@ -576,6 +612,7 @@ namespace ApexSenseBridgeTray.Services
             {
                 recovery.Clear();
                 unexpectedExit = false;
+                temporaryType = temporaryTypeKey = null;
                 if (isStarting && activeSession == null) stopAfterStart = true;
                 if (activeSession == null) return;
                 sessionToStop = activeSession;

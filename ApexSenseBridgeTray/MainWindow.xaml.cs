@@ -333,7 +333,7 @@ namespace ApexSenseBridgeTray
             {
                 sessionManager.StopSession("Switching to manual bridge mode");
                 string error;
-                sessionManager.StartSession(LocalizationManager.Get("Loc_ManualBridgeGameTitle"), "standard", settings, out error);
+                sessionManager.StartManualSession(LocalizationManager.Get("Loc_ManualBridgeGameTitle"), settings, out error);
                 monitorService.ForceCheck();
             }
             else

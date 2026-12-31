@@ -76,6 +76,12 @@ internal static class TrayLearningTests
             TestBackButtonMappings();
             TestLiveBackButtonEncoding();
             TestLiveBackButtons();
+            TestControllerTypeSettings();
+            TestControllerTypeArguments();
+            TestControllerTypeSessionStart();
+            TestControllerTypeLiveSession();
+            TestControllerTypeSaveRules();
+            TestControllerTypeLocalization();
             TestCustomAppStorageAndRules();
             TestCustomAppDetection();
             TestForegroundTracking();
@@ -2255,6 +2261,10 @@ internal static class TrayLearningTests
                 return 0;
             }
             var injectedFailure = Environment.GetEnvironmentVariable("ASB_TEST_FAKE_FAILURE");
+            // An engine on a controller that cannot switch types.
+            var unsupported = Environment.GetEnvironmentVariable("ASB_TEST_FAKE_UNSUPPORTED");
+            if (!string.IsNullOrEmpty(unsupported) && Array.IndexOf(args, "--mode-button") >= 0)
+                injectedFailure = "2|" + unsupported;
             bool fail = Array.IndexOf(args, "--fail") >= 0 || !string.IsNullOrEmpty(injectedFailure);
             int failureCode = 11;
             string failureMessage = "Isolation impossible (test).";
@@ -2481,6 +2491,347 @@ internal static class TrayLearningTests
                 manager.StopSession("test");
                 manager.Dispose();
             }
+        }
+    }
+
+    private static TraySettings RoundTrip(TraySettings settings)
+    {
+        var serializer = new System.Web.Script.Serialization.JavaScriptSerializer();
+        return serializer.Deserialize<TraySettings>(serializer.Serialize(settings));
+    }
+
+    private static void TestControllerTypeSettings()
+    {
+        var serializer = new System.Web.Script.Serialization.JavaScriptSerializer();
+        var old = serializer.Deserialize<TraySettings>("{\"AutoDetectGames\":false,\"GameBackButtons\":{}}");
+        Assert(!old.AutoDetectGames && old.GetDefaultControllerType() == "DualSense" && old.GetModeButton() == "M3" &&
+            old.GetControllerType("Alpha Game") == null && old.EffectiveControllerType("Alpha Game") == "DualSense",
+            "An old settings file did not load with the defaults.");
+
+        foreach (var damaged in new[] {
+            "{\"AutoDetectGames\":false,\"GameControllerTypes\":5,\"DefaultControllerType\":[1],\"ModeButton\":{}}",
+            "{\"AutoDetectGames\":false,\"GameControllerTypes\":{\"alphagame\":\"XboxOne\"},\"DefaultControllerType\":\"None\",\"ModeButton\":\"M9\"}" })
+        {
+            var loaded = serializer.Deserialize<TraySettings>(damaged);
+            Assert(!loaded.AutoDetectGames && loaded.GetDefaultControllerType() == "DualSense" &&
+                loaded.GetModeButton() == "M3" && loaded.EffectiveControllerType("Alpha Game") == "DualSense",
+                "Unknown controller type values did not fall back: " + damaged);
+        }
+
+        var settings = new TraySettings();
+        settings.DefaultControllerType = "DualShock4";
+        settings.ModeButton = "Off";
+        settings.SetControllerType("alphagame", "Alpha Game", "Xbox");
+        var custom = SaveCustom(settings, null, "Alpha Game", true, @"C:\Fake\Alpha\Alpha.exe");
+        settings.SetControllerType(custom, null, "DualSense");
+        var restored = RoundTrip(settings);
+        Assert(restored.GetDefaultControllerType() == "DualShock4" && restored.GetModeButton() == "Off",
+            "The global choices were not persisted.");
+        Assert(restored.EffectiveControllerType("Alpha Game") == "Xbox" &&
+            restored.EffectiveControllerType("alphagame") == "Xbox" &&
+            restored.EffectiveControllerType(custom) == "DualSense" &&
+            restored.EffectiveControllerType("Beta Game") == "DualShock4",
+            "Per-game types were not persisted or did not follow the default.");
+        restored.RemoveCustomApp(custom);
+        Assert(restored.GetControllerType(custom) == null, "A removed entry kept its type.");
+        restored.SetControllerType("alphagame", "Alpha Game", null);
+        Assert(restored.GetControllerType("Alpha Game") == null, "Use default did not remove the entry.");
+    }
+
+    private static void TestControllerTypeArguments()
+    {
+        var settings = new TraySettings();
+        Assert(settings.BuildControllerTypeArguments("DualSense") == " --controller-type dualsense --mode-button M3" &&
+            settings.BuildControllerTypeArguments("DualShock4") == " --controller-type ds4 --mode-button M3" &&
+            settings.BuildControllerTypeArguments("Xbox") == " --controller-type xbox --mode-button M3",
+            "The controller type arguments are wrong.");
+        settings.ModeButton = "Off";
+        Assert(settings.BuildControllerTypeArguments("Xbox") == " --controller-type xbox",
+            "A mode button that is off was still passed.");
+
+        // The numbers, names and refusal messages must match the engine.
+        var root = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "..", ".."));
+        var command = File.ReadAllText(Path.Combine(root, "src", "cli", "BridgeCommand.cpp"), Encoding.UTF8);
+        Assert(command.Contains("--mode-button require a Flydigi APEX 4") &&
+            command.Contains("--mode-button need the APEX 4 DInput"),
+            "The engine no longer words its refusals as the Tray expects.");
+        Assert(EngineSessionManager.IsControllerTypeUnsupported(
+                "--controller-type ds4|xbox and --mode-button require a Flydigi APEX 4.") &&
+            !EngineSessionManager.IsControllerTypeUnsupported("Isolation failed.") &&
+            !EngineSessionManager.IsControllerTypeUnsupported(null), "The refusal was not recognized.");
+        Assert(ControllerTypes.Value("DualSense") == 1 && ControllerTypes.Value("DualShock4") == 2 &&
+            ControllerTypes.Value("Xbox") == 3 && ControllerTypes.FromValue(0) == null &&
+            ControllerTypes.FromValue(4) == null, "The type numbers are wrong.");
+    }
+
+    private static void TestControllerTypeSessionStart()
+    {
+        var executable = Assembly.GetExecutingAssembly().Location;
+        var settings = new TraySettings();
+        settings.SetControllerType("alphagame", "Alpha Game", "Xbox");
+        var entry = SaveCustom(settings, null, "Playnite", false, @"C:\Fake\Playnite\Playnite.DesktopApp.exe");
+        settings.SetControllerType(entry, null, "DualShock4");
+        settings.SetDefaultCustomApp(entry, true);
+
+        var manager = new EngineSessionManager(() => executable,
+            "Local\\ASB.TypeStartTest." + Guid.NewGuid().ToString("N"), () => false);
+        var lines = new List<string>();
+        var notices = new List<ControllerTypeNotice>();
+        manager.LogMessage += line => { lock (lines) if (line.StartsWith("Starting bridge:")) lines.Add(line); };
+        manager.ControllerTypeNotified += notice => { lock (notices) notices.Add(notice); };
+        try
+        {
+            string error;
+            Assert(manager.StartSession("Alpha Game", "standard", settings, out error), "Start failed: " + error);
+            Assert(lines.Last().Contains(" --controller-type xbox --mode-button M3"), "The game's type was not passed: " + lines.Last());
+            manager.StopSession("test");
+            Assert(manager.StartSession("Beta Game", "standard", settings, out error), "Start failed: " + error);
+            Assert(lines.Last().Contains("--controller-type dualsense"), "The default was not passed.");
+            manager.StopSession("test");
+            Assert(manager.StartManualSession("Manual", settings, out error), "Start failed: " + error);
+            Assert(lines.Last().Contains("--controller-type ds4"), "The default entry's type was not used by hand.");
+            manager.StopSession("test");
+
+            Environment.SetEnvironmentVariable("ASB_TEST_FAKE_UNSUPPORTED",
+                "--controller-type ds4|xbox and --mode-button require a Flydigi APEX 4.");
+            lines.Clear();
+            Assert(manager.StartSession("Alpha Game", "standard", settings, out error),
+                "A controller without switching could not start: " + error);
+            Assert(lines.Count == 2 && lines[1].Contains("--controller-type dualsense") && !lines[1].Contains("--mode-button"),
+                "The retry did not drop the unsupported options.");
+            Assert(notices.Count(n => n.Kind == ControllerTypeNoticeKind.Unsupported) == 1,
+                "The user was not told that only DualSense works.");
+            manager.StopSession("test");
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("ASB_TEST_FAKE_UNSUPPORTED", null);
+            manager.StopSession("test");
+            manager.Dispose();
+        }
+    }
+
+    private static void TestControllerTypeLiveSession()
+    {
+        var executable = Assembly.GetExecutingAssembly().Location;
+        var settings = new TraySettings();
+        settings.SetControllerType("alphagame", "Alpha Game", "DualSense");
+        var discovery = "Local\\ASB.TypeLiveTest." + Guid.NewGuid().ToString("N");
+        var manager = new EngineSessionManager(() => executable, discovery, () => false);
+        var notices = new List<ControllerTypeNotice>();
+        var lines = new List<string>();
+        var saves = new List<string>();
+        bool allowSave = true;
+        manager.LogMessage += line => { lock (lines) if (line.StartsWith("Starting bridge:")) lines.Add(line); };
+        manager.ControllerTypeNotified += notice => { lock (notices) notices.Add(notice); };
+        manager.SaveControllerTypeHandler = (type, key, title) =>
+        {
+            saves.Add(type + "|" + key + "|" + title);
+            return allowSave
+                ? new ControllerTypeSaveOutcome { Saved = true, AppName = title, Key = key }
+                : ControllerTypeSaveOutcome.Refused("Loc_ControllerRefuseWindows");
+        };
+        System.IO.MemoryMappedFiles.MemoryMappedFile mapping = null;
+        System.IO.MemoryMappedFiles.MemoryMappedViewAccessor view = null;
+        Action<uint> open = saveCounter =>
+        {
+            string error;
+            Assert(manager.StartSession("Alpha Game", "standard", settings, out error), "Start failed: " + error);
+            var token = BridgeSession.ReadActiveSession(discovery).Token;
+            mapping = System.IO.MemoryMappedFiles.MemoryMappedFile.CreateNew(SessionTuningClient.MappingName(token), 128);
+            view = mapping.CreateViewAccessor(0, 128);
+            view.Write(0, 0x54425341u);
+            view.Write(4, 1u);
+            view.Write(92, 1u);
+            view.Write(104, saveCounter);
+            view.Write(40, 2u);
+            manager.PollControllerType();
+        };
+        Action<uint, uint, uint> switched = (type, result, counter) =>
+        {
+            view.Write(92, type);
+            view.Write(100, result);
+            view.Write(96, counter);
+            manager.PollControllerType();
+        };
+        Action<uint> save = counter => { view.Write(104, counter); manager.PollControllerType(); };
+        Action close = () =>
+        {
+            manager.StopSession("test");
+            manager.PollControllerType();
+            view.Dispose();
+            mapping.Dispose();
+        };
+        try
+        {
+            Assert(!manager.RequestControllerType(3), "A request was accepted without a session.");
+            open(5u);
+            Assert(saves.Count == 0 && view.ReadUInt32(108) == 0u, "An old save was replayed on attach.");
+            Assert(manager.AppliedControllerType == 1, "The applied type was not read.");
+
+            // Another game's edit and an unrelated default stay away from the session.
+            settings.SetControllerType("betagame", "Beta Game", "Xbox");
+            Assert(!manager.ApplyLiveControllerType(settings, "betagame", "Beta Game") &&
+                !manager.ApplyLiveControllerType(settings, null, null) && view.ReadUInt32(88) == 0u,
+                "Another game's type reached the running session.");
+            settings.SetControllerType("alphagame", "Alpha Game", "DualShock4");
+            Assert(manager.ApplyLiveControllerType(settings, "alphagame", "Alpha Game") && view.ReadUInt32(88) == 2u,
+                "The running game's type was not requested.");
+            settings.SetControllerType("alphagame", "Alpha Game", null);
+            settings.DefaultControllerType = "Xbox";
+            Assert(manager.ApplyLiveControllerType(settings, null, null) && view.ReadUInt32(88) == 3u,
+                "The new default did not reach a game that follows it.");
+            settings.DefaultControllerType = "DualSense";
+
+            var kinds = new[] { ControllerTypeNoticeKind.Switched, ControllerTypeNoticeKind.Reverted,
+                ControllerTypeNoticeKind.Rejected, ControllerTypeNoticeKind.Failed };
+            for (uint result = 1; result <= 4; result++)
+            {
+                switched(3u, result, result);
+                string detail;
+                Assert(notices.Count == (int)result && notices.Last().Kind == kinds[result - 1] &&
+                    notices.Last().MessageKey(key => key, out detail).StartsWith("Loc_ControllerNotice") && detail == "Xbox",
+                    "Result " + result + " was not reported.");
+            }
+            manager.PollControllerType();
+            Assert(notices.Count == 4, "A result was reported twice.");
+
+            save(6u);
+            Assert(saves.SequenceEqual(new[] { "Xbox|Alpha Game|Alpha Game" }) && view.ReadUInt32(108) == 6u &&
+                notices.Last().Kind == ControllerTypeNoticeKind.Saved, "A save was not done and acknowledged.");
+            manager.PollControllerType();
+            Assert(saves.Count == 1, "A save was repeated.");
+            allowSave = false;
+            save(7u);
+            manager.PollControllerType();
+            Assert(saves.Count == 2 && view.ReadUInt32(108) == 6u &&
+                notices.Last().Kind == ControllerTypeNoticeKind.SaveRefused, "A refused save was acknowledged or retried.");
+            allowSave = true;
+            save(8u);
+            Assert(view.ReadUInt32(108) == 8u, "A later save was not acknowledged.");
+
+            // A temporary type survives a restart of the same game, not its end.
+            switched(2u, 1u, 5u);
+            int engineId;
+            using (var engine = Process.GetProcessById(BridgeSession.ReadActiveSession(discovery).EngineProcessId))
+            {
+                engineId = engine.Id;
+                engine.Kill();
+                engine.WaitForExit(5000);
+            }
+            var wait = Stopwatch.StartNew();
+            while (manager.IsSessionActive && wait.ElapsedMilliseconds < 5000) Thread.Sleep(50);
+            Assert(!manager.IsSessionActive, "The killed fake engine " + engineId + " was not noticed.");
+            manager.PollControllerType();
+            view.Dispose();
+            mapping.Dispose();
+            open(0u);
+            Assert(lines.Last().Contains("--controller-type ds4"), "A restart lost the temporary type: " + lines.Last());
+
+            // A new session starts its counters again.
+            save(1u);
+            Assert(view.ReadUInt32(108) == 1u, "The first save of a new session was ignored.");
+            close();
+            open(0u);
+            Assert(lines.Last().Contains("--controller-type dualsense"), "The temporary type outlived the game.");
+            Assert(manager.AppliedControllerType == 1, "The new session was not watched.");
+            close();
+            Assert(manager.AppliedControllerType == 0, "A stopped session still had a type.");
+        }
+        finally
+        {
+            manager.StopSession("test");
+            manager.Dispose();
+        }
+    }
+
+    private static void TestControllerTypeSaveRules()
+    {
+        const uint own = 10;
+        var settings = new TraySettings();
+        var playnite = SaveCustom(settings, null, "Playnite", false, @"C:\Fake\Playnite\Playnite.FullscreenApp.exe");
+        var other = SaveCustom(settings, null, "My App", false, @"C:\Fake\Mine\mine.exe");
+        var alpha = new SupportedGame { Title = "Alpha Game", Normalized = "alphagame" };
+        Func<string, SupportedGame> owner = path =>
+        {
+            CustomGame custom;
+            if (settings.TryGetCustomGame(path, out custom)) return custom;
+            return path.EndsWith("alpha.exe", StringComparison.OrdinalIgnoreCase) ? alpha : null;
+        };
+        int writes = 0;
+        bool writable = true;
+        Func<bool> persist = () => { writes++; return writable; };
+        Func<string, uint, string, ControllerTypeSaveOutcome> run = (path, pid, windowClass) =>
+            ControllerTypeSaver.Save(settings, "Xbox",
+                new FocusedWindow { ProcessId = pid, Path = path, WindowClass = windowClass },
+                own, owner, "Alpha Game", "Alpha Game", persist);
+
+        foreach (var refused in new[]
+        {
+            new[] { @"C:\Windows\explorer.exe", "Progman", "Loc_ControllerRefuseWindows" },
+            new[] { @"C:\Windows\explorer.exe", "CabinetWClass", "Loc_ControllerRefuseWindows" },
+            new[] { @"C:\Windows\explorer.exe", "Shell_TrayWnd", "Loc_ControllerRefuseWindows" },
+            new[] { @"C:\Windows\System32\cmd.exe", "ConsoleWindowClass", "Loc_ControllerRefuseWindows" },
+            new[] { @"C:\Apps\ApexSenseBridgeTray.exe", "Window", "Loc_ControllerRefuseSelf" },
+            new[] { @"C:\Fake\Steam\steam.exe", "Window", "Loc_ControllerRefuseLauncher" },
+            new[] { @"C:\Fake\Playnite\Playnite.DesktopApp.exe", "Window", "Loc_ControllerRefuseLauncher" },
+            new[] { null, "Window", "Loc_ControllerRefuseUnknown" }
+        })
+        {
+            var outcome = run(refused[0], 20, refused[1]);
+            Assert(!outcome.Saved && outcome.RefusalKey == refused[2], "Wrong answer for " + refused[0] + " " + refused[1] + ": " + outcome.RefusalKey);
+        }
+        Assert(!run(@"C:\Fake\Other\x.exe", own, "Window").Saved && !ControllerTypeSaver.Save(settings, "Xbox", null, own,
+            owner, null, null, persist).Saved && writes == 0, "A refusal wrote settings.");
+
+        var launcher = run(@"C:\Fake\Playnite\Playnite.FullscreenApp.exe", 20, "Window");
+        Assert(launcher.Saved && !launcher.AddedApp && launcher.AppName == "Playnite" &&
+            settings.GetControllerType(playnite) == "Xbox", "An added launcher was refused.");
+        Assert(run(@"C:\Fake\Mine\mine.exe", 20, "Window").Saved && settings.GetControllerType(other) == "Xbox",
+            "An added app was not saved.");
+
+        var game = run(@"C:\Fake\Alpha\alpha.exe", 20, "Window");
+        Assert(game.Saved && game.AppName == "Alpha Game" && settings.GetControllerType("Alpha Game") == "Xbox" &&
+            settings.GetControllerType("alphagame") == "Xbox", "The running game's key was not used.");
+
+        var added = run(@"C:\Fake\New\newgame.exe", 20, "Window");
+        CustomGame created;
+        Assert(added.Saved && added.AddedApp && settings.TryGetCustomGame(@"C:\Fake\New\newgame.exe", out created) &&
+            created.StartBridge && settings.GetControllerType(created.Normalized) == "Xbox", "An unknown app was not added.");
+
+        writable = false;
+        var failed = run(@"C:\Fake\Fail\fail.exe", 20, "Window");
+        Assert(!failed.Saved && failed.RefusalKey == "Loc_ControllerRefuseWrite" &&
+            !settings.TryGetCustomGame(@"C:\Fake\Fail\fail.exe", out created), "A failed write left an app behind.");
+        settings.SetControllerType(other, null, "DualSense");
+        Assert(!run(@"C:\Fake\Mine\mine.exe", 20, "Window").Saved && settings.GetControllerType(other) == "DualSense",
+            "A failed write changed the type.");
+    }
+
+    private static void TestControllerTypeLocalization()
+    {
+        var root = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "..", ".."));
+        var directory = Path.Combine(root, "ApexSenseBridgeTray", "Resources", "Languages");
+        var serializer = new System.Web.Script.Serialization.JavaScriptSerializer { MaxJsonLength = int.MaxValue };
+        var english = serializer.Deserialize<Dictionary<string, object>>(File.ReadAllText(Path.Combine(directory, "en.json"), Encoding.UTF8));
+        var keys = english.Keys.Where(key => key.StartsWith("Loc_Controller", StringComparison.Ordinal) &&
+            (key.Contains("Type") || key.Contains("Notice") || key.Contains("Refuse"))).Concat(
+            new[] { "Loc_ModeButton", "Loc_ModeButtonOff", "Loc_ModeButtonHint", "Loc_TrayControllerType" }).Distinct().ToArray();
+        Assert(keys.Length == 20, "Unexpected number of controller type texts: " + keys.Length);
+        foreach (var language in new[] { "es", "fr", "ja", "ko", "pt", "ru", "vi", "zh" })
+        {
+            var entries = serializer.Deserialize<Dictionary<string, object>>(
+                File.ReadAllText(Path.Combine(directory, language + ".json"), Encoding.UTF8));
+            foreach (var key in keys)
+            {
+                object value;
+                Assert(entries.TryGetValue(key, out value) && !string.IsNullOrWhiteSpace(value as string),
+                    language + " has no " + key);
+                Assert(((string)value).Contains("{0}") == ((string)english[key]).Contains("{0}"),
+                    language + " changed the placeholder of " + key);
+            }
+            Assert((string)entries["Loc_ControllerTypeHint"] != (string)english["Loc_ControllerTypeHint"],
+                language + " reuses the English help.");
         }
     }
 

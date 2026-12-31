@@ -137,6 +137,10 @@ namespace ApexSenseBridgeTray
                 StartupDiagnostics.Mark("learning");
                 learningService.InitializeAsync();
 
+                sessionManager.SaveControllerTypeHandler = SaveControllerTypeForFocusedApp;
+                sessionManager.ControllerTypeNotified += notice =>
+                    Dispatcher.BeginInvoke(new Action(() => ShowControllerTypeNotice(notice)));
+
                 StartupDiagnostics.Mark("tray-icon");
                 InitializeNotifyIcon();
                 StartupDiagnostics.Mark("events");
@@ -393,6 +397,75 @@ namespace ApexSenseBridgeTray
             }
         }
 
+        private ControllerNoticeWindow noticeWindow;
+
+        private ControllerTypeSaveOutcome SaveControllerTypeForFocusedApp(string type, string sessionKey, string sessionTitle)
+        {
+            uint ownProcessId;
+            using (var process = Process.GetCurrentProcess()) ownProcessId = (uint)process.Id;
+            return ControllerTypeSaver.Save(settings, type, FocusedWindow.Capture(), ownProcessId,
+                monitorService.FindExecutableOwner, sessionKey, sessionTitle, settings.TrySave);
+        }
+
+        private void ShowControllerTypeNotice(ControllerTypeNotice notice)
+        {
+            try
+            {
+                string detail;
+                var key = notice.MessageKey(LocalizationManager.Get, out detail);
+                // Made on first use, so that it never becomes Application.MainWindow at startup.
+                if (noticeWindow == null) noticeWindow = new ControllerNoticeWindow();
+                noticeWindow.ShowMessage(LocalizationManager.Format(key, detail));
+                if (dashboardWindow != null)
+                    dashboardWindow.OnControllerTypeSaved(notice);
+            }
+            catch (Exception ex)
+            {
+                try { AppLog.WriteLine("tray_crash.log", "[ControllerType] " + ex.GetType().Name); } catch { }
+            }
+        }
+
+        private ToolStripMenuItem BuildControllerTypeMenu()
+        {
+            var menu = new ToolStripMenuItem(LocalizationManager.Get("Loc_TrayControllerType"));
+            menu.Padding = new System.Windows.Forms.Padding(8, 7, 8, 7);
+            menu.DropDown.Renderer = new DarkTrayMenuRenderer();
+            var dropDown = menu.DropDown as ToolStripDropDownMenu;
+            if (dropDown != null)
+            {
+                dropDown.ShowImageMargin = false;
+                dropDown.ShowCheckMargin = true;
+            }
+            menu.DropDown.BackColor = Color.FromArgb(36, 36, 36);
+            menu.DropDown.ForeColor = Color.FromArgb(245, 245, 245);
+            menu.DropDown.Padding = new System.Windows.Forms.Padding(4, 6, 4, 6);
+            menu.DropDown.Opened += (s, e) => ModernizeMenuWindow(menu.DropDown);
+            foreach (var type in ControllerTypes.Names)
+            {
+                uint value = ControllerTypes.Value(type);
+                var item = new ToolStripMenuItem(ControllerTypes.DisplayName(type), null,
+                    (s, e) => ThreadPool.QueueUserWorkItem(_ => sessionManager.RequestControllerType(value)));
+                item.Padding = new System.Windows.Forms.Padding(8, 6, 8, 6);
+                item.Tag = value;
+                menu.DropDownItems.Add(item);
+            }
+            menu.DropDownOpening += (s, e) => RefreshControllerTypeMenu();
+            controllerTypeMenu = menu;
+            RefreshControllerTypeMenu();
+            return menu;
+        }
+
+        private ToolStripMenuItem controllerTypeMenu;
+
+        private void RefreshControllerTypeMenu()
+        {
+            if (controllerTypeMenu == null) return;
+            controllerTypeMenu.Enabled = sessionManager != null && sessionManager.IsSessionActive;
+            uint applied = controllerTypeMenu.Enabled ? sessionManager.AppliedControllerType : 0;
+            foreach (ToolStripMenuItem item in controllerTypeMenu.DropDownItems)
+                item.Checked = (uint)item.Tag == applied;
+        }
+
         private void StartForcedAlwaysOnSession()
         {
             var sessionTitle = LocalizationManager.Get("Loc_ManualBridgeGameTitle");
@@ -403,7 +476,7 @@ namespace ApexSenseBridgeTray
                     if (sessionManager.AutomaticActivationBlocked)
                         sessionManager.StopSession("Fresh manual activation requested");
                     string error;
-                    if (!sessionManager.StartSession(sessionTitle, "standard", settings, out error))
+                    if (!sessionManager.StartManualSession(sessionTitle, settings, out error))
                     {
                         settings.ForcedProfile = "none";
                         AppLog.WriteLine("tray_detection.log",
@@ -435,6 +508,7 @@ namespace ApexSenseBridgeTray
             contextMenu.ForeColor = Color.FromArgb(245, 245, 245);
             contextMenu.Padding = new System.Windows.Forms.Padding(4, 6, 4, 6);
             contextMenu.Opened += (s, e) => ModernizeMenuWindow(contextMenu);
+            contextMenu.Opening += (s, e) => RefreshControllerTypeMenu();
             StartupDiagnostics.Mark("context-menu");
             BuildContextMenu();
 
@@ -520,6 +594,8 @@ namespace ApexSenseBridgeTray
             var testControllerItem = new ToolStripMenuItem(LocalizationManager.Get("Loc_TrayTestController"), null, (s, e) => ShowControllerTestWindow());
             testControllerItem.Padding = new System.Windows.Forms.Padding(8, 7, 8, 7);
             contextMenu.Items.Add(testControllerItem);
+
+            contextMenu.Items.Add(BuildControllerTypeMenu());
 
             autoDetectMenuItem = new ToolStripMenuItem(LocalizationManager.Get("Loc_TrayAutoDetect"), null, (s, e) =>
             {

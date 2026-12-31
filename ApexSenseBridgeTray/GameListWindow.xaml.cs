@@ -511,6 +511,7 @@ namespace ApexSenseBridgeTray
             {
                 TileSettingAutoDetect, TileSettingAdaptive, TileSettingHaptic,
                 TileSettingNotifications, TileSettingRecentGames, TileSettingVersionStats, TileSettingLanguage,
+                TileSettingControllerType, TileSettingModeButton,
                 BtnOpenControllerTest, BtnPreparedLaunch, BtnReportBug, BtnCheckUpdates
             }.Where(item => item != null);
             return (navigableOnly ? items.Where(IsNavigable) : items).ToArray();
@@ -1117,6 +1118,8 @@ namespace ApexSenseBridgeTray
                 else if (item == TileSettingZoneEmulation) OnSettingZoneEmulationToggled(null, null);
                 else if (item == TileSettingApex6Rate2kHz) OnSettingApex6Rate2kHzToggled(null, null);
                 else if (item == TileSettingLanguage) OpenLanguagePicker();
+                else if (item == TileSettingControllerType) OnSettingControllerTypeClick(null, null);
+                else if (item == TileSettingModeButton) OnSettingModeButtonClick(null, null);
                 else if (item == RowGripVibrations) ToggleGripVibrations();
                 else if (item == TileStickTouchpadMode) OnStickTouchpadModeClick(null, null);
                 else if (item == TileStickTouchpadButton) OnStickTouchpadButtonClick(null, null);
@@ -1784,7 +1787,7 @@ namespace ApexSenseBridgeTray
                 if (sessionManager != null && !sessionManager.IsSessionActive)
                 {
                     string error;
-                    if (!sessionManager.StartSession(LocalizationManager.Get("Loc_ManualBridgeGameTitle"), "standard", settings, out error))
+                    if (!sessionManager.StartManualSession(LocalizationManager.Get("Loc_ManualBridgeGameTitle"), settings, out error))
                     {
                         settings.ForcedProfile = "none";
                         settings.Save();
@@ -2076,6 +2079,7 @@ namespace ApexSenseBridgeTray
             UpdateApexProfileSelector();
             UpdateGameTuningPanel();
             UpdateCustomDetail(game);
+            UpdateControllerTypePanel();
             UpdateBackButtonPanel();
             UpdateExecutableChoices();
 
@@ -3255,6 +3259,7 @@ namespace ApexSenseBridgeTray
             UpdateSettingToggle(BadgeSettingZoneEmulation, DotSettingZoneEmulation, settings.ZoneEmulation);
             UpdateSettingToggle(BadgeSettingApex6Rate2kHz, DotSettingApex6Rate2kHz, settings.Apex6Rate2kHz);
             UpdateStickTouchpadView();
+            UpdateControllerTypeSettings();
 
             if (PnlSettingCriteria != null)
             {

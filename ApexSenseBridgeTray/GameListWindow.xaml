@@ -858,6 +858,17 @@
                                         </Button>
 
 
+                                        <!-- Controller type; see GameListWindow.ControllerType.cs -->
+                                        <StackPanel Margin="6,0,6,18">
+                                            <TextBlock Text="{DynamicResource Loc_ControllerType}"
+                                                       FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource TextMuted}" Margin="0,0,0,4"/>
+                                            <TextBlock Text="{DynamicResource Loc_ControllerTypeHint}" TextWrapping="Wrap"
+                                                       FontSize="11" Foreground="{DynamicResource TextMuted}" Margin="0,0,0,8"/>
+                                            <ComboBox x:Name="CmbControllerType" Style="{StaticResource ExecutableCombo}" DisplayMemberPath="Label"
+                                                      SelectionChanged="OnControllerTypeSelectionChanged" DropDownClosed="OnBackButtonDropDownClosed"
+                                                      AutomationProperties.Name="{DynamicResource Loc_ControllerType}"/>
+                                        </StackPanel>
+
                                         <!-- APEX 4 back buttons; rows are built in GameListWindow.BackButtons.cs -->
                                         <StackPanel Margin="6,0,6,18">
                                             <TextBlock Text="{DynamicResource Loc_BackButtons}"
@@ -1128,6 +1139,30 @@
                                                 <TextBlock Text="{DynamicResource Loc_Language}" Style="{StaticResource RowLabel}"/>
                                             </DockPanel>
                                         </Border>
+                                    </StackPanel>
+                                </Border>
+
+                                <Border Style="{StaticResource SectionCard}">
+                                    <StackPanel>
+                                        <TextBlock Text="{DynamicResource Loc_ControllerType}" Style="{StaticResource SectionTitle}"/>
+                                        <Border x:Name="TileSettingControllerType" Style="{StaticResource SettingRow}" Cursor="Hand"
+                                                MouseLeftButtonDown="OnSettingControllerTypeClick" ToolTip="{DynamicResource Loc_ControllerTypeHint}">
+                                            <DockPanel>
+                                                <TextBlock x:Name="TxtSettingControllerType" DockPanel.Dock="Right" Style="{StaticResource ValueLabel}"/>
+                                                <TextBlock Text="{DynamicResource Loc_ControllerTypeDefaultSetting}" Style="{StaticResource RowLabel}"/>
+                                            </DockPanel>
+                                        </Border>
+                                        <Border x:Name="TileSettingModeButton" Style="{StaticResource SettingRow}" Cursor="Hand"
+                                                MouseLeftButtonDown="OnSettingModeButtonClick" ToolTip="{DynamicResource Loc_ControllerTypeHint}">
+                                            <DockPanel>
+                                                <TextBlock x:Name="TxtSettingModeButton" DockPanel.Dock="Right" Style="{StaticResource ValueLabel}"/>
+                                                <TextBlock Text="{DynamicResource Loc_ModeButton}" Style="{StaticResource RowLabel}"/>
+                                            </DockPanel>
+                                        </Border>
+                                        <TextBlock Text="{DynamicResource Loc_ControllerTypeHint}" TextWrapping="Wrap" FontSize="11"
+                                                   Foreground="{DynamicResource TextMuted}" Margin="4,4,4,4"/>
+                                        <TextBlock Text="{DynamicResource Loc_ModeButtonHint}" TextWrapping="Wrap" FontSize="11"
+                                                   Foreground="{DynamicResource TextMuted}" Margin="4,0,4,0"/>
                                     </StackPanel>
                                 </Border>
 

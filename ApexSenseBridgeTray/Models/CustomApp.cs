@@ -258,6 +258,7 @@ namespace ApexSenseBridgeTray.Models
                 if (string.Equals(DefaultCustomApp as string, id, StringComparison.OrdinalIgnoreCase))
                     DefaultCustomApp = null;
                 SetBackButtonMapping(id, null, null);
+                SetControllerType(id, null, null);
                 SetGameTuning(id, null, null);
                 SetApexProfileSlot(id, 0);
             }

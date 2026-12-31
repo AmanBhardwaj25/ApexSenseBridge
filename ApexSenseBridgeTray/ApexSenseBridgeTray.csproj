@@ -131,6 +131,13 @@
     <Compile Include="Models\SupportedGame.cs" />
     <Compile Include="Models\TraySettings.cs" />
     <Compile Include="Models\BackButtonMapping.cs" />
+    <Compile Include="Models\ControllerTypes.cs" />
+    <Compile Include="Services\ControllerTypeSaver.cs" />
+    <Compile Include="Services\EngineSessionManager.ControllerType.cs" />
+    <Compile Include="GameListWindow.ControllerType.cs">
+      <DependentUpon>GameListWindow.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="ControllerNoticeWindow.cs" />
     <Compile Include="Models\CustomApp.cs" />
     <Compile Include="Services\CustomAppRules.cs" />
     <Compile Include="Services\CustomAppPrivacy.cs" />

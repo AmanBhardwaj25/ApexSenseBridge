@@ -649,6 +649,12 @@ namespace ApexSenseBridgeTray.Models
 
         public void Save()
         {
+            TrySave();
+        }
+
+        // False when the file could not be written.
+        internal bool TrySave()
+        {
             try
             {
                 var path = SettingsFilePath;
@@ -660,9 +666,11 @@ namespace ApexSenseBridgeTray.Models
                 string json;
                 lock (this) json = new JavaScriptSerializer().Serialize(this);
                 File.WriteAllText(path, json);
+                return true;
             }
             catch
             {
+                return false;
             }
         }
     }
