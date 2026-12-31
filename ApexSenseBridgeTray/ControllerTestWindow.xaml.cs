@@ -607,9 +607,7 @@ namespace ApexSenseBridgeTray
                 ? LocalizationManager.Format("Loc_ApexProfileNumber", defaultSlot)
                 : LocalizationManager.Get("Loc_ApexProfileKeep");
 
-            string settingsFile = Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "ApexSenseBridge", "tray_settings.json");
+            string settingsFile = Path.Combine(Common.DataFolder.Root, "tray_settings.json");
 
             if (File.Exists(settingsFile))
             {

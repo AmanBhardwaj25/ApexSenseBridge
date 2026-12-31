@@ -595,5 +595,13 @@
   "Loc_ControllerRefuseSelf": "ApexSenseBridge est au premier plan",
   "Loc_ControllerRefuseWindows": "le bureau ou Windows est au premier plan",
   "Loc_ControllerRefuseLauncher": "ajoutez d’abord ce lanceur de jeux comme application",
-  "Loc_ControllerRefuseWrite": "les réglages n’ont pas pu être écrits"
+  "Loc_ControllerRefuseWrite": "les réglages n’ont pas pu être écrits",
+  "Loc_TrayResumeRemapping": "Reprendre le remappage",
+  "Loc_RemapStopped": "Remappage arrêté. Choisissez Reprendre le remappage dans le menu de la barre des tâches pour le réactiver.",
+  "Loc_RemapConfirmTitle": "Confirmer l'action",
+  "Loc_RemapConfirmBody": "Exécuter « {0} » maintenant ?",
+  "Loc_RemapProfileCorrupt": "Un profil enregistré n'a pas pu être lu et a été mis de côté : {0}",
+  "Loc_RemapProfileRejected": "Le moteur a refusé le profil : {0}",
+  "Loc_RemapActionFailed": "L'action n'a pas pu être exécutée.",
+  "Loc_RemapElevated": "Aucun programme n'est lancé tant qu'ApexSenseBridge s'exécute en tant qu'administrateur."
 }

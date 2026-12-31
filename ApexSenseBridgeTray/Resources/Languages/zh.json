@@ -595,5 +595,13 @@
   "Loc_ControllerRefuseSelf": "前台是 ApexSenseBridge",
   "Loc_ControllerRefuseWindows": "前台是桌面或 Windows",
   "Loc_ControllerRefuseLauncher": "请先将此游戏启动器添加为应用",
-  "Loc_ControllerRefuseWrite": "无法写入设置"
+  "Loc_ControllerRefuseWrite": "无法写入设置",
+  "Loc_TrayResumeRemapping": "恢复按键映射",
+  "Loc_RemapStopped": "按键映射已停止。在托盘菜单中选择“恢复按键映射”即可重新启用。",
+  "Loc_RemapConfirmTitle": "确认操作",
+  "Loc_RemapConfirmBody": "现在运行“{0}”吗？",
+  "Loc_RemapProfileCorrupt": "无法读取某个已保存的配置文件，已将其另行保留：{0}",
+  "Loc_RemapProfileRejected": "引擎未接受该配置文件：{0}",
+  "Loc_RemapActionFailed": "无法执行该操作。",
+  "Loc_RemapElevated": "当 ApexSenseBridge 以管理员身份运行时，不会启动程序。"
 }

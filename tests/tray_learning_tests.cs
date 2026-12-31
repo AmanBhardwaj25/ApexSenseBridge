@@ -13,7 +13,7 @@ using System.Reflection;
 using System.Text;
 using System.Threading;
 
-internal static class TrayLearningTests
+internal static partial class TrayLearningTests
 {
     private static int assertions;
 
@@ -30,6 +30,18 @@ internal static class TrayLearningTests
             Path.GetTempPath(),
             "ApexSenseBridge-LearningTests-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(testRoot);
+
+        // Before anything touches a Tray type: the user's real settings are never
+        // read or written by these tests.
+        var dataRoot = Path.Combine(testRoot, "data");
+        Environment.SetEnvironmentVariable(DataFolder.EnvironmentVariable, dataRoot);
+        DataFolder.Override(dataRoot);
+        if (!DataFolder.Root.StartsWith(testRoot, StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(DataFolder.Root, DataFolder.RealRoot, StringComparison.OrdinalIgnoreCase))
+        {
+            Console.Error.WriteLine("The tests are not isolated from the real data folder.");
+            return 1;
+        }
 
         try
         {
@@ -128,6 +140,7 @@ internal static class TrayLearningTests
             TestSteamAlreadyRunningDetection();
             TestInstallerIdentityIgnoresVersionResourcePadding(testRoot);
             TestStartupDiagnosticsReport();
+            RunRemappingTests(testRoot);
             assertions += UpdatePackageTests.Run(testRoot);
             Console.WriteLine("Tray executable learning tests passed ({0} assertions).", assertions);
             return 0;

@@ -28,6 +28,10 @@ namespace ApexSenseBridgeTray.Services
     // Pure decisions about the focused window; no Windows calls.
     internal static class ForegroundTargetResolver
     {
+        // How long a focus change must last before it counts, so that quick
+        // Alt+Tabs do not flap.
+        internal static readonly TimeSpan SettleDelay = TimeSpan.FromMilliseconds(250);
+
         // Windows that pass by on the way to another one (Alt+Tab, Start, taskbar).
         private static readonly HashSet<string> TransientClasses = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {

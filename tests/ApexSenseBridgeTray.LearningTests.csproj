@@ -30,6 +30,7 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="tray_learning_tests.cs" />
+    <Compile Include="tray_remap_tests.cs" />
     <Compile Include="update_package_tests.cs" />
     <Compile Include="..\ApexSenseBridgeTray\Services\SessionRecoveryState.cs" />
     <Compile Include="..\ApexSenseBridgeTray\Services\StartRetryPolicy.cs" />
@@ -77,6 +78,36 @@
     </Compile>
     <Compile Include="..\ApexSenseBridgeTray\Services\ForegroundTargetResolver.cs">
       <Link>Production\ForegroundTargetResolver.cs</Link>
+    </Compile>
+    <Compile Include="..\ApexSenseBridgeTray\Models\KeyCatalogue.cs">
+      <Link>Production\KeyCatalogue.cs</Link>
+    </Compile>
+    <Compile Include="..\ApexSenseBridgeTray\Models\RemapProfile.cs">
+      <Link>Production\RemapProfile.cs</Link>
+    </Compile>
+    <Compile Include="..\ApexSenseBridgeTray\Services\ProfileText.cs">
+      <Link>Production\ProfileText.cs</Link>
+    </Compile>
+    <Compile Include="..\ApexSenseBridgeTray\Services\ProfileStore.cs">
+      <Link>Production\ProfileStore.cs</Link>
+    </Compile>
+    <Compile Include="..\ApexSenseBridgeTray\Services\ProfileToolset.cs">
+      <Link>Production\ProfileToolset.cs</Link>
+    </Compile>
+    <Compile Include="..\ApexSenseBridgeTray\Services\MappingChannel.cs">
+      <Link>Production\MappingChannel.cs</Link>
+    </Compile>
+    <Compile Include="..\ApexSenseBridgeTray\Services\ActionRunner.cs">
+      <Link>Production\ActionRunner.cs</Link>
+    </Compile>
+    <Compile Include="..\ApexSenseBridgeTray\Services\RemappingCoordinator.cs">
+      <Link>Production\RemappingCoordinator.cs</Link>
+    </Compile>
+    <Compile Include="..\ApexSenseBridgeTray\Services\EngineSessionManager.Mapping.cs">
+      <Link>Production\EngineSessionManager.Mapping.cs</Link>
+    </Compile>
+    <Compile Include="..\ApexSenseBridgeTray\Common\DataFolder.cs">
+      <Link>Production\DataFolder.cs</Link>
     </Compile>
     <Compile Include="..\ApexSenseBridgeTray\Common\AppLog.cs">
       <Link>Production\AppLog.cs</Link>

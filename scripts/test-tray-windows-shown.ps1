@@ -18,7 +18,9 @@ if ([Threading.Thread]::CurrentThread.ApartmentState -ne "STA") {
     throw "Run this WPF regression test with Windows PowerShell -STA."
 }
 Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase
+. (Join-Path $PSScriptRoot "tray-test-isolation.ps1")
 $trayResourceAssembly = [Reflection.Assembly]::LoadFrom($TrayAssembly)
+Assert-TrayDataFolderIsolated $trayResourceAssembly
 [System.Windows.Application]::ResourceAssembly = $trayResourceAssembly
 $app = New-Object ApexSenseBridgeTray.App
 $app.InitializeComponent()

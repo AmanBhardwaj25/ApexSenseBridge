@@ -58,6 +58,15 @@ namespace ApexSenseBridgeTray.Models
         public object DefaultControllerType { get; set; }
         public object ModeButton { get; set; }
 
+        internal event Action ModeButtonChanged;
+
+        internal void SetModeButton(string button)
+        {
+            ModeButton = button;
+            var changed = ModeButtonChanged;
+            if (changed != null) changed();
+        }
+
         internal string GetDefaultControllerType()
         {
             return ControllerTypes.Canonical(DefaultControllerType as string) ?? ControllerTypes.DualSense;

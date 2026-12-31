@@ -1,5 +1,6 @@
 using ApexSenseBridgeTray.Common;
 using ApexSenseBridgeTray.Models;
+using ApexSenseBridgeTray.Services;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -28,6 +29,15 @@ namespace ApexSenseBridgeTray
         // A dropdown opened from the controller saves only once the choice is confirmed.
         private ComboBox browsingBackButton;
         private int browsingBackButtonStart;
+
+        private ProfileToolset profiles;
+
+        // The app's own toolset, so that history and live updates are shared.
+        internal ProfileToolset Profiles
+        {
+            get { return profiles ?? (profiles = new ProfileToolset(settings)); }
+            set { profiles = value; }
+        }
 
         private sealed class BackButtonOption
         {
@@ -84,7 +94,7 @@ namespace ApexSenseBridgeTray
             backButtonGame = game.Normalized;
             backButtonTitle = game.SettingsTitle;
 
-            var mapping = settings.GetBackButtonMapping(game.Normalized) ?? new BackButtonMapping();
+            var mapping = Profiles.GetBackButtons(game.Normalized);
             var options = BackButtonMapping.ActionNames.Select(action => new BackButtonOption
             {
                 Action = action,
@@ -128,7 +138,7 @@ namespace ApexSenseBridgeTray
             else SaveBackButtons();
         }
 
-        private void SaveBackButtons()
+        private void SaveBackButtons(bool clearAll = false)
         {
             if (settings == null || backButtonGame == null) return;
             var mapping = new BackButtonMapping();
@@ -137,8 +147,9 @@ namespace ApexSenseBridgeTray
                 var option = combo.SelectedItem as BackButtonOption;
                 if (option != null) mapping.SetAction((string)combo.Tag, option.Action);
             }
-            settings.SetBackButtonMapping(backButtonGame, backButtonTitle, mapping);
-            settings.Save();
+            var result = Profiles.SetBackButtons(backButtonGame, backButtonTitle, mapping, clearAll);
+            if (result.Errors.Count > 0)
+                AppLog.WriteLine("tray_remap.log", "Back buttons: " + string.Join(" ", result.Errors.ToArray()));
             PushBackButtons(backButtonGame, backButtonTitle);
         }
 
@@ -159,7 +170,7 @@ namespace ApexSenseBridgeTray
                 foreach (var combo in backButtonCombos) combo.SelectedIndex = 0;
             }
             finally { updatingBackButtons = false; }
-            SaveBackButtons();
+            SaveBackButtons(true);
         }
 
         // ── Controller and arrow-key navigation ──

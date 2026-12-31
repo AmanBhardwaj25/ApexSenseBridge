@@ -128,6 +128,7 @@ namespace ApexSenseBridgeTray
                     monitorService.FindExecutableOwner, settings.GetDefaultCustomGame);
                 gameListService.GamesUpdated += foregroundTracker.Refresh;
                 settings.CustomAppsChanged += foregroundTracker.Refresh;
+                InitializeRemapping();
                 foregroundTracker.Start();
                 updateChecker = new UpdateCheckerService(settings);
                 bool updateAttemptPending = !string.IsNullOrEmpty(settings.UpdateAttemptVersion);
@@ -596,6 +597,7 @@ namespace ApexSenseBridgeTray
             contextMenu.Items.Add(testControllerItem);
 
             contextMenu.Items.Add(BuildControllerTypeMenu());
+            contextMenu.Items.Add(BuildResumeMenuItem());
 
             autoDetectMenuItem = new ToolStripMenuItem(LocalizationManager.Get("Loc_TrayAutoDetect"), null, (s, e) =>
             {
@@ -835,6 +837,7 @@ namespace ApexSenseBridgeTray
                                 gameListService, settings, learningService,
                                 sessionManager, monitorService, updateChecker,
                                 initialTab: "dashboard");
+                            dashboardWindow.Profiles = profiles;
 
                             dashboardWindow.Closed += (s, e) =>
                             {
@@ -937,6 +940,7 @@ namespace ApexSenseBridgeTray
             if (monitorService != null) monitorService.Dispose();
             if (learningService != null) learningService.Dispose();
             if (sessionManager != null) sessionManager.StopSession("Tray exiting");
+            DisposeRemapping();
 
             if (notifyIcon != null)
             {
@@ -960,6 +964,7 @@ namespace ApexSenseBridgeTray
             if (monitorService != null) monitorService.Dispose();
             if (learningService != null) learningService.Dispose();
             if (sessionManager != null) sessionManager.StopSession("Tray app closing");
+            DisposeRemapping();
             if (sessionManager != null) sessionManager.Dispose();
 
             if (notifyIcon != null) notifyIcon.Dispose();

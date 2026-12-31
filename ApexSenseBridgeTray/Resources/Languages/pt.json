@@ -595,5 +595,13 @@
   "Loc_ControllerRefuseSelf": "o ApexSenseBridge está em primeiro plano",
   "Loc_ControllerRefuseWindows": "a área de trabalho ou o Windows está em primeiro plano",
   "Loc_ControllerRefuseLauncher": "adicione antes este launcher de jogos como aplicativo",
-  "Loc_ControllerRefuseWrite": "não foi possível gravar as configurações"
+  "Loc_ControllerRefuseWrite": "não foi possível gravar as configurações",
+  "Loc_TrayResumeRemapping": "Retomar o remapeamento",
+  "Loc_RemapStopped": "Remapeamento parado. Escolha Retomar o remapeamento no menu da bandeja para voltar a ativá-lo.",
+  "Loc_RemapConfirmTitle": "Confirmar ação",
+  "Loc_RemapConfirmBody": "Executar \"{0}\" agora?",
+  "Loc_RemapProfileCorrupt": "Não foi possível ler um perfil salvo; ele foi guardado à parte: {0}",
+  "Loc_RemapProfileRejected": "O motor não aceitou o perfil: {0}",
+  "Loc_RemapActionFailed": "Não foi possível executar a ação.",
+  "Loc_RemapElevated": "Nenhum programa é iniciado enquanto o ApexSenseBridge é executado como administrador."
 }

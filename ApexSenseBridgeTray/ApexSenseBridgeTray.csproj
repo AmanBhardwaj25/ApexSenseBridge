@@ -133,6 +133,20 @@
     <Compile Include="Models\BackButtonMapping.cs" />
     <Compile Include="Models\ControllerTypes.cs" />
     <Compile Include="Services\ControllerTypeSaver.cs" />
+    <Compile Include="Models\KeyCatalogue.cs" />
+    <Compile Include="Models\RemapProfile.cs" />
+    <Compile Include="Services\ProfileText.cs" />
+    <Compile Include="Services\ProfileStore.cs" />
+    <Compile Include="Services\ProfileToolset.cs" />
+    <Compile Include="Services\MappingChannel.cs" />
+    <Compile Include="Services\ActionRunner.cs" />
+    <Compile Include="Services\WindowsActionPlatform.cs" />
+    <Compile Include="Services\RemappingCoordinator.cs" />
+    <Compile Include="Services\EmergencyStopHotkey.cs" />
+    <Compile Include="Services\EngineSessionManager.Mapping.cs" />
+    <Compile Include="App.Remapping.cs">
+      <DependentUpon>App.xaml</DependentUpon>
+    </Compile>
     <Compile Include="Services\EngineSessionManager.ControllerType.cs" />
     <Compile Include="GameListWindow.ControllerType.cs">
       <DependentUpon>GameListWindow.xaml</DependentUpon>
@@ -202,6 +216,7 @@
     </Compile>
     <Compile Include="Common\NativeMethods.cs" />
     <Compile Include="Common\AppLog.cs" />
+    <Compile Include="Common\DataFolder.cs" />
     <Compile Include="Common\StartupDiagnostics.cs" />
     <Compile Include="Common\TrayStartupOptions.cs" />
     <Compile Include="Common\ThemeManager.cs" />

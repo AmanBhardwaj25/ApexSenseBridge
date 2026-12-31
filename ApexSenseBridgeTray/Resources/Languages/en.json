@@ -595,5 +595,13 @@
   "Loc_ControllerRefuseSelf": "ApexSenseBridge is in front",
   "Loc_ControllerRefuseWindows": "the desktop or Windows is in front",
   "Loc_ControllerRefuseLauncher": "add this game launcher as an app first",
-  "Loc_ControllerRefuseWrite": "the settings could not be written"
+  "Loc_ControllerRefuseWrite": "the settings could not be written",
+  "Loc_TrayResumeRemapping": "Resume remapping",
+  "Loc_RemapStopped": "Remapping stopped. Choose Resume remapping in the tray menu to turn it back on.",
+  "Loc_RemapConfirmTitle": "Confirm action",
+  "Loc_RemapConfirmBody": "Run \"{0}\" now?",
+  "Loc_RemapProfileCorrupt": "A saved profile could not be read and was kept aside: {0}",
+  "Loc_RemapProfileRejected": "The engine did not accept the profile: {0}",
+  "Loc_RemapActionFailed": "The action could not be run.",
+  "Loc_RemapElevated": "Programs are not started while ApexSenseBridge runs as administrator."
 }

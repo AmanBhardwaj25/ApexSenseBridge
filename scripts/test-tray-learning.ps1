@@ -32,5 +32,6 @@ if ($LASTEXITCODE -ne 0) {
     exit $LASTEXITCODE
 }
 
+. (Join-Path $PSScriptRoot "tray-test-isolation.ps1")
 & $testExe
 exit $LASTEXITCODE

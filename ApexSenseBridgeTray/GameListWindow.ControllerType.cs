@@ -101,7 +101,7 @@ namespace ApexSenseBridgeTray
         private void OnSettingModeButtonClick(object sender, MouseButtonEventArgs e)
         {
             if (settings == null) return;
-            settings.ModeButton = TraySettings.NextChoice(settings.GetModeButton(), ControllerTypes.ModeButtons);
+            settings.SetModeButton(TraySettings.NextChoice(settings.GetModeButton(), ControllerTypes.ModeButtons));
             settings.Save();
             UpdateControllerTypeSettings();
         }

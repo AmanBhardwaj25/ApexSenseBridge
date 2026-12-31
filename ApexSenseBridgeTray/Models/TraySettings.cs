@@ -1,4 +1,5 @@
 using ApexSenseBridge.Common;
+using ApexSenseBridgeTray.Common;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -601,8 +602,7 @@ namespace ApexSenseBridgeTray.Models
         {
             get
             {
-                return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                                    "ApexSenseBridge", "tray_settings.json");
+                return Path.Combine(DataFolder.Root, "tray_settings.json");
             }
         }
 

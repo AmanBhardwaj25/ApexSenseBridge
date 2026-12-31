@@ -51,9 +51,7 @@ namespace ApexSenseBridgeTray.Services
         {
             get
             {
-                return Path.Combine(
-                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                    "ApexSenseBridge", "cache", "supported_games.json");
+                return Path.Combine(Common.DataFolder.Root, "cache", "supported_games.json");
             }
         }
 

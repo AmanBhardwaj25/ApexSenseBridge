@@ -595,5 +595,13 @@
   "Loc_ControllerRefuseSelf": "на переднем плане ApexSenseBridge",
   "Loc_ControllerRefuseWindows": "на переднем плане рабочий стол или Windows",
   "Loc_ControllerRefuseLauncher": "сначала добавьте этот лаунчер как приложение",
-  "Loc_ControllerRefuseWrite": "не удалось записать настройки"
+  "Loc_ControllerRefuseWrite": "не удалось записать настройки",
+  "Loc_TrayResumeRemapping": "Возобновить переназначение",
+  "Loc_RemapStopped": "Переназначение остановлено. Чтобы включить его снова, выберите «Возобновить переназначение» в меню в области уведомлений.",
+  "Loc_RemapConfirmTitle": "Подтверждение действия",
+  "Loc_RemapConfirmBody": "Выполнить «{0}» сейчас?",
+  "Loc_RemapProfileCorrupt": "Не удалось прочитать сохранённый профиль, он отложен в сторону: {0}",
+  "Loc_RemapProfileRejected": "Движок не принял профиль: {0}",
+  "Loc_RemapActionFailed": "Не удалось выполнить действие.",
+  "Loc_RemapElevated": "Программы не запускаются, пока ApexSenseBridge работает с правами администратора."
 }

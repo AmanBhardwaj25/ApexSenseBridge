@@ -496,6 +496,7 @@ namespace ApexSenseBridgeTray.Services
                 var wantedType = temporary ?? configuredType;
                 var typeArguments = settings != null ? settings.BuildControllerTypeArguments(wantedType) : string.Empty;
                 bool typeUnsupported = false;
+                var modeButton = settings != null ? settings.GetModeButton() : ControllerTypes.ModeButtonOff;
 
                 int timeoutSec = Math.Max(MinimumInitializationSeconds,
                     settings != null ? settings.InitializationTimeoutSeconds : 20);
@@ -526,6 +527,7 @@ namespace ApexSenseBridgeTray.Services
                     typeUnsupported = wantedType != ControllerTypes.DualSense;
                     engineExitCode = 0;
                     session = launch(args + " --controller-type dualsense");
+                    modeButton = ControllerTypes.ModeButtonOff;
                 }
                 error = launchError;
 
@@ -544,6 +546,7 @@ namespace ApexSenseBridgeTray.Services
                     if (!cancelled)
                     {
                         activeSession = session;
+                        activeModeButton = modeButton == ControllerTypes.ModeButtonOff ? null : modeButton;
                         activeGameTitle = gameTitle;
                         activeProfile = profileName + (apexProfileSlot > 0 ? " / APEX " + apexProfileSlot : "");
                         var status = session.ReadStatus();

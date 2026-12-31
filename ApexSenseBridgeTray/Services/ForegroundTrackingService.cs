@@ -10,10 +10,10 @@ namespace ApexSenseBridgeTray.Services
 {
     // Reports which game or custom entry owns the focused window. Event driven:
     // nothing runs until Windows reports a focus change. Create and dispose it on
-    // a thread with a message loop (the UI thread). Nothing remaps from it yet.
+    // a thread with a message loop (the UI thread).
     internal sealed class ForegroundTrackingService : IDisposable
     {
-        internal static readonly TimeSpan Delay = TimeSpan.FromMilliseconds(300);
+        private static readonly TimeSpan Delay = ForegroundTargetResolver.SettleDelay;
         private const uint EventSystemForeground = 0x0003;
         private const uint WineventOutOfContext = 0x0000;
 

@@ -18,9 +18,7 @@ namespace ApexSenseBridgeTray.Common
         private const int MinimumCoverBytes = 200;
         private static readonly TimeSpan FailedDownloadRetryDelay = TimeSpan.FromMinutes(2);
 
-        private static readonly string CacheDir = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "ApexSenseBridge", "cache", "covers");
+        private static readonly string CacheDir = Path.Combine(DataFolder.Root, "cache", "covers");
 
         private static readonly object MemoryCacheLock = new object();
         private static readonly BoundedLruCache<string, ImageSource> MemoryCache =

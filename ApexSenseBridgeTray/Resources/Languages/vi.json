@@ -595,5 +595,13 @@
   "Loc_ControllerRefuseSelf": "ApexSenseBridge đang ở phía trước",
   "Loc_ControllerRefuseWindows": "màn hình nền hoặc Windows đang ở phía trước",
   "Loc_ControllerRefuseLauncher": "hãy thêm trình khởi chạy trò chơi này làm ứng dụng trước",
-  "Loc_ControllerRefuseWrite": "không ghi được cài đặt"
+  "Loc_ControllerRefuseWrite": "không ghi được cài đặt",
+  "Loc_TrayResumeRemapping": "Tiếp tục gán lại nút",
+  "Loc_RemapStopped": "Đã dừng gán lại nút. Chọn Tiếp tục gán lại nút trong menu khay hệ thống để bật lại.",
+  "Loc_RemapConfirmTitle": "Xác nhận thao tác",
+  "Loc_RemapConfirmBody": "Chạy \"{0}\" ngay bây giờ?",
+  "Loc_RemapProfileCorrupt": "Không đọc được một hồ sơ đã lưu nên tệp đã được cất riêng: {0}",
+  "Loc_RemapProfileRejected": "Bộ máy không chấp nhận hồ sơ: {0}",
+  "Loc_RemapActionFailed": "Không thể chạy thao tác.",
+  "Loc_RemapElevated": "Không khởi chạy chương trình khi ApexSenseBridge đang chạy với quyền quản trị viên."
 }

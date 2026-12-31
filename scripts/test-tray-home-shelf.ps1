@@ -9,7 +9,9 @@ if ([Threading.Thread]::CurrentThread.ApartmentState -ne "STA") {
 }
 $TrayAssembly = (Resolve-Path -LiteralPath $TrayAssembly).Path
 Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase
+. (Join-Path $PSScriptRoot "tray-test-isolation.ps1")
 $trayResourceAssembly = [Reflection.Assembly]::LoadFrom($TrayAssembly)
+Assert-TrayDataFolderIsolated $trayResourceAssembly
 [System.Windows.Application]::ResourceAssembly = $trayResourceAssembly
 $app = New-Object ApexSenseBridgeTray.App
 $app.InitializeComponent()

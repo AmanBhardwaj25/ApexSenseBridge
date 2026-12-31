@@ -595,5 +595,13 @@
   "Loc_ControllerRefuseSelf": "ApexSenseBridge가 앞에 있습니다",
   "Loc_ControllerRefuseWindows": "바탕 화면 또는 Windows가 앞에 있습니다",
   "Loc_ControllerRefuseLauncher": "먼저 이 게임 런처를 앱으로 추가하세요",
-  "Loc_ControllerRefuseWrite": "설정을 저장하지 못했습니다"
+  "Loc_ControllerRefuseWrite": "설정을 저장하지 못했습니다",
+  "Loc_TrayResumeRemapping": "리매핑 다시 시작",
+  "Loc_RemapStopped": "리매핑이 중지되었습니다. 다시 켜려면 트레이 메뉴에서 '리매핑 다시 시작'을 선택하세요.",
+  "Loc_RemapConfirmTitle": "작업 확인",
+  "Loc_RemapConfirmBody": "지금 \"{0}\"을(를) 실행할까요?",
+  "Loc_RemapProfileCorrupt": "저장된 프로필을 읽을 수 없어 따로 보관했습니다: {0}",
+  "Loc_RemapProfileRejected": "엔진이 프로필을 거부했습니다: {0}",
+  "Loc_RemapActionFailed": "작업을 실행할 수 없습니다.",
+  "Loc_RemapElevated": "ApexSenseBridge가 관리자 권한으로 실행되는 동안에는 프로그램을 시작하지 않습니다."
 }
