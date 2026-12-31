@@ -94,6 +94,8 @@ private:
     std::vector<ClientCommand> commands_;
     bool profileChanged_ = false;
     bool ignoreModeTap_ = false;
+    // A shortcut used the mode button: its release is not a tap.
+    bool modeUsed_ = false;
     bool announcedStopped_ = false;
     bool stopPulse_ = false;
     TypeRequest typeRequest_;

@@ -3,6 +3,7 @@
 #include "dualsense/DualSenseInput.h"
 #include "mapping/MappingProfile.h"
 #include "mapping/RadialMenu.h"
+#include "mapping/WindowSwitcher.h"
 
 #include <array>
 #include <chrono>
@@ -50,6 +51,12 @@ public:
     // A menu opens only while the client can draw it; turning this off closes one.
     void setOverlay(bool on);
     [[nodiscard]] bool menuOpen() const noexcept { return menu_.menu() != nullptr; }
+    // True once after a shortcut with the mode button fired.
+    [[nodiscard]] bool takeModeUsed() noexcept {
+        const bool used = modeUsed_;
+        modeUsed_ = false;
+        return used;
+    }
     // True while a stick still reads centre to the game.
     [[nodiscard]] bool hidesStick() const noexcept {
         return stickHidden(false) || stickHidden(true);
@@ -100,15 +107,25 @@ private:
     };
 
     [[nodiscard]] bool stickHidden(bool right) const noexcept {
-        return (menu_.menu() && menu_.menu()->rightStick == right) || latch_[right ? 1 : 0] > 0;
+        return (menu_.menu() && menu_.menu()->rightStick == right) ||
+               (right && switcher_.picking()) || latch_[right ? 1 : 0] > 0;
     }
     void openMenu(const MenuRequest& request);
     void updateMenu(Clock::time_point now);
     void closeMenu();
     // Everything that follows a menu closing.
     void menuClosed(const Menu& menu);
-    // Apply and Back belong to the open menu: hidden, and their mappings quiet.
-    void claimMenuButtons();
+    // Buttons an open menu or the switcher uses: hidden, and their mappings quiet.
+    void claim(std::uint32_t buttons);
+    void claimButtons();
+    // Keeps a stick at centre until it has been below the travel once.
+    void latchStick(bool right, double travel) noexcept;
+    void updateSwitcher(Clock::time_point now);
+    // Forced end, at once: Esc before Alt goes up.
+    void endSwitcher();
+    void sendSwitcherKeys();
+    void pressKey(std::uint16_t code, bool down);
+    [[nodiscard]] bool couldShortcut(unsigned source, std::uint32_t down) const noexcept;
     void fireEntry(std::size_t control, bool held, Clock::time_point now);
     void releaseApplied(Clock::time_point now);
     void releaseLatches() noexcept;
@@ -130,6 +147,11 @@ private:
     std::optional<MenuRequest> menuRequest_;
     MenuRequest opener_{};
     std::vector<MenuEvent> menuEvents_;
+    WindowSwitcher switcher_;
+    std::optional<MenuRequest> switcherRequest_;
+    std::vector<SwitcherKey> switcherKeys_;
+    std::uint32_t switcherPrevious_ = 0;
+    bool modeUsed_ = false;
     Sticks sticks_;
     bool overlay_ = false;
     std::uint32_t openerHeld_ = 0; // opening buttons not yet let go

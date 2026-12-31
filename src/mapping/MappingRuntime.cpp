@@ -90,8 +90,8 @@ void MappingRuntime::poll() {
         case ClientCommand::Type::Hello:
             inputOn_ = false;
             engine_.setOverlay(false);
-            sendLine(engine_.stopped() ? "HELLO 1 map,tune,keys,input,menu,stopped"
-                                       : "HELLO 1 map,tune,keys,input,menu");
+            sendLine(engine_.stopped() ? "HELLO 1 map,tune,keys,input,menu,switcher,stopped"
+                                       : "HELLO 1 map,tune,keys,input,menu,switcher");
             if (engine_.stopped()) sendLine("STOPPED");
             dispatcher_.repeatHeld();
             break;
@@ -162,7 +162,7 @@ void MappingRuntime::restorePhysical(dualsense::DualSenseInputState& state,
 }
 
 void MappingRuntime::modeTap(Clock::time_point now) {
-    if (modeSource_ && !ignoreModeTap_) engine_.modeTap(*modeSource_, now);
+    if (modeSource_ && !ignoreModeTap_ && !modeUsed_) engine_.modeTap(*modeSource_, now);
 }
 
 void MappingRuntime::process(dualsense::DualSenseInputState& state,
@@ -181,9 +181,10 @@ void MappingRuntime::process(dualsense::DualSenseInputState& state,
     const std::uint32_t physical = raw.valid
         ? sourceBits(raw.physical, raw.dpad) | rearBits(raw.rear) | triggers
         : down;
-    if (modeSource_) down &= ~sourceBit(*modeSource_);
-
+    // The engine uses the mode button in shortcuts only.
     engine_.step(down, now, {state.lx, state.ly, state.rx, state.ry});
+    if (engine_.takeModeUsed()) modeUsed_ = true;
+    if (modeSource_ && (raw.rear & rearMask(*modeSource_)) == 0) modeUsed_ = false;
     if (engine_.emergencyStops() != seenStops_) {
         seenStops_ = engine_.emergencyStops();
         stopPulse_ = true;

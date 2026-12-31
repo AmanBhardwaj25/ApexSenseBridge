@@ -535,11 +535,17 @@ void fuzz() {
                         pick({"single", "start", "long", "release"}) + " menu:m");
         lines.push_back("MAP Triangle single menu:m");
         lines.push_back("MAP Cross single key:43");
+        lines.push_back("MAP M2 single switcher");
+        lines.push_back("MAP M3+R1 single switcher");
+        lines.push_back("MAP M3+L2 long key:12");
+        lines.push_back("MAP DpadUp single key:12");
+        lines.push_back("TIMING long=80");
         MenuRig rig(lines);
+        rig.engine.setProfile(profile(lines, 20U));
         for (int i = 0; i < 600; ++i) {
             if (random() % 4 == 0) {
-                rig.down ^= sourceBit(std::array<unsigned, 8>{0, 1, 2, 3, 4, 5, 6, 18}
-                                          [random() % 8]);
+                rig.down ^= sourceBit(std::array<unsigned, 12>{0, 1, 2, 3, 4, 5, 6, 14, 17,
+                                                               18, 19, 20}[random() % 12]);
             }
             if (random() % 5 == 0) {
                 rig.sticks = random() % 3 == 0 ? Sticks{}
@@ -547,6 +553,8 @@ void fuzz() {
             }
             if (random() % 300 == 0) rig.engine.setOverlay(random() % 2 == 0);
             if (random() % 500 == 0) rig.engine.releaseAll();
+            if (random() % 700 == 0) rig.engine.stop();
+            if (random() % 100 == 0) rig.engine.resume();
             rig.step(1 + static_cast<int>(random() % 60));
             rig.sink.log.clear();
             rig.sink.menus.clear();
@@ -555,6 +563,7 @@ void fuzz() {
         rig.sticks = {};
         rig.step(1500);
         rig.engine.setOverlay(false);
+        rig.engine.resume();
         rig.step(100);
         rig.engine.releaseAll();
         assert(rig.sink.idle() && !rig.engine.menuOpen() && !rig.engine.hidesStick());

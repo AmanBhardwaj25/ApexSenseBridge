@@ -90,6 +90,10 @@ bool validId(std::string_view value) {
 
 bool parseAction(std::string_view text, Action& action, std::string& error) {
     if (text == "none") return true;
+    if (text == "switcher") {
+        action.kind = ActionKind::Switcher;
+        return true;
+    }
     const auto colon = text.find(':');
     if (colon == std::string_view::npos) {
         error = "unknown action";
@@ -235,9 +239,14 @@ bool parseMap(const std::vector<std::string_view>& tokens, Profile& profile,
         error = "a shortcut cannot use triple";
         return false;
     }
-    if (modeSource && (members & sourceBit(*modeSource)) != 0 &&
-        (count > 1 || activator != Activator::Single)) {
+    const bool withMode = modeSource && (members & sourceBit(*modeSource)) != 0;
+    if (withMode && count == 1 && activator != Activator::Single) {
         error = "the mode button can only be used alone with single";
+        return false;
+    }
+    // Cross, Circle, Square and Triangle with the mode button change the controller.
+    if (withMode && count > 1 && (members & 0x0FU) != 0) {
+        error = "the mode button cannot be combined with a face button";
         return false;
     }
 
@@ -245,6 +254,20 @@ bool parseMap(const std::vector<std::string_view>& tokens, Profile& profile,
     binding.present = true;
     if (!parseAction(tokens[3], binding.action, error)) return false;
     if (!parseOptions(tokens, 4, activator == Activator::Start, binding, error)) return false;
+    if (binding.action.kind == ActionKind::Switcher) {
+        if (activator != Activator::Single) {
+            error = "switcher is only for single";
+            return false;
+        }
+        if (binding.turboMs != 0 || binding.toggle || binding.hold) {
+            error = "switcher takes no turbo, toggle or hold";
+            return false;
+        }
+        if (withMode && count == 1) {
+            error = "the mode button alone cannot be the switcher";
+            return false;
+        }
+    }
 
     Control* control = nullptr;
     if (count == 1) {
@@ -263,6 +286,16 @@ bool parseMap(const std::vector<std::string_view>& tokens, Profile& profile,
     if (slot.present) {
         error = "duplicate MAP";
         return false;
+    }
+    const auto single = static_cast<std::size_t>(Activator::Single);
+    const bool switcher = binding.action.kind == ActionKind::Switcher;
+    for (std::size_t i = 0; i < kActivatorCount; ++i) {
+        const auto& other = control->bindings[i];
+        if (i != static_cast<std::size_t>(activator) && other.present &&
+            (switcher || (i == single && other.action.kind == ActionKind::Switcher))) {
+            error = "a switcher button takes no other activator";
+            return false;
+        }
     }
     slot = std::move(binding);
     profile.managed |= members;
@@ -421,8 +454,9 @@ bool parseEntry(const std::vector<std::string_view>& tokens, bool nested, Pendin
     }
     entry.binding.present = true;
     if (!parseAction(tokens[at], entry.binding.action, error)) return false;
-    if (entry.binding.action.kind == ActionKind::Menu) {
-        error = "a menu entry cannot open a menu";
+    if (entry.binding.action.kind == ActionKind::Menu ||
+        entry.binding.action.kind == ActionKind::Switcher) {
+        error = "a menu entry cannot open a menu or the switcher";
         return false;
     }
     if (!parseOptions(tokens, at + 1, false, entry.binding, error)) return false;
@@ -493,6 +527,7 @@ std::shared_ptr<const Profile> parseProfile(
     std::vector<std::unique_ptr<PendingMenu>> menus;
     std::vector<std::pair<std::size_t, std::size_t>> menuMaps; // binding, line
     error = {};
+    if (modeSource) profile->modeBit = sourceBit(*modeSource);
 
     for (std::size_t index = 0; index < lines.size(); ++index) {
         error.line = index + 1;

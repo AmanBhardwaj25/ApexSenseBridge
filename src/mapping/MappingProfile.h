@@ -18,7 +18,7 @@ inline constexpr std::array<std::string_view, kSourceCount> kSourceNames{
     "DpadRight", "M1", "M2", "M3", "M4"};
 
 namespace source {
-inline constexpr unsigned kL1 = 4, kR1 = 5, kL2 = 6, kR2 = 7, kCreate = 10, kOptions = 11,
+inline constexpr unsigned kCircle = 1, kL1 = 4, kR1 = 5, kL2 = 6, kR2 = 7, kCreate = 10, kOptions = 11,
                           kDpadUp = 14, kM1 = 18;
 }
 
@@ -38,7 +38,7 @@ inline constexpr std::size_t kKeyCodeCount = 0x200;
 enum class Activator : std::uint8_t { Single, Long, Double, Triple, Start, Release };
 inline constexpr std::size_t kActivatorCount = 6;
 
-enum class ActionKind : std::uint8_t { None, Pad, Key, Mouse, Wheel, Run, Menu, Type };
+enum class ActionKind : std::uint8_t { None, Pad, Key, Mouse, Wheel, Run, Menu, Type, Switcher };
 enum class MouseButton : std::uint8_t { Left, Right, Middle, X1, X2 };
 enum class WheelDirection : std::uint8_t { Up, Down, Left, Right };
 
@@ -159,6 +159,8 @@ struct Profile {
     // Sources with a mapping of their own or in a shortcut.
     std::uint32_t managed = 0;
     std::uint32_t shortcutMembers = 0;
+    // The mode button's source bit; it only ever acts in shortcuts here.
+    std::uint32_t modeBit = 0;
     TuningSettings tuning;
 };
 

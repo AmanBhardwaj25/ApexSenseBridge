@@ -35,6 +35,8 @@ void MappingEngine::setProfile(std::shared_ptr<const Profile> profile) {
 }
 
 void MappingEngine::releaseAll() {
+    // First, so that Esc precedes Alt going up whoever else holds Alt.
+    endSwitcher();
     closeMenu();
     menuRequest_.reset();
     applied_.reset();
@@ -92,7 +94,7 @@ void MappingEngine::step(std::uint32_t down, Clock::time_point now, const Sticks
         return;
     }
 
-    if (menuOpen()) claimMenuButtons();
+    claimButtons();
     const std::uint32_t current = down & ~blocked_;
     const std::uint32_t pressed = current & ~previous_;
     const std::uint32_t released = previous_ & ~current;
@@ -106,7 +108,9 @@ void MappingEngine::step(std::uint32_t down, Clock::time_point now, const Sticks
     }
     for (auto rest = pressed; rest != 0; rest &= rest - 1) {
         const auto source = static_cast<unsigned>(std::countr_zero(rest));
-        if ((profile_->shortcutMembers & sourceBit(source)) != 0) {
+        // Its own mapping arrives by modeTap().
+        if (sourceBit(source) == profile_->modeBit) continue;
+        if (couldShortcut(source, current)) {
             pending_ |= sourceBit(source);
             pendingSince_[source] = now;
         } else {
@@ -129,13 +133,28 @@ void MappingEngine::step(std::uint32_t down, Clock::time_point now, const Sticks
         openMenu(request);
     }
     updateMenu(now);
+    updateSwitcher(now);
     evaluate(now);
+}
+
+// A press waits only for shortcuts it can still complete: one with the mode
+// button needs that button down already.
+bool MappingEngine::couldShortcut(unsigned source, std::uint32_t down) const noexcept {
+    const auto bit = sourceBit(source);
+    if ((profile_->shortcutMembers & bit) == 0) return false;
+    const auto mode = profile_->modeBit;
+    for (std::size_t i = kSourceCount; i < profile_->entryBase; ++i) {
+        const auto members = profile_->controls[i].members;
+        if ((members & bit) != 0 && ((members & mode) == 0 || (down & mode) != 0)) return true;
+    }
+    return false;
 }
 
 void MappingEngine::setOverlay(bool on) {
     overlay_ = on;
     if (on) return;
     menuRequest_.reset();
+    endSwitcher();
     closeMenu();
     releaseApplied(Clock::time_point{});
 }
@@ -154,7 +173,7 @@ void MappingEngine::openMenu(const MenuRequest& request) {
         if (menu_.menu() == &menu && !menu_.held()) closeMenu();
         return;
     }
-    if (!overlay_) return;
+    if (!overlay_ || switcher_.busy()) return;
     opener_ = request;
     const auto members = profile_->controls[request.control].members;
     openerHeld_ = members & lastDown_;
@@ -162,15 +181,21 @@ void MappingEngine::openMenu(const MenuRequest& request) {
     menuPrevious_ = lastDown_;
     menu_.open(menu, request.held && !menu.toggle, sticks_);
     sink_.menu("OPEN " + menu.id + ' ' + std::to_string(profile_->revision));
-    claimMenuButtons();
+    claimButtons();
 }
 
-void MappingEngine::claimMenuButtons() {
-    const auto& menu = *menu_.menu();
-    const auto claimed = (sourceBit(menu.apply) | sourceBit(menu.back)) &
-                         lastDown_ & ~openerHeld_ & ~blocked_;
+void MappingEngine::claimButtons() {
+    if (const auto* menu = menu_.menu()) {
+        claim(sourceBit(menu->apply) | sourceBit(menu->back));
+    } else if (switcher_.picking()) {
+        claim(sourceBit(source::kCircle) | (0x0FU << source::kDpadUp));
+    }
+}
+
+void MappingEngine::claim(std::uint32_t buttons) {
+    const auto claimed = buttons & lastDown_ & ~openerHeld_ & ~blocked_;
     if (claimed == 0) return;
-    // Held when the menu opened: let go without firing anything.
+    // Held already: let go without firing anything.
     for (std::size_t i = 0; i < profile_->entryBase; ++i) {
         if ((profile_->controls[i].members & claimed) == 0) continue;
         auto& state = controls_[i];
@@ -222,9 +247,59 @@ void MappingEngine::closeMenu() {
     menuClosed(*menu);
 }
 
-void MappingEngine::menuClosed(const Menu& menu) {
-    latch_[menu.rightStick ? 1 : 0] = (menu.zone - kZoneHysteresisPercent) / 100.0;
+void MappingEngine::latchStick(bool right, double travel) noexcept {
+    latch_[right ? 1 : 0] = travel;
     releaseLatches();
+}
+
+void MappingEngine::updateSwitcher(Clock::time_point now) {
+    if (switcherRequest_) {
+        const auto request = *switcherRequest_;
+        switcherRequest_.reset();
+        if (!menuOpen() && !switcher_.busy()) {
+            opener_ = request;
+            openerHeld_ = profile_->controls[request.control].members & lastDown_;
+            switcher_.press(controls_[request.control].pressedAt);
+        }
+    }
+    const auto pressed = lastDown_ & ~switcherPrevious_;
+    switcherPrevious_ = lastDown_;
+    const bool wasPicking = switcher_.picking();
+    const bool released = switcher_.busy() &&
+        !controls_[opener_.control].bindings[opener_.activator].held;
+    switcher_.update(sticks_,
+                     static_cast<std::uint8_t>((lastDown_ >> source::kDpadUp) & 0x0F),
+                     released, (pressed & sourceBit(source::kCircle)) != 0,
+                     ms(profile_->timing.longMs), now, switcherKeys_);
+    sendSwitcherKeys();
+    if (!wasPicking && switcher_.picking()) claimButtons();
+    if (wasPicking && !switcher_.picking()) latchStick(true, kSwitcherRearm);
+}
+
+void MappingEngine::endSwitcher() {
+    switcherRequest_.reset();
+    const bool wasPicking = switcher_.picking();
+    switcher_.end(switcherKeys_);
+    sendSwitcherKeys();
+    if (wasPicking) latchStick(true, kSwitcherRearm);
+}
+
+void MappingEngine::sendSwitcherKeys() {
+    for (const auto& key : switcherKeys_) pressKey(key.code, key.down);
+    switcherKeys_.clear();
+}
+
+// One count for every holder of a key, so the last one releases it.
+void MappingEngine::pressKey(std::uint16_t code, bool down) {
+    if (down) {
+        if (keys_[code]++ == 0) sink_.key(code, true);
+    } else if (--keys_[code] == 0) {
+        sink_.key(code, false);
+    }
+}
+
+void MappingEngine::menuClosed(const Menu& menu) {
+    latchStick(menu.rightStick, (menu.zone - kZoneHysteresisPercent) / 100.0);
     hidden_ &= lastDown_;
     sink_.menu("CLOSE");
 }
@@ -275,15 +350,18 @@ void MappingEngine::releaseSource(unsigned source, Clock::time_point now) {
 // one that contains it can still be completed.
 void MappingEngine::resolveShortcuts(Clock::time_point now, bool force) {
     const auto window = ms(profile_->timing.shortcutMs);
+    const auto mode = profile_->modeBit;
     for (;;) {
+        // A held mode button counts for any length of time.
+        const auto ready = pending_ | (previous_ & mode);
         std::size_t best = 0;
         Clock::time_point bestFirst{}, bestLast{};
         for (std::size_t i = kSourceCount; i < profile_->entryBase; ++i) {
             const auto members = profile_->controls[i].members;
-            if ((pending_ & members) != members) continue;
+            if ((ready & members) != members) continue;
             auto first = Clock::time_point::max();
             auto last = Clock::time_point::min();
-            for (auto rest = members; rest != 0; rest &= rest - 1) {
+            for (auto rest = members & ~mode; rest != 0; rest &= rest - 1) {
                 const auto at = pendingSince_[static_cast<unsigned>(std::countr_zero(rest))];
                 if (at < first) first = at;
                 if (at > last) last = at;
@@ -303,13 +381,15 @@ void MappingEngine::resolveShortcuts(Clock::time_point now, bool force) {
             for (std::size_t i = kSourceCount; i < profile_->entryBase; ++i) {
                 const auto longer = profile_->controls[i].members;
                 if (longer != members && (longer & members) == members &&
-                    ((longer & ~members) & (previous_ | blocked_) & ~pending_) == 0) {
+                    ((longer & mode) == 0 || (previous_ & mode) != 0) &&
+                    ((longer & ~members) & (previous_ | blocked_) & ~ready) == 0) {
                     return;
                 }
             }
         }
         pending_ &= ~members;
         consumed_ |= members;
+        if ((members & mode) != 0) modeUsed_ = true;
         // A multi-press already counting on a member is dropped.
         for (auto rest = members; rest != 0; rest &= rest - 1) {
             auto& member = controls_[static_cast<unsigned>(std::countr_zero(rest))];
@@ -423,9 +503,15 @@ void MappingEngine::trigger(std::size_t index, Activator activator, bool held,
         sink_.type(binding.action.code);
         return;
     }
+    // A menu and the switcher are never open together: the first one wins.
     if (binding.action.kind == ActionKind::Menu) {
         state.held = held;
-        if (!menuRequest_) menuRequest_ = MenuRequest{index, a, held};
+        if (!menuRequest_ && !switcherRequest_) menuRequest_ = MenuRequest{index, a, held};
+        return;
+    }
+    if (binding.action.kind == ActionKind::Switcher) {
+        state.held = held;
+        if (!menuRequest_ && !switcherRequest_) switcherRequest_ = MenuRequest{index, a, held};
         return;
     }
     if (binding.toggle) {
@@ -462,9 +548,7 @@ void MappingEngine::engage(std::size_t index, std::size_t activator) {
         }
         break;
     case ActionKind::Key:
-        for (std::size_t i = 0; i < action.keyCount; ++i) {
-            if (keys_[action.keys[i]]++ == 0) sink_.key(action.keys[i], true);
-        }
+        for (std::size_t i = 0; i < action.keyCount; ++i) pressKey(action.keys[i], true);
         break;
     case ActionKind::Mouse:
         if (mouse_[action.code]++ == 0) sink_.mouse(static_cast<MouseButton>(action.code), true);
@@ -476,6 +560,7 @@ void MappingEngine::engage(std::size_t index, std::size_t activator) {
     case ActionKind::Run:
     case ActionKind::Menu:
     case ActionKind::Type:
+    case ActionKind::Switcher:
         break;
     }
 }
@@ -494,9 +579,7 @@ void MappingEngine::disengage(std::size_t index, std::size_t activator) {
         }
         break;
     case ActionKind::Key:
-        for (std::size_t i = action.keyCount; i-- > 0;) {
-            if (--keys_[action.keys[i]] == 0) sink_.key(action.keys[i], false);
-        }
+        for (std::size_t i = action.keyCount; i-- > 0;) pressKey(action.keys[i], false);
         break;
     case ActionKind::Mouse:
         if (--mouse_[action.code] == 0) sink_.mouse(static_cast<MouseButton>(action.code), false);

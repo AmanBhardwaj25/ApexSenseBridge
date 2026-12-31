@@ -41,6 +41,7 @@ add_library(asb_core STATIC
     src/mapping/ProfileParser.cpp
     src/mapping/RadialMenu.cpp
     src/mapping/Tuning.cpp
+    src/mapping/WindowSwitcher.cpp
     src/platform/MappingPipeName.cpp
     src/platform/Apex6InputFusion.cpp
     src/platform/AudioEndpointProtection.cpp
@@ -526,6 +527,7 @@ if(BUILD_TESTING)
             src/mapping/ProfileParser.cpp
             src/mapping/RadialMenu.cpp
             src/mapping/Tuning.cpp
+            src/mapping/WindowSwitcher.cpp
             src/platform/MappingPipeName.cpp
             src/platform/SessionControl.cpp
             src/platform/windows/WindowsMappingPipe.cpp
@@ -538,7 +540,7 @@ if(BUILD_TESTING)
     endif()
 
     find_package(Threads REQUIRED)
-    foreach(name IN ITEMS mapping_parser mapping_engine mapping_tuning mapping_runtime mapping_menu)
+    foreach(name IN ITEMS mapping_parser mapping_engine mapping_tuning mapping_runtime mapping_menu mapping_switcher)
         add_executable(ApexSenseBridge_${name}_tests tests/test_${name}.cpp)
         target_link_libraries(ApexSenseBridge_${name}_tests PRIVATE asb_core Threads::Threads)
         if(MSVC)

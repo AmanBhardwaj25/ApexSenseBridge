@@ -61,7 +61,8 @@ void modeButtonRules() {
     constexpr unsigned kM3 = source::kM1 + 2;
     assert(profile({"MAP M3 single key:41"}, kM3));
     failure({"MAP M3 long key:41"}, kM3);
-    failure({"MAP M3+M1 single key:41"}, kM3);
+    failure({"MAP M3+Cross single key:41"}, kM3);
+    assert(profile({"MAP M3+M1 single key:41"}, kM3));
     assert(profile({"MAP M3+M1 single key:41"}));
 }
 
