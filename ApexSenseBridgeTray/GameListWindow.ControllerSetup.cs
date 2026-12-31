@@ -26,6 +26,7 @@ namespace ApexSenseBridgeTray
 
         // Set by the app; null in tests.
         internal RemappingCoordinator Remapping { get; set; }
+        internal RadialPresenter RadialMenus { get; set; }
 
         private void InitializeControllerSetup()
         {
@@ -166,6 +167,11 @@ namespace ApexSenseBridgeTray
             settings.Save();
             PushControllerType(app.Key, app.Title);
             UpdateControllerTypePanel();
+        }
+
+        bool ISetupHost.PreviewMenu(RemapProfile profile, RadialMenu menu, SetupText text)
+        {
+            return RadialMenus != null && RadialMenus.Preview(profile, menu, text);
         }
 
         void ISetupHost.ProfileSaved(AppChoice app)

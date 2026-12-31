@@ -30,6 +30,7 @@ internal static partial class TrayLearningTests
         TestRemappingCoordinator(root);
         TestFocusDebounce();
         RunSetupTests();
+        RunGlobalTests(root);
     }
 
     private static void TestDataFolderIsolation()
@@ -145,7 +146,7 @@ internal static partial class TrayLearningTests
         refused(p => p.Mappings.Add(Map("M1", "sometimes", "none")), "unknown activator");
         refused(p => { p.Mappings.Add(Map("M1+M2", "single", "none")); p.Mappings.Add(Map("M2+M1", "single", "none")); }, "duplicate");
         refused(p => p.Mappings.Add(Map("M3", "long", "none")), "long press on the mode button");
-        refused(p => p.Mappings.Add(Map("M3+L1", "single", "none")), "shortcut with the mode button");
+        refused(p => p.Mappings.Add(Map("M3+Cross", "single", "none")), "face button with the mode button");
         refused(p => p.Mappings.Add(new RemapMapping { Sources = new List<string> { "M1" }, Turbo = 39 }), "turbo");
         refused(p => p.Mappings.Add(new RemapMapping { Sources = new List<string> { "M1" }, Hold = true }), "hold without start");
         refused(p => { p.LeftStick.Inner = 60; p.LeftStick.Outer = 36; }, "dead zones");
@@ -216,6 +217,11 @@ internal static partial class TrayLearningTests
                ProfileStore.FileId(@"..\a").IndexOf('\\') < 0, "Unsafe file name.");
     }
 
+    private static RemapProfile NoDefaults(Func<string, string> get)
+    {
+        return new RemapProfile { Id = "@global" };
+    }
+
     private static void TestProfileMigrationAndToolset(string root)
     {
         var settings = new TraySettings();
@@ -226,6 +232,8 @@ internal static partial class TrayLearningTests
         var folder = Path.Combine(root, "toolset");
         var saves = 0;
         var toolset = new ProfileToolset(settings, new ProfileStore(folder), () => { saves++; return true; });
+        // These check an app's own profile; tray_global_tests.cs covers inheritance.
+        toolset.Defaults = NoDefaults;
         var changed = new List<string>();
         toolset.ProfileChanged += changed.Add;
 
@@ -412,6 +420,8 @@ internal static partial class TrayLearningTests
         internal readonly BlockingCollection<string> Received = new BlockingCollection<string>();
         internal volatile bool RejectProfiles;
         internal volatile bool Stopped;
+        internal volatile bool Menus;
+        internal volatile bool Switcher;
         private readonly object sync = new object();
         private NamedPipeServerStream server;
         private volatile bool disposed;
@@ -446,7 +456,9 @@ internal static partial class TrayLearningTests
                             line.Clear();
                             Received.Add(text);
                             // The capability alone, so that it is what counts.
-                            if (text == "HELLO 1") Say("HELLO 1 map,tune,keys,input" + (Stopped ? ",stopped" : ""));
+                            if (text == "HELLO 1") Say("HELLO 1 map,tune,keys,input" + (Menus ? ",menu" : "") +
+                                                      (Switcher ? ",switcher" : "") +
+                                                      (Stopped ? ",stopped" : ""));
                             else if (text.StartsWith("PROFILE END "))
                                 Say(RejectProfiles ? "PROFILE ERROR " + text.Substring(12) + " 1 no"
                                     : "PROFILE OK " + text.Substring(12));
@@ -610,6 +622,7 @@ internal static partial class TrayLearningTests
         var playnite = SaveCustom(settings, null, "Playnite", false, @"C:\Fake\Playnite\Playnite.DesktopApp.exe");
         settings.SetDefaultCustomApp(playnite, true);
         var toolset = new ProfileToolset(settings, new ProfileStore(Path.Combine(root, "coordinator")), () => true);
+        toolset.Defaults = NoDefaults;
         Action<string, RemapMapping> save = (key, mapping) =>
         {
             var profile = toolset.Read(key);

@@ -103,6 +103,73 @@ namespace ApexSenseBridgeTray.Models
         public TrayAction() { Arguments = new List<string>(); }
     }
 
+    // One entry of a radial menu: an action, or a submenu of up to 8 entries.
+    public sealed class RadialItem
+    {
+        // Looks stay in the Tray. An empty label, icon or colour means automatic.
+        public string Label { get; set; }
+        public string Icon { get; set; }
+        public string Color { get; set; }
+        public string Action { get; set; }
+        public int Turbo { get; set; }
+        public bool Toggle { get; set; }
+        public List<RadialItem> Items { get; set; }
+
+        public RadialItem()
+        {
+            Action = "none";
+            Items = new List<RadialItem>();
+        }
+
+        internal bool IsSubmenu { get { return Items != null && Items.Count > 0; } }
+    }
+
+    // A menu on a stick. The defaults are those of the mapping protocol.
+    public sealed class RadialMenu
+    {
+        internal const int MinimumItems = 3;
+        internal const int MaximumItems = 16;
+        internal const int MaximumSubItems = 8;
+        internal const int MaximumMenus = 16;
+        internal const int MaximumText = 60;
+
+        public string Id { get; set; }
+        public string Name { get; set; }
+        // "hold" or "toggle".
+        public string Mode { get; set; }
+        public string Stick { get; set; }
+        public int Zone { get; set; }
+        // "release" or "button".
+        public string Run { get; set; }
+        public string Apply { get; set; }
+        public string Back { get; set; }
+        public bool Close { get; set; }
+        public bool Keep { get; set; }
+        public int SubDelay { get; set; }
+        // Percent of the full size and of a black background.
+        public int Size { get; set; }
+        public int Tint { get; set; }
+        public string Accent { get; set; }
+        // A display's device name; null for the monitor of the app in front.
+        public string Monitor { get; set; }
+        public List<RadialItem> Items { get; set; }
+
+        public RadialMenu()
+        {
+            Mode = "hold";
+            Stick = "right";
+            Zone = 35;
+            Run = "release";
+            Apply = "Cross";
+            Back = "Circle";
+            Close = true;
+            SubDelay = 300;
+            Size = 92;
+            Tint = 35;
+            Items = new List<RadialItem>();
+        }
+    }
+
     // One controller profile. Stored as one JSON file.
     public sealed class RemapProfile
     {
@@ -127,6 +194,14 @@ namespace ApexSenseBridgeTray.Models
         // Percent of the global gyro setting; 100 leaves it unchanged.
         public int GyroSensitivity { get; set; }
         public Dictionary<string, TrayAction> Actions { get; set; }
+        public List<RadialMenu> Menus { get; set; }
+        // What an app's profile sets itself (see ProfileMerge); everything else
+        // comes from the global profile. Null in the global profile and in files
+        // from before there was one.
+        public List<string> Own { get; set; }
+
+        // The key of the profile every app inherits.
+        internal const string GlobalKey = "@global";
 
         public RemapProfile()
         {
@@ -142,6 +217,20 @@ namespace ApexSenseBridgeTray.Models
             RightTrigger = new TriggerTuning();
             GyroSensitivity = 100;
             Actions = new Dictionary<string, TrayAction>();
+            Menus = new List<RadialMenu>();
+        }
+
+        internal RadialMenu FindMenu(string id)
+        {
+            return Menus.FirstOrDefault(m => m != null && m.Id == id);
+        }
+
+        // Every entry of every menu, submenu entries included.
+        internal IEnumerable<RadialItem> MenuEntries()
+        {
+            return Menus.Where(m => m != null && m.Items != null).SelectMany(m => m.Items)
+                .Where(i => i != null)
+                .SelectMany(i => new[] { i }.Concat((i.Items ?? new List<RadialItem>()).Where(s => s != null)));
         }
 
         // The one spelling of an app key: a custom entry ID or a normalized game name.
@@ -149,6 +238,7 @@ namespace ApexSenseBridgeTray.Models
         {
             if (string.IsNullOrWhiteSpace(keyOrTitle)) return null;
             var trimmed = keyOrTitle.Trim();
+            if (trimmed == GlobalKey) return GlobalKey;
             if (trimmed.StartsWith(CustomApp.IdPrefix, StringComparison.OrdinalIgnoreCase))
                 return trimmed.ToLowerInvariant();
             var normalized = CloudGameListService.Normalize(trimmed);
@@ -188,6 +278,10 @@ namespace ApexSenseBridgeTray.Models
                 if (mapping.Sources == null) mapping.Sources = new List<string>();
             foreach (var action in Actions.Values.Where(a => a != null))
                 if (action.Arguments == null) action.Arguments = new List<string>();
+            if (Menus == null) Menus = new List<RadialMenu>();
+            foreach (var menu in Menus.Where(m => m != null && m.Items == null)) menu.Items = new List<RadialItem>();
+            foreach (var item in MenuEntries().ToList())
+                if (item.Items == null) item.Items = new List<RadialItem>();
         }
 
         internal RemapProfile Clone()
@@ -234,6 +328,286 @@ namespace ApexSenseBridgeTray.Models
             return mapping != null && mapping.Sources != null && mapping.Sources.Count == 1 &&
                    mapping.Activator == "single" &&
                    BackButtonMapping.ButtonNames.Contains(mapping.Sources[0]);
+        }
+    }
+
+    // How a global profile and an app's own parts make one profile. A part is a
+    // button or combination with all its press types, a radial menu, a stick, a
+    // trigger, the timings, the gyro or the stick swap.
+    internal static class ProfileMerge
+    {
+        private const string Map = "map:";
+        private const string Menu = "menu:";
+        private const string Run = "run:";
+
+        internal static string MappingItem(IEnumerable<string> sources)
+        {
+            return Map + string.Join("+", sources.OrderBy(s => s, StringComparer.Ordinal).ToArray());
+        }
+
+        internal static string MenuItem(string id) { return Menu + id; }
+
+        // The parts a profile sets to something other than the neutral value.
+        internal static List<string> Items(RemapProfile profile)
+        {
+            var items = new List<string>();
+            items.AddRange(profile.Mappings.Where(m => m != null && m.Sources.Count > 0)
+                .Select(m => MappingItem(m.Sources)).Distinct());
+            items.AddRange(profile.Menus.Where(m => m != null).Select(m => MenuItem(m.Id)));
+            if (!profile.LeftStick.IsNeutral) items.Add("stick:left");
+            if (!profile.RightStick.IsNeutral) items.Add("stick:right");
+            if (!profile.LeftTrigger.IsNeutral) items.Add("trigger:left");
+            if (!profile.RightTrigger.IsNeutral) items.Add("trigger:right");
+            if (!profile.Timings.IsDefault) items.Add("timings");
+            if (profile.GyroSensitivity != 100) items.Add("gyro");
+            if (profile.SwapSticks) items.Add("swap");
+            return items;
+        }
+
+        private static string Json(object value)
+        {
+            return new JavaScriptSerializer().Serialize(value);
+        }
+
+        // Tray actions are compared by what they do, not by their ID.
+        private static string Resolved(RemapProfile profile, string action)
+        {
+            TrayAction tray;
+            return action != null && action.StartsWith(Run, StringComparison.Ordinal) &&
+                   profile.Actions.TryGetValue(action.Substring(4), out tray) ? Run + Json(tray) : action;
+        }
+
+        private static IEnumerable<RemapMapping> Mappings(RemapProfile profile, string item)
+        {
+            return profile.Mappings.Where(m => m != null && m.Sources.Count > 0 && MappingItem(m.Sources) == item);
+        }
+
+        internal static string Value(RemapProfile profile, string item)
+        {
+            if (item.StartsWith(Map, StringComparison.Ordinal))
+                return string.Join(";", Mappings(profile, item).OrderBy(m => m.Activator, StringComparer.Ordinal)
+                    .Select(m => m.Activator + "|" + Resolved(profile, m.Action) + "|" + m.Turbo + "|" + m.Toggle +
+                                 "|" + m.Hold).ToArray());
+            if (item.StartsWith(Menu, StringComparison.Ordinal))
+            {
+                var menu = profile.FindMenu(item.Substring(Menu.Length));
+                if (menu == null) return string.Empty;
+                var copy = new JavaScriptSerializer().Deserialize<RadialMenu>(Json(menu));
+                foreach (var entry in Entries(copy)) entry.Action = Resolved(profile, entry.Action);
+                return Json(copy);
+            }
+            switch (item)
+            {
+                case "stick:left": return Json(profile.LeftStick);
+                case "stick:right": return Json(profile.RightStick);
+                case "trigger:left": return Json(profile.LeftTrigger);
+                case "trigger:right": return Json(profile.RightTrigger);
+                case "timings": return Json(profile.Timings);
+                case "gyro": return profile.GyroSensitivity.ToString();
+                case "swap": return profile.SwapSticks.ToString();
+                default: return string.Empty;
+            }
+        }
+
+        private static IEnumerable<RadialItem> Entries(RadialMenu menu)
+        {
+            var holder = new RemapProfile();
+            holder.Menus.Add(menu);
+            return holder.MenuEntries();
+        }
+
+        // Replaces a part of "to" with the one "from" has; from must not be used afterwards.
+        private static void Take(RemapProfile to, RemapProfile from, string item)
+        {
+            if (item.StartsWith(Map, StringComparison.Ordinal))
+            {
+                var mappings = Mappings(from, item).ToList();
+                var at = to.Mappings.FindIndex(m => m != null && m.Sources.Count > 0 && MappingItem(m.Sources) == item);
+                to.Mappings.RemoveAll(m => m != null && m.Sources.Count > 0 && MappingItem(m.Sources) == item);
+                to.Mappings.InsertRange(at < 0 ? to.Mappings.Count : at, mappings);
+            }
+            else if (item.StartsWith(Menu, StringComparison.Ordinal))
+            {
+                var id = item.Substring(Menu.Length);
+                var menu = from.FindMenu(id);
+                var at = to.Menus.FindIndex(m => m != null && m.Id == id);
+                if (at >= 0) to.Menus.RemoveAt(at);
+                if (menu != null) to.Menus.Insert(at < 0 ? to.Menus.Count : at, menu);
+            }
+            else if (item == "stick:left") to.LeftStick = from.LeftStick;
+            else if (item == "stick:right") to.RightStick = from.RightStick;
+            else if (item == "trigger:left") to.LeftTrigger = from.LeftTrigger;
+            else if (item == "trigger:right") to.RightTrigger = from.RightTrigger;
+            else if (item == "timings") to.Timings = from.Timings;
+            else if (item == "gyro") to.GyroSensitivity = from.GyroSensitivity;
+            else if (item == "swap") to.SwapSticks = from.SwapSticks;
+        }
+
+        private static void Identify(RemapProfile to, RemapProfile from)
+        {
+            to.Version = from.Version;
+            to.Id = from.Id;
+            to.Name = from.Name;
+            to.Slot = from.Slot;
+            to.Apps = from.Apps.ToList();
+            to.Executables = from.Executables.ToList();
+        }
+
+        // Drops Tray actions that nothing runs, except those to keep anyway.
+        private static void Collect(RemapProfile profile, IEnumerable<string> keep)
+        {
+            var used = new HashSet<string>(profile.Mappings.Where(m => m != null).Select(m => m.Action)
+                .Concat(profile.MenuEntries().Select(i => i.Action))
+                .Where(a => a != null && a.StartsWith(Run, StringComparison.Ordinal))
+                .Select(a => a.Substring(4)).Concat(keep), StringComparer.Ordinal);
+            foreach (var id in profile.Actions.Keys.Where(k => !used.Contains(k)).ToList()) profile.Actions.Remove(id);
+        }
+
+        // An app's action under an ID the global profile uses for something else gets a new one.
+        private static void Separate(RemapProfile app, RemapProfile global)
+        {
+            foreach (var id in app.Actions.Keys.ToList())
+            {
+                TrayAction other;
+                if (!global.Actions.TryGetValue(id, out other) || Json(other) == Json(app.Actions[id])) continue;
+                var fresh = "a" + Guid.NewGuid().ToString("N").Substring(0, 12);
+                app.Actions[fresh] = app.Actions[id];
+                app.Actions.Remove(id);
+                foreach (var mapping in app.Mappings.Where(m => m != null && m.Action == Run + id))
+                    mapping.Action = Run + fresh;
+                foreach (var entry in app.MenuEntries().Where(i => i.Action == Run + id)) entry.Action = Run + fresh;
+            }
+        }
+
+        // The profile that applies to the app: global, with the app's own parts.
+        internal static RemapProfile Merge(RemapProfile global, RemapProfile app)
+        {
+            var own = app.Own ?? Items(app);
+            var mine = app.Clone();
+            var result = global.Clone();
+            Separate(mine, result);
+            Identify(result, mine);
+            foreach (var pair in mine.Actions) result.Actions[pair.Key] = pair.Value;
+            var saved = mine.Clone();
+            foreach (var item in own) Take(result, mine, item);
+            // A button must not point at a menu that is gone. The app's own button keeps
+            // the copy saved with it, unless the app itself removed the menu.
+            foreach (var mapping in result.Mappings.ToList())
+            {
+                if (mapping == null || mapping.Action == null ||
+                    !mapping.Action.StartsWith(Menu, StringComparison.Ordinal)) continue;
+                var id = mapping.Action.Substring(Menu.Length);
+                if (result.FindMenu(id) != null) continue;
+                var copy = saved.FindMenu(id);
+                if (copy != null && own.Contains(MappingItem(mapping.Sources)) && !own.Contains(MenuItem(id)))
+                    result.Menus.Add(copy);
+                else result.Mappings.Remove(mapping);
+            }
+            Collect(result, mine.Actions.Keys);
+            result.Own = own.ToList();
+            return result;
+        }
+
+        // What to keep for an app whose profile is now "full".
+        internal static RemapProfile Difference(RemapProfile global, RemapProfile full, IList<string> own)
+        {
+            var source = full.Clone();
+            var result = new RemapProfile { Own = own.Distinct().ToList() };
+            Identify(result, source);
+            foreach (var item in result.Own) Take(result, source, item);
+            // Menus its buttons open travel with them, so the file stands on its own.
+            foreach (var mapping in result.Mappings.ToList())
+            {
+                if (mapping.Action == null || !mapping.Action.StartsWith(Menu, StringComparison.Ordinal)) continue;
+                var menu = source.FindMenu(mapping.Action.Substring(Menu.Length));
+                if (menu != null && result.FindMenu(menu.Id) == null) result.Menus.Add(menu);
+            }
+            foreach (var pair in source.Actions) result.Actions[pair.Key] = pair.Value;
+            Collect(result, source.Actions.Keys.Where(k => !global.Actions.ContainsKey(k)).ToList());
+            return result;
+        }
+
+        // The own parts after "before" was changed to "after": what changed is the
+        // app's where it differs from global, and global's where it matches.
+        internal static List<string> Owned(RemapProfile global, IList<string> own, RemapProfile before,
+            RemapProfile after)
+        {
+            var result = own.ToList();
+            foreach (var item in Items(before).Concat(Items(after)).Concat(Items(global)).Concat(own).Distinct().ToList())
+            {
+                var now = Value(after, item);
+                if (Value(before, item) == now) continue;
+                if (now == Value(global, item)) result.Remove(item);
+                else if (!result.Contains(item)) result.Add(item);
+            }
+            return result;
+        }
+    }
+
+    // The global profile before anyone changes it.
+    internal static class GlobalDefaults
+    {
+        internal const string MenuId = "general";
+
+        // The words a new profile needs, when nothing translates them.
+        internal static string English(string key)
+        {
+            switch (key)
+            {
+                case "Loc_Global_Name": return "Global defaults";
+                case "Loc_Radial_General": return "General";
+                case "Loc_Radial_Volume": return "Volume";
+                case "Loc_Radial_Controller": return "Controller";
+                case "Loc_Setup_System_taskManager": return "Task Manager";
+                case "Loc_Setup_System_screenshot": return "Screenshot";
+                case "Loc_Setup_System_minimiseAll": return "Minimise all windows";
+                case "Loc_Setup_Media_volumeUp": return "Volume up";
+                case "Loc_Setup_Media_volumeDown": return "Volume down";
+                case "Loc_Setup_Media_mute": return "Mute";
+                case "Loc_Setup_Media_playPause": return "Play or pause";
+                default: return key;
+            }
+        }
+
+        internal static RemapProfile Profile(Func<string, string> get)
+        {
+            var profile = new RemapProfile { Id = RemapProfile.GlobalKey, Name = get("Loc_Global_Name") };
+            var menu = new RadialMenu { Id = MenuId, Name = get("Loc_Radial_General") };
+            profile.Menus.Add(menu);
+            // Fixed IDs: the defaults are made again on every read.
+            AddGeneral(profile, menu, get, command => "general-" + command);
+            // Top left holds the menu, bottom left switches windows.
+            profile.Mappings.Add(RemapMapping.Single("M4", "menu:" + MenuId));
+            profile.Mappings.Add(RemapMapping.Single("M2", "switcher"));
+            return profile;
+        }
+
+        // The entries of the "General" menu.
+        internal static void AddGeneral(RemapProfile profile, RadialMenu menu, Func<string, string> get,
+            Func<string, string> actionId)
+        {
+            Func<string, string, string, RadialItem> entry = (label, icon, action) =>
+                new RadialItem { Label = get(label), Icon = icon, Action = action };
+            Func<string, string, string, RadialItem> system = (label, icon, command) =>
+            {
+                var id = actionId(command);
+                profile.Actions[id] = new TrayAction { Type = "system", Command = command };
+                return entry(label, icon, "run:" + id);
+            };
+            menu.Items.Add(entry("Loc_Setup_System_taskManager", "task", "key:11+10+1B"));
+            menu.Items.Add(system("Loc_Setup_System_screenshot", "screenshot", "screenshot"));
+            var volume = entry("Loc_Radial_Volume", "volume", "none");
+            volume.Items.Add(entry("Loc_Setup_Media_volumeUp", "volumeUp", "key:AF"));
+            volume.Items.Add(entry("Loc_Setup_Media_volumeDown", "volumeDown", "key:AE"));
+            volume.Items.Add(entry("Loc_Setup_Media_mute", "mute", "key:AD"));
+            menu.Items.Add(volume);
+            menu.Items.Add(entry("Loc_Setup_Media_playPause", "playPause", "key:B3"));
+            menu.Items.Add(system("Loc_Setup_System_minimiseAll", "minimise", "minimiseAll"));
+            var controller = entry("Loc_Radial_Controller", "pad", "none");
+            controller.Items.Add(new RadialItem { Label = "Xbox", Icon = "xbox", Action = "type:xbox" });
+            controller.Items.Add(new RadialItem { Label = "DualSense", Icon = "dualsense", Action = "type:dualsense" });
+            controller.Items.Add(new RadialItem { Label = "DualShock 4", Icon = "dualshock4", Action = "type:dualshock4" });
+            menu.Items.Add(controller);
         }
     }
 }

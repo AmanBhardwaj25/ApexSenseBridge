@@ -511,7 +511,7 @@ namespace ApexSenseBridgeTray
             var items = new FrameworkElement[]
             {
                 TileSettingAutoDetect, TileSettingAdaptive, TileSettingHaptic,
-                TileSettingNotifications, TileSettingRecentGames, TileSettingVersionStats, TileSettingLanguage,
+                TileSettingNotifications, TileSettingRecentGames, TileSettingKeepController, TileSettingVersionStats, TileSettingLanguage,
                 TileSettingControllerType, TileSettingModeButton,
                 BtnOpenControllerTest, BtnPreparedLaunch, BtnReportBug, BtnCheckUpdates
             }.Where(item => item != null);
@@ -1121,6 +1121,7 @@ namespace ApexSenseBridgeTray
                 else if (item == TileSettingHaptic) OnSettingHapticToggled(null, null);
                 else if (item == TileSettingNotifications) OnSettingNotificationsToggled(null, null);
                 else if (item == TileSettingRecentGames) OnSettingRecentGamesToggled(null, null);
+                else if (item == TileSettingKeepController) OnSettingKeepControllerToggled(null, null);
                 else if (item == TileSettingVersionStats) OnSettingVersionStatsToggled(null, null);
                 else if (item == TileSettingSyncLightbar) OnSettingSyncLightbarToggled(null, null);
                 else if (item == TileSettingZoneEmulation) OnSettingZoneEmulationToggled(null, null);
@@ -3270,6 +3271,7 @@ namespace ApexSenseBridgeTray
             UpdateSettingToggle(BadgeSettingHaptic, DotSettingHaptic, settings.TriggerOnHapticFeedback);
             UpdateSettingToggle(BadgeSettingNotifications, DotSettingNotifications, settings.EnableNotifications);
             UpdateSettingToggle(BadgeSettingRecentGames, DotSettingRecentGames, !settings.HideRecentGames);
+            UpdateSettingToggle(BadgeSettingKeepController, DotSettingKeepController, settings.KeepControllerConnected);
             UpdateSettingToggle(BadgeSettingVersionStats, DotSettingVersionStats, settings.SendVersionStats);
             UpdateSettingToggle(BadgeSettingSyncLightbar, DotSettingSyncLightbar, displayed.SyncLightbar);
             UpdateSettingToggle(BadgeSettingZoneEmulation, DotSettingZoneEmulation, settings.ZoneEmulation);
@@ -3742,6 +3744,14 @@ namespace ApexSenseBridgeTray
             settings.Save();
             RebuildDashboardShelf(allGameViewModels.Min(game => game.AddedAt));
             if (settings.HideRecentGames) CoverCacheService.ClearMemoryCache();
+            UpdateSettingsView();
+        }
+
+        private void OnSettingKeepControllerToggled(object sender, MouseButtonEventArgs e)
+        {
+            if (settings == null) return;
+            settings.KeepControllerConnected = !settings.KeepControllerConnected;
+            settings.Save();
             UpdateSettingsView();
         }
 

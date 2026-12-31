@@ -17,7 +17,31 @@ namespace ApexSenseBridgeTray.Services
         internal string ModeButton;
     }
 
-    internal enum RemapNoticeKind { ProfileRejected, ActionFailed, Stopped }
+    internal enum RemapNoticeKind { ProfileRejected, ActionFailed, Stopped, MenusUnsupported }
+
+    // The radial menu the engine has open. Never changed once handed out.
+    internal sealed class MenuState
+    {
+        internal RemapProfile Profile;
+        internal RadialMenu Menu;
+        internal string AppKey;
+        // The main entry whose submenu is open, or 0; numbered from 1.
+        internal int Submenu;
+        // The highlighted entry of the shown ring, or 0.
+        internal int Highlight;
+        // Counts the entries run, and the menus opened.
+        internal int Fired;
+        internal int Opened;
+
+        internal MenuState With(int submenu, int highlight, int fired)
+        {
+            return new MenuState
+            {
+                Profile = Profile, Menu = Menu, AppKey = AppKey, Opened = Opened,
+                Submenu = submenu, Highlight = highlight, Fired = fired
+            };
+        }
+    }
 
     // Decides which profile the running engine should have and what its events do.
     internal sealed class RemappingCoordinator : IDisposable
@@ -38,13 +62,20 @@ namespace ApexSenseBridgeTray.Services
         private SessionEndpoint session;
         private string foregroundKey;
         private string wanted;
-        private string wantedProfileId;
         private string loadedProfileId;
         private uint revision;
         private uint loadedRevision;
         private bool stopped;
         private bool disposed;
         private int inputWatchers;
+        private bool overlayReady;
+        private bool menusWarned;
+        private int menusOpened;
+        private volatile MenuState menu;
+
+        // Read CurrentMenu: the lines may have moved on since the event.
+        internal event Action MenuChanged;
+        internal MenuState CurrentMenu { get { return menu; } }
 
         internal event Action<bool> StoppedChanged;
         internal event Action<bool> SessionActiveChanged;
@@ -74,6 +105,89 @@ namespace ApexSenseBridgeTray.Services
             settings.ModeButtonChanged += Refresh;
         }
 
+        // Call once menus can be drawn (true) or no longer (false).
+        internal void SetOverlayReady(bool ready)
+        {
+            lock (sync) overlayReady = ready;
+            ApplyOverlay();
+        }
+
+        private bool OverlayWanted { get { return overlayReady && !settings.HideRadialMenus; } }
+
+        private void ApplyOverlay()
+        {
+            bool closed = false;
+            lock (sync)
+            {
+                if (channel != null) channel.SetOverlay(OverlayWanted);
+                if (!OverlayWanted) closed = CloseMenu();
+            }
+            if (closed) RaiseMenu();
+        }
+
+        // Call with the lock held; true when a menu was open.
+        private bool CloseMenu()
+        {
+            if (menu == null) return false;
+            menu = null;
+            return true;
+        }
+
+        private void RaiseMenu()
+        {
+            var handler = MenuChanged;
+            if (handler != null) handler();
+        }
+
+        private void OnMenu(MappingChannel source, MenuLine line)
+        {
+            lock (sync)
+            {
+                if (source != channel || disposed) return;
+                var current = menu;
+                if (line.Kind == MenuLineKind.Close) menu = null;
+                else if (stopped) return;
+                else if (line.Kind == MenuLineKind.Open)
+                {
+                    RemapProfile profile;
+                    if (!OverlayWanted || !sent.TryGetValue(line.Revision, out profile)) return;
+                    var found = profile.FindMenu(line.MenuId);
+                    if (found == null) return;
+                    menu = new MenuState
+                    { Profile = profile, Menu = found, AppKey = SelectKey(), Opened = ++menusOpened };
+                }
+                else
+                {
+                    if (current == null) return;
+                    var next = Moved(current, line);
+                    if (next == null) return;
+                    menu = next;
+                }
+            }
+            RaiseMenu();
+        }
+
+        // Null for a line that does not fit the menu.
+        private static MenuState Moved(MenuState state, MenuLine line)
+        {
+            var items = state.Menu.Items;
+            if (line.Item > items.Count) return null;
+            var sub = line.Item > 0 && items[line.Item - 1].IsSubmenu ? items[line.Item - 1].Items.Count : 0;
+            switch (line.Kind)
+            {
+                case MenuLineKind.Sub:
+                    if (line.Item > 0 && sub == 0) return null;
+                    // Back on the main ring the entry just left stays lit until AT says otherwise.
+                    return state.With(line.Item, line.Item == 0 ? state.Submenu : 0, state.Fired);
+                case MenuLineKind.At:
+                    if (line.SubItem > sub) return null;
+                    if (line.SubItem > 0) return state.With(line.Item, line.SubItem, state.Fired);
+                    return state.With(state.Submenu, state.Submenu > 0 ? 0 : line.Item, state.Fired);
+                default:
+                    return state.With(state.Submenu, state.Highlight, state.Fired + 1);
+            }
+        }
+
         internal bool InputStreaming { get { lock (sync) return inputWatchers > 0; } }
 
         // Counted: pass true once per viewer and false when it closes. INPUT
@@ -95,6 +209,7 @@ namespace ApexSenseBridgeTray.Services
             MappingChannel old = null, added = null;
             bool? active = null;
             bool cleared = false;
+            bool closed = false;
             lock (sync)
             {
                 if (disposed) return;
@@ -112,6 +227,7 @@ namespace ApexSenseBridgeTray.Services
                     Forget();
                     cleared = stopped;
                     stopped = false;
+                    closed = CloseMenu();
                     active = false;
                 }
                 if (now != null)
@@ -120,11 +236,13 @@ namespace ApexSenseBridgeTray.Services
                     channel = added = createChannel(now);
                     Attach(added);
                     if (inputWatchers > 0) added.SetInputStreaming(true);
+                    added.SetOverlay(OverlayWanted);
                     active = true;
                 }
             }
             if (old != null) old.Dispose();
             if (added != null) added.Start();
+            if (closed) RaiseMenu();
             if (cleared) Raise(StoppedChanged, false);
             if (active.HasValue) Raise(SessionActiveChanged, active.Value);
         }
@@ -161,6 +279,14 @@ namespace ApexSenseBridgeTray.Services
             };
             target.StoppedChanged += value => OnStopped(target, value);
             target.RunRequested += (id, rev) => OnRun(target, id, rev);
+            target.MenuReported += line => OnMenu(target, line);
+            // The engine closes its menu when the client goes, but cannot say so.
+            target.Disconnected += () =>
+            {
+                bool closed;
+                lock (sync) closed = target == channel && CloseMenu();
+                if (closed) RaiseMenu();
+            };
             target.InputReceived += input =>
             {
                 var handler = InputReceived;
@@ -170,7 +296,8 @@ namespace ApexSenseBridgeTray.Services
 
         private void Forget()
         {
-            wanted = wantedProfileId = loadedProfileId = null;
+            wanted = loadedProfileId = null;
+            menusWarned = false;
             loadedRevision = 0;
             sent.Clear();
         }
@@ -199,6 +326,7 @@ namespace ApexSenseBridgeTray.Services
         // Settings that affect the choice or the text changed.
         internal void Refresh()
         {
+            ApplyOverlay();
             lock (sync) Update();
         }
 
@@ -221,8 +349,8 @@ namespace ApexSenseBridgeTray.Services
         private void Update()
         {
             if (disposed || stopped || channel == null || !channel.IsReady) return;
-            var key = SelectKey();
-            var profile = key != null ? toolset.Read(key) : null;
+            // An app nothing is known about still gets the global profile.
+            var profile = toolset.Read(SelectKey() ?? RemapProfile.GlobalKey);
             if (profile == null)
             {
                 if (wanted == "CLEAR") return;
@@ -231,27 +359,52 @@ namespace ApexSenseBridgeTray.Services
             }
             var mode = settings.GetModeButton();
             // The engine keeps the button it started with until the next session.
+            bool menus = channel.HasMenu;
             var lines = ProfileText.Lines(profile, mode == ControllerTypes.ModeButtonOff ? null : mode,
-                session.ModeButton);
+                session.ModeButton, menus, channel.HasSwitcher);
+            if (!menus && !menusWarned && ProfileText.UsesMenus(profile))
+            {
+                menusWarned = true;
+                dispatch(() => Raise(RemapNoticeKind.MenusUnsupported, null));
+            }
             // Sending releases everything held, so an identical profile is not sent twice.
-            var signature = string.Join("\n", lines.ToArray()) + "\n" + profile.ToJson();
-            if (signature == wanted && profile.Id == wantedProfileId) return;
+            // Apps that only inherit share one text, so changing between them sends nothing.
+            var signature = string.Join("\n", lines.ToArray()) + "\n" + Behaviour(profile);
+            if (signature == wanted)
+            {
+                if (loadedProfileId != null) loadedProfileId = profile.Id;
+                return;
+            }
             uint next = revision + 1;
             sent[next] = profile;
             if (!channel.SendProfile(next, lines)) { sent.Remove(next); return; }
             revision = next;
             wanted = signature;
-            wantedProfileId = profile.Id;
+        }
+
+        // What the Tray itself does with a profile the engine holds.
+        private static string Behaviour(RemapProfile profile)
+        {
+            var copy = profile.Clone();
+            copy.Id = copy.Name = string.Empty;
+            copy.Slot = 1;
+            copy.Apps.Clear();
+            copy.Executables.Clear();
+            copy.Own = null;
+            return copy.ToJson();
         }
 
         private void OnStopped(MappingChannel source, bool value)
         {
+            bool closed = false;
             lock (sync)
             {
                 if (source != channel || stopped == value) return;
                 stopped = value;
                 if (!value) Update();
+                else closed = CloseMenu();
             }
+            if (closed) RaiseMenu();
             Raise(StoppedChanged, value);
             if (value) Raise(RemapNoticeKind.Stopped, null);
         }
@@ -321,7 +474,9 @@ namespace ApexSenseBridgeTray.Services
                 old = channel;
                 channel = null;
                 session = null;
+                menu = null;
             }
+            RaiseMenu();
             toolset.ProfileChanged -= OnProfileChanged;
             settings.ModeButtonChanged -= Refresh;
             if (old != null) old.Dispose();

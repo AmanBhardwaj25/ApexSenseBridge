@@ -119,6 +119,7 @@ internal static partial class TrayLearningTests
             TestControllerLostLocalization();
             TestControllerLostIsNotAFailure();
             TestControllerLostOnExternalSession();
+            TestKeepControllerConnected();
             TestRecoveryCancelledDuringStartup();
             TestRecoveryGameLifetimeTracking();
             TestStartRetryPolicy();
@@ -3669,6 +3670,57 @@ internal static partial class TrayLearningTests
                 WaitUntil(() => manager.ControllerLost, TimeSpan.FromSeconds(3), "A second loss was not reported.");
                 manager.StopSession("Controller loss test stopped");
                 Assert(!manager.ControllerLost && !manager.IsSessionActive, "Stopping a waiting session left the flag set.");
+            }
+            finally
+            {
+                manager.Dispose();
+                Environment.SetEnvironmentVariable("ASB_TEST_LOSS_EVENT", null);
+            }
+        }
+    }
+
+    private static void TestKeepControllerConnected()
+    {
+        var settings = new TraySettings();
+        Assert(settings.KeepControllerConnected &&
+               EngineSessionManager.BuildArguments("standard", settings, 0, "Alpha").Contains(" --reattach-seconds unlimited") &&
+               EngineSessionManager.BuildArguments("standard", null, 0, "Alpha").Contains(" --reattach-seconds unlimited"),
+            "The engine is not told to wait for the controller.");
+        var serializer = new System.Web.Script.Serialization.JavaScriptSerializer();
+        Assert(serializer.Deserialize<TraySettings>("{}").KeepControllerConnected, "Older settings turned it off.");
+        settings.KeepControllerConnected = false;
+        Assert(EngineSessionManager.BuildArguments("standard", settings, 0, "Alpha").Contains(" --reattach-seconds 0") &&
+               !serializer.Deserialize<TraySettings>(serializer.Serialize(settings)).KeepControllerConnected,
+            "Turning it off was lost.");
+
+        // A game that closes while its controller is away still ends the session.
+        var executable = Assembly.GetExecutingAssembly().Location;
+        var signalName = "Local\\ASB.AwayExitSignal." + Guid.NewGuid().ToString("N");
+        using (var signal = new EventWaitHandle(true, EventResetMode.ManualReset, signalName))
+        {
+            Environment.SetEnvironmentVariable("ASB_TEST_LOSS_EVENT", signalName);
+            var catalog = CreateGameList("{\"games\":[{\"title\":\"Alpha Game\",\"normalized\":\"alphagame\",\"profile\":\"standard\",\"adaptiveTriggers\":true}]}");
+            var watched = new TraySettings();
+            watched.SetGameExecutable("alphagame", @"C:\Fake\Alpha Game\Alpha.exe");
+            var manager = new EngineSessionManager(() => executable, "Local\\ASB.AwayExitTest." + Guid.NewGuid().ToString("N"), () => false);
+            try
+            {
+                using (var monitor = new ProcessMonitorService(catalog, manager, null, watched, false))
+                {
+                    var flags = BindingFlags.Instance | BindingFlags.NonPublic;
+                    var check = typeof(ProcessMonitorService).GetMethod("CheckCandidateProcess", flags);
+                    var exited = typeof(ProcessMonitorService).GetMethod("HandleProcessStopped", flags);
+                    var expire = typeof(ProcessMonitorService).GetMethod("TryStopExpiredSession", flags);
+                    var tracker = (GameProcessSessionTracker)typeof(ProcessMonitorService).GetField("processSession", flags).GetValue(monitor);
+                    check.Invoke(monitor, new object[] { 8401u, "Alpha.exe", @"C:\Fake\Alpha Game\Alpha.exe", 0L, null, "test", false });
+                    WaitUntil(() => manager.ControllerLost, TimeSpan.FromSeconds(3), "The controller was not reported away.");
+                    Assert(!(bool)expire.Invoke(monitor, null) && manager.IsSessionActive,
+                        "An absent controller ended the session of a running game.");
+                    exited.Invoke(monitor, new object[] { 8401u, "test exit" });
+                    tracker.Remove(8401u, DateTime.UtcNow, TimeSpan.Zero);
+                    WaitUntil(() => (bool)expire.Invoke(monitor, null), TimeSpan.FromSeconds(30), "The closed game kept its session.");
+                    Assert(!manager.IsSessionActive && !manager.ControllerLost, "The session did not end.");
+                }
             }
             finally
             {

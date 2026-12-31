@@ -32,6 +32,10 @@
     <Compile Include="tray_learning_tests.cs" />
     <Compile Include="tray_remap_tests.cs" />
     <Compile Include="tray_setup_tests.cs" />
+    <Compile Include="tray_radial_tests.cs" />
+    <Compile Include="tray_global_tests.cs" />
+    <Compile Include="..\ApexSenseBridgeTray\ControllerSetup\Radial\RadialModel.cs" />
+    <Compile Include="..\ApexSenseBridgeTray\ControllerSetup\Radial\RadialIcons.cs" />
     <Compile Include="update_package_tests.cs" />
     <Compile Include="..\ApexSenseBridgeTray\Services\SessionRecoveryState.cs" />
     <Compile Include="..\ApexSenseBridgeTray\Services\StartRetryPolicy.cs" />

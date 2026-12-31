@@ -13,7 +13,7 @@ namespace ApexSenseBridgeTray.Services
     internal static class ProfileText
     {
         internal const int MaximumLineBytes = 1024;
-        internal const int MaximumLines = 1024;
+        internal const int MaximumLines = 2048;
 
         internal static readonly string[] Sources =
         {
@@ -31,6 +31,8 @@ namespace ApexSenseBridgeTray.Services
             "lock", "sleep", "hibernate", "logOut", "shutDown", "minimiseAll", "mute", "screenshot",
             "closeApp", "taskManager"
         };
+        internal static readonly string[] TypeCommands = { "xbox", "dualsense", "dualshock4", "save" };
+        internal static readonly Regex Colour = new Regex(@"\A#[0-9A-Fa-f]{6}\z", RegexOptions.CultureInvariant);
         internal static readonly Regex ActionId = new Regex(@"\A[A-Za-z0-9_\-]{1,32}\z", RegexOptions.CultureInvariant);
 
         private static bool IsBackButton(string source)
@@ -41,7 +43,7 @@ namespace ApexSenseBridgeTray.Services
         // Null when the action text is valid.
         internal static string CheckAction(string action, RemapProfile profile)
         {
-            if (action == "none") return null;
+            if (action == "none" || action == Switcher) return null;
             int colon = action == null ? -1 : action.IndexOf(':');
             if (colon < 1) return "Unknown action \"" + action + "\".";
             var kind = action.Substring(0, colon);
@@ -65,6 +67,10 @@ namespace ApexSenseBridgeTray.Services
                     return MouseButtons.Contains(value) ? null : "Unknown mouse button.";
                 case "wheel":
                     return WheelDirections.Contains(value) ? null : "Unknown scroll direction.";
+                case "type":
+                    return TypeCommands.Contains(value) ? null : "Unknown controller type.";
+                case "menu":
+                    return profile.FindMenu(value) != null ? null : "The menu \"" + value + "\" is not defined.";
                 case "run":
                     if (!ActionId.IsMatch(value)) return "An action ID is 1 to 32 letters, digits, _ or -.";
                     return profile.Actions.ContainsKey(value) ? null : "The action \"" + value + "\" is not defined.";
@@ -147,14 +153,26 @@ namespace ApexSenseBridgeTray.Services
                     errors.Add(name + ": turbo is 40 to 2000 ms.");
                 if ((mapping.Turbo != 0 || mapping.Toggle) && IsRun(mapping))
                     errors.Add(name + ": turbo and toggle do not apply to a Tray action.");
+                else if ((mapping.Turbo != 0 || mapping.Toggle) && !Repeats(mapping.Action) && mapping.Action != Switcher)
+                    errors.Add(name + ": turbo and toggle cannot open a menu or switch the controller.");
                 if (mapping.Hold && mapping.Activator != "start")
                     errors.Add(name + ": hold applies to the start press only.");
                 if (!seen.Add(string.Join("+", mapping.Sources.OrderBy(s => s, StringComparer.Ordinal).ToArray()) +
                               " " + mapping.Activator))
                     errors.Add(name + ": mapped twice.");
+                if (mapping.Action == Switcher)
+                {
+                    if (mapping.Activator != "single" || profile.Mappings.Any(m => m != null && m != mapping &&
+                            m.Activator != mapping.Activator && SameSources(m, mapping)))
+                        errors.Add(name + ": the window switcher takes the whole button, with a single press.");
+                    else if (mapping.Turbo != 0 || mapping.Toggle || mapping.Hold)
+                        errors.Add(name + ": the window switcher has no turbo, toggle or hold.");
+                }
                 if (BreaksModeButton(mapping, modeButton))
-                    errors.Add(name + ": the mode button can only have its own single press.");
-                else if (modeButton != null && mapping.Sources.Contains(modeButton) && (mapping.Turbo != 0 || mapping.Toggle))
+                    errors.Add(name + ": the mode button can only have its own single press, or be combined with " +
+                               "buttons other than the four face buttons.");
+                else if (modeButton != null && mapping.Sources.Count == 1 && mapping.Sources.Contains(modeButton) &&
+                         (mapping.Turbo != 0 || mapping.Toggle))
                     errors.Add(name + ": the mode button's press cannot use turbo or toggle.");
             }
 
@@ -180,6 +198,8 @@ namespace ApexSenseBridgeTray.Services
             }
             if (profile.GyroSensitivity < 25 || profile.GyroSensitivity > 400) errors.Add("Gyro sensitivity is 25 to 400%.");
 
+            ValidateMenus(profile, errors, modeButton);
+
             foreach (var item in profile.Actions)
             {
                 if (!ActionId.IsMatch(item.Key)) errors.Add("An action ID is 1 to 32 letters, digits, _ or -.");
@@ -201,10 +221,109 @@ namespace ApexSenseBridgeTray.Services
             return mapping.Action != null && mapping.Action.StartsWith("run:", StringComparison.Ordinal);
         }
 
+        // False for the actions that take neither turbo nor toggle.
+        internal static bool Repeats(string action)
+        {
+            return action == null || !(action == Switcher || action.StartsWith("run:", StringComparison.Ordinal) ||
+                                       action.StartsWith("menu:", StringComparison.Ordinal) ||
+                                       action.StartsWith("type:", StringComparison.Ordinal));
+        }
+
+        private static bool NeedsMenus(string action)
+        {
+            return action != null && (action.StartsWith("menu:", StringComparison.Ordinal) ||
+                                      action.StartsWith("type:", StringComparison.Ordinal));
+        }
+
+        // True when an engine without radial menus cannot run all of the profile.
+        internal static bool UsesMenus(RemapProfile profile)
+        {
+            return profile.Mappings.Any(m => m != null && NeedsMenus(m.Action));
+        }
+
+        private static void ValidateMenus(RemapProfile profile, List<string> errors, string modeButton)
+        {
+            if (profile.Menus.Count > RadialMenu.MaximumMenus) errors.Add("A profile has at most 16 menus.");
+            var ids = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var menu in profile.Menus)
+            {
+                if (menu == null) { errors.Add("A menu is empty."); continue; }
+                if (menu.Id == null || !ActionId.IsMatch(menu.Id) || !ids.Add(menu.Id))
+                {
+                    errors.Add("A menu needs its own ID.");
+                    continue;
+                }
+                var name = "Menu " + (menu.Name ?? menu.Id);
+                if ((menu.Name ?? string.Empty).Length > RadialMenu.MaximumText) errors.Add(name + ": the name is too long.");
+                if ((menu.Mode != "hold" && menu.Mode != "toggle") || (menu.Stick != "left" && menu.Stick != "right") ||
+                    (menu.Run != "release" && menu.Run != "button") || menu.Zone < 10 || menu.Zone > 90 ||
+                    menu.SubDelay < 0 || menu.SubDelay > 2000)
+                    errors.Add(name + ": a menu option is out of range.");
+                if (!Sources.Contains(menu.Apply) || !Sources.Contains(menu.Back) || menu.Apply == menu.Back)
+                    errors.Add(name + ": Apply and Back are two different buttons.");
+                if (UsesButton(menu, modeButton)) errors.Add(name + ": Apply and Back cannot be the mode button.");
+                if (menu.Size < 60 || menu.Size > 100 || menu.Tint < 0 || menu.Tint > 80 ||
+                    (!string.IsNullOrEmpty(menu.Accent) && !Colour.IsMatch(menu.Accent)))
+                    errors.Add(name + ": a look setting is out of range.");
+                if (menu.Items.Count < RadialMenu.MinimumItems || menu.Items.Count > RadialMenu.MaximumItems)
+                    errors.Add(name + ": a menu has 3 to 16 entries.");
+                for (int i = 0; i < menu.Items.Count; i++)
+                {
+                    var item = menu.Items[i];
+                    var entry = name + ", entry " + (i + 1);
+                    CheckItem(profile, item, entry, errors);
+                    if (item == null || !item.IsSubmenu) continue;
+                    if (item.Items.Count > RadialMenu.MaximumSubItems) errors.Add(entry + ": a submenu has 1 to 8 entries.");
+                    for (int j = 0; j < item.Items.Count; j++)
+                    {
+                        CheckItem(profile, item.Items[j], entry + "." + (j + 1), errors);
+                        if (item.Items[j] != null && item.Items[j].IsSubmenu)
+                            errors.Add(entry + ": a submenu has no submenus.");
+                    }
+                }
+            }
+        }
+
+        private static void CheckItem(RemapProfile profile, RadialItem item, string name, List<string> errors)
+        {
+            if (item == null) { errors.Add(name + ": the entry is empty."); return; }
+            if ((item.Label ?? string.Empty).Length > RadialMenu.MaximumText) errors.Add(name + ": the label is too long.");
+            if ((item.Icon ?? string.Empty).Length > 100 ||
+                (!string.IsNullOrEmpty(item.Color) && !Colour.IsMatch(item.Color)))
+                errors.Add(name + ": a look setting is out of range.");
+            if (item.IsSubmenu)
+            {
+                if (item.Turbo != 0 || item.Toggle) errors.Add(name + ": turbo and toggle do not apply to a submenu.");
+                return;
+            }
+            var problem = item.Action != null && item.Action.StartsWith("menu:", StringComparison.Ordinal)
+                ? "a menu cannot open another menu." : item.Action == Switcher
+                ? "a menu cannot open the window switcher." : CheckAction(item.Action, profile);
+            if (problem != null) errors.Add(name + ": " + problem);
+            if (item.Turbo != 0 && (item.Turbo < 40 || item.Turbo > 2000)) errors.Add(name + ": turbo is 40 to 2000 ms.");
+            if ((item.Turbo != 0 || item.Toggle) && !Repeats(item.Action))
+                errors.Add(name + ": turbo and toggle cannot open a menu or switch the controller.");
+        }
+
+        private static bool UsesButton(RadialMenu menu, string button)
+        {
+            return button != null && (menu.Apply == button || menu.Back == button);
+        }
+
+        internal const string Switcher = "switcher";
+        // With the mode button these choose the controller type.
+        internal static readonly string[] FaceButtons = { "Cross", "Circle", "Square", "Triangle" };
+
+        private static bool SameSources(RemapMapping a, RemapMapping b)
+        {
+            return a.Sources.Count == b.Sources.Count && a.Sources.All(b.Sources.Contains);
+        }
+
         private static bool BreaksModeButton(RemapMapping mapping, string modeButton)
         {
-            return modeButton != null && mapping.Sources.Contains(modeButton) &&
-                   (mapping.Sources.Count > 1 || mapping.Activator != "single");
+            if (modeButton == null || !mapping.Sources.Contains(modeButton)) return false;
+            if (mapping.Sources.Count > 1) return mapping.Sources.Any(FaceButtons.Contains);
+            return mapping.Activator != "single" || mapping.Action == Switcher;
         }
 
         // Points are 0-100, x strictly rising from the implied (0,0), y not falling.
@@ -218,21 +337,34 @@ namespace ApexSenseBridgeTray.Services
 
         // The body between PROFILE BEGIN and PROFILE END, for a validated profile.
         // Mappings the current mode button forbids are left out: the engine would
-        // refuse the whole profile.
-        internal static List<string> Lines(RemapProfile profile, string modeButton = null, string sessionModeButton = null)
+        // refuse the whole profile. So are menus and what needs them, for an
+        // engine that does not know them.
+        internal static List<string> Lines(RemapProfile profile, string modeButton = null, string sessionModeButton = null,
+            bool menus = true, bool switcher = true)
         {
             var lines = new List<string>();
             var timings = profile.Timings;
             if (!timings.IsDefault)
                 lines.Add(Format("TIMING long={0} multi={1} shortcut={2}", timings.Long, timings.Multi, timings.Shortcut));
+            // A menu whose Apply or Back became the mode button is left out, with what opens it.
+            var dropped = new HashSet<string>(StringComparer.Ordinal);
+            if (menus)
+                foreach (var menu in profile.Menus)
+                {
+                    if (UsesButton(menu, modeButton) || UsesButton(menu, sessionModeButton)) dropped.Add("menu:" + menu.Id);
+                    else AddMenu(lines, menu);
+                }
             foreach (var mapping in profile.Mappings)
             {
                 if (BreaksModeButton(mapping, modeButton) || BreaksModeButton(mapping, sessionModeButton)) continue;
+                if ((!menus && NeedsMenus(mapping.Action)) || dropped.Contains(mapping.Action)) continue;
+                // An engine without the switcher also refuses the mode button in a shortcut.
+                if (!switcher && NeedsSwitcher(mapping, modeButton, sessionModeButton)) continue;
                 var line = new StringBuilder("MAP ").Append(string.Join("+", mapping.Sources.ToArray()))
                     .Append(' ').Append(mapping.Activator).Append(' ').Append(mapping.Action);
                 // The engine ignores both on run:, and the mode button's tap has neither.
-                bool plain = IsRun(mapping) || (modeButton != null && mapping.Sources.Contains(modeButton)) ||
-                             (sessionModeButton != null && mapping.Sources.Contains(sessionModeButton));
+                bool plain = !Repeats(mapping.Action) || (mapping.Sources.Count == 1 &&
+                    (mapping.Sources.Contains(modeButton) || mapping.Sources.Contains(sessionModeButton)));
                 if (mapping.Turbo != 0 && !plain)
                     line.Append(" turbo=").Append(mapping.Turbo.ToString(CultureInfo.InvariantCulture));
                 if (mapping.Toggle && !plain) line.Append(" toggle=1");
@@ -246,6 +378,41 @@ namespace ApexSenseBridgeTray.Services
             AddTrigger(lines, "right", profile.RightTrigger);
             if (profile.GyroSensitivity != 100) lines.Add(Format("GYRO sens={0}", profile.GyroSensitivity));
             return lines;
+        }
+
+        private static bool NeedsSwitcher(RemapMapping mapping, string modeButton, string sessionModeButton)
+        {
+            return mapping.Action == Switcher || (mapping.Sources.Count > 1 &&
+                ((modeButton != null && mapping.Sources.Contains(modeButton)) ||
+                 (sessionModeButton != null && mapping.Sources.Contains(sessionModeButton))));
+        }
+
+        internal static bool UsesSwitcher(RemapProfile profile, string modeButton, string sessionModeButton)
+        {
+            return profile.Mappings.Any(m => m != null && NeedsSwitcher(m, modeButton, sessionModeButton));
+        }
+
+        private static void AddMenu(List<string> lines, RadialMenu menu)
+        {
+            lines.Add(Format("MENU {0} mode={1} stick={2} zone={3} run={4} apply={5} back={6} close={7} keep={8} subdelay={9}",
+                menu.Id, menu.Mode, menu.Stick, menu.Zone, menu.Run, menu.Apply, menu.Back,
+                menu.Close ? 1 : 0, menu.Keep ? 1 : 0, menu.SubDelay));
+            for (int i = 0; i < menu.Items.Count; i++)
+            {
+                var item = menu.Items[i];
+                lines.Add(ItemLine(Format("ITEM {0} {1}", menu.Id, i + 1), item));
+                for (int j = 0; j < item.Items.Count; j++)
+                    lines.Add(ItemLine(Format("SUBITEM {0} {1} {2}", menu.Id, i + 1, j + 1), item.Items[j]));
+            }
+        }
+
+        private static string ItemLine(string start, RadialItem item)
+        {
+            if (item.IsSubmenu) return start + " sub";
+            var line = start + " " + item.Action;
+            if (item.Turbo != 0 && Repeats(item.Action)) line += Format(" turbo={0}", item.Turbo);
+            if (item.Toggle && Repeats(item.Action)) line += " toggle=1";
+            return line;
         }
 
         private static void AddStick(List<string> lines, string side, StickTuning stick)

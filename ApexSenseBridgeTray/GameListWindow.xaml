@@ -1123,6 +1123,20 @@
                                             </DockPanel>
                                         </Border>
 
+                                        <Border x:Name="TileSettingKeepController" Style="{StaticResource SettingRow}" Cursor="Hand"
+                                                MouseLeftButtonDown="OnSettingKeepControllerToggled" ToolTip="{DynamicResource Loc_KeepControllerHint}">
+                                            <DockPanel>
+                                                <Border x:Name="BadgeSettingKeepController" DockPanel.Dock="Right" CornerRadius="12" Width="44" Height="24"
+                                                        Background="{DynamicResource ControlBackground}" VerticalAlignment="Center">
+                                                    <Ellipse x:Name="DotSettingKeepController" Width="16" Height="16" HorizontalAlignment="Left" Margin="4,0,0,0"
+                                                             Fill="{DynamicResource TextMuted}"/>
+                                                </Border>
+                                                <Path DockPanel.Dock="Left" Data="M 7,8 H 17 A 5,5 0 0 1 17,18 H 7 A 5,5 0 0 1 7,8 M 8,11 V 15 M 6,13 H 10"
+                                                      Style="{StaticResource IconPath}" Width="16" Height="16" Margin="0,0,12,0"/>
+                                                <TextBlock Text="{DynamicResource Loc_KeepController}" Style="{StaticResource RowLabel}" TextWrapping="Wrap"/>
+                                            </DockPanel>
+                                        </Border>
+
                                         <Border x:Name="TileSettingVersionStats" Style="{StaticResource SettingRow}" Cursor="Hand"
                                                 MouseLeftButtonDown="OnSettingVersionStatsToggled" ToolTip="{DynamicResource Loc_VersionStatsHint}">
                                             <DockPanel>

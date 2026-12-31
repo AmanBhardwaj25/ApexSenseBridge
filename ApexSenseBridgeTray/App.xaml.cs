@@ -839,6 +839,7 @@ namespace ApexSenseBridgeTray
                                 initialTab: "dashboard");
                             dashboardWindow.Profiles = profiles;
                             dashboardWindow.Remapping = remapping;
+                            dashboardWindow.RadialMenus = radialMenus;
 
                             dashboardWindow.Closed += (s, e) =>
                             {

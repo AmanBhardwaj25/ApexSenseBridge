@@ -56,6 +56,10 @@ namespace ApexSenseBridgeTray.Services
         internal const int HistoryLimit = 50;
         private readonly object sync = new object();
         private readonly TraySettings settings;
+        // Translates the names in the built-in global profile.
+        internal Func<string, string> Localize = GlobalDefaults.English;
+        // The global profile until it is changed, and what restoring it gives.
+        internal Func<Func<string, string>, RemapProfile> Defaults = GlobalDefaults.Profile;
         private readonly ProfileStore store;
         private readonly Func<bool> persistSettings;
         private readonly Dictionary<string, List<RemapProfile>> undo = new Dictionary<string, List<RemapProfile>>();
@@ -101,11 +105,13 @@ namespace ApexSenseBridgeTray.Services
             return keys.FirstOrDefault(k => RemapProfile.AppKey(k) != k) ?? keys.FirstOrDefault() ?? appKey;
         }
 
-        // True when the app has a profile of its own, saved or in its old settings.
+        // True when the app changes something, in a saved profile or its old settings.
         internal bool HasProfile(string keyOrTitle)
         {
             var key = RemapProfile.AppKey(keyOrTitle);
-            return key != null && (store.ForApp(key) != null || LegacyButtons(key) != null);
+            if (key == null || key == RemapProfile.GlobalKey) return false;
+            var saved = store.ForApp(key);
+            return saved != null ? saved.Own == null || saved.Own.Count > 0 : LegacyButtons(key) != null;
         }
 
         internal IList<AppEntry> ListApps()
@@ -130,20 +136,120 @@ namespace ApexSenseBridgeTray.Services
 
         internal IList<RemapProfile> ListProfiles()
         {
-            return store.All();
+            return store.All().Where(p => p.Id != RemapProfile.GlobalKey).ToList();
         }
 
-        // A copy: the saved profile, or one built from the back-button settings.
+        private RemapProfile Global()
+        {
+            return store.All().FirstOrDefault(p => p.Id == RemapProfile.GlobalKey) ?? Defaults(Localize);
+        }
+
+        // What is kept for a key: the global profile, or an app's own parts.
+        private RemapProfile Stored(string key)
+        {
+            if (key == RemapProfile.GlobalKey) return Global();
+            var profile = store.ForApp(key);
+            if (profile == null)
+            {
+                profile = RemapProfile.FromBackButtons(key, NameOf(key), LegacyButtons(key));
+                var app = settings.GetCustomApp(key);
+                if (app != null) profile.Executables = app.Executables.ToList();
+            }
+            // Before the global profile, whatever was not neutral was chosen.
+            if (profile.Own == null) profile.Own = ProfileMerge.Items(profile);
+            return profile;
+        }
+
+        private RemapProfile Effective(string key, RemapProfile stored)
+        {
+            return key == RemapProfile.GlobalKey ? stored : ProfileMerge.Merge(Global(), stored);
+        }
+
+        // A copy of the profile that applies: for an app, the global one with its own parts.
         internal RemapProfile Read(string keyOrTitle)
         {
             var key = RemapProfile.AppKey(keyOrTitle);
-            if (key == null) return null;
-            var saved = store.ForApp(key);
-            if (saved != null) return saved;
-            var profile = RemapProfile.FromBackButtons(key, NameOf(key), LegacyButtons(key));
-            var app = settings.GetCustomApp(key);
-            if (app != null) profile.Executables = app.Executables.ToList();
-            return profile;
+            return key == null ? null : Effective(key, Stored(key));
+        }
+
+        // The parts an app sets itself; the rest is inherited. Empty for global.
+        internal IList<string> OwnItems(string keyOrTitle)
+        {
+            var key = RemapProfile.AppKey(keyOrTitle);
+            return key == null || key == RemapProfile.GlobalKey ? new List<string>() : Stored(key).Own;
+        }
+
+        internal bool IsInherited(string keyOrTitle, string item)
+        {
+            return !OwnItems(keyOrTitle).Contains(item);
+        }
+
+        // What giving one part (null: all of them) back to global would change.
+        private RemapProfile Reset(string key, RemapProfile stored, string item)
+        {
+            var full = Effective(key, stored);
+            var own = item == null ? new List<string>() : stored.Own.Where(o => o != item).ToList();
+            // Giving a button back brings back the menu it opens there.
+            if (item != null && item.StartsWith("map:", StringComparison.Ordinal))
+                foreach (var mapping in Global().Mappings.Where(m => m.Action != null &&
+                             m.Action.StartsWith("menu:", StringComparison.Ordinal) &&
+                             ProfileMerge.MappingItem(m.Sources) == item))
+                    if (full.FindMenu(mapping.Action.Substring(5)) == null) own.Remove(mapping.Action);
+            // A menu only this app has goes away with the buttons that open it.
+            if (item != null && item.StartsWith("menu:", StringComparison.Ordinal) &&
+                Global().FindMenu(item.Substring(5)) == null)
+                foreach (var mapping in full.Mappings.Where(m => m.Action == item))
+                    own.Remove(ProfileMerge.MappingItem(mapping.Sources));
+            return ProfileMerge.Difference(Global(), full, own);
+        }
+
+        internal ProfilePreview PreviewReset(string keyOrTitle, string item = null)
+        {
+            var result = new ProfilePreview();
+            var key = RemapProfile.AppKey(keyOrTitle);
+            if (key == null) { result.Errors.Add("No app was given."); return result; }
+            var before = Read(key);
+            var target = key == RemapProfile.GlobalKey ? Defaults(Localize) : Reset(key, Stored(key), item);
+            result.Changes = Differences(before, Effective(key, target));
+            return result;
+        }
+
+        // Gives one part of an app's profile, or with no part all of it, back to global.
+        internal ProfileResult ResetToGlobal(string keyOrTitle, string item = null)
+        {
+            var key = RemapProfile.AppKey(keyOrTitle);
+            if (key == null || key == RemapProfile.GlobalKey) return ProfileResult.Failed("No app was given.");
+            return Replace(key, stored => Reset(key, stored, item));
+        }
+
+        // Puts the global profile back to how the app came.
+        internal ProfileResult RestoreDefaults()
+        {
+            return Replace(RemapProfile.GlobalKey, stored => Defaults(Localize));
+        }
+
+        private ProfileResult Replace(string key, Func<RemapProfile, RemapProfile> change)
+        {
+            ProfileResult result;
+            lock (sync)
+            {
+                var stored = Stored(key);
+                var target = change(stored);
+                var changes = Differences(Effective(key, stored), Effective(key, target));
+                if (changes.Count == 0 && SameOwn(stored, target)) return new ProfileResult { Success = true };
+                result = Write(key, target, changes);
+                if (!result.Success) return result;
+                Push(undo, key, stored);
+                redo.Remove(key);
+            }
+            Raise(key);
+            return result;
+        }
+
+        private static bool SameOwn(RemapProfile a, RemapProfile b)
+        {
+            return a.Own == null || b.Own == null ||
+                   a.Own.OrderBy(o => o, StringComparer.Ordinal).SequenceEqual(b.Own.OrderBy(o => o, StringComparer.Ordinal));
         }
 
         internal IList<string> ListSources()
@@ -158,6 +264,8 @@ namespace ApexSenseBridgeTray.Services
             actions.Add("pad:" + ProfileText.Mute);
             actions.AddRange(ProfileText.MouseButtons.Select(b => "mouse:" + b));
             actions.AddRange(ProfileText.WheelDirections.Select(d => "wheel:" + d));
+            actions.AddRange(ProfileText.TypeCommands.Select(t => "type:" + t));
+            actions.Add("switcher");
             return new ActionCatalogue
             {
                 Activators = ProfileText.Activators.ToList(),
@@ -179,7 +287,8 @@ namespace ApexSenseBridgeTray.Services
             next.Slot = current.Slot;
             if (string.IsNullOrWhiteSpace(next.Name)) next.Name = current.Name;
             next.Apps = current.Apps.ToList();
-            if (!next.Apps.Contains(key, StringComparer.OrdinalIgnoreCase)) next.Apps.Add(key);
+            if (key != RemapProfile.GlobalKey && !next.Apps.Contains(key, StringComparer.OrdinalIgnoreCase))
+                next.Apps.Add(key);
             return next;
         }
 
@@ -190,7 +299,7 @@ namespace ApexSenseBridgeTray.Services
             if (key == null || proposed == null) { result.Errors.Add("No app or no profile was given."); return result; }
             var current = Read(key);
             var next = Prepare(proposed, current, key);
-            result.Errors = ProfileText.Validate(next, ModeButton());
+            result.Errors = NewErrors(current, next);
             result.Changes = Differences(current, next);
             return result;
         }
@@ -204,17 +313,33 @@ namespace ApexSenseBridgeTray.Services
             {
                 var current = Read(key);
                 var next = Prepare(proposed, current, key);
-                var errors = ProfileText.Validate(next, ModeButton());
+                var errors = NewErrors(current, next);
                 if (errors.Count > 0) return ProfileResult.Failed(errors.ToArray());
                 var changes = Differences(current, next);
                 if (changes.Count == 0) return new ProfileResult { Success = true };
-                result = Write(key, next, changes);
+                var stored = Stored(key);
+                var target = next;
+                if (key == RemapProfile.GlobalKey) target.Own = null;
+                else target = ProfileMerge.Difference(Global(), next,
+                    ProfileMerge.Owned(Global(), stored.Own, current, next));
+                result = Write(key, target, changes);
                 if (!result.Success) return result;
-                Push(undo, key, current);
+                Push(undo, key, stored);
                 redo.Remove(key);
             }
             Raise(key);
             return result;
+        }
+
+        // What the change itself breaks. A conflict that was there already, such as
+        // an inherited button that became the mode button, does not block other edits.
+        private List<string> NewErrors(RemapProfile current, RemapProfile next)
+        {
+            var mode = ModeButton();
+            var errors = ProfileText.Validate(next, mode);
+            if (errors.Count == 0) return errors;
+            var before = new HashSet<string>(ProfileText.Validate(current.Clone(), mode));
+            return errors.Where(e => !before.Contains(e)).Concat(ProfileText.Validate(next)).Distinct().ToList();
         }
 
         internal bool CanUndo(string keyOrTitle) { return Has(undo, keyOrTitle); }
@@ -240,8 +365,8 @@ namespace ApexSenseBridgeTray.Services
                 if (!Has(from, key)) return ProfileResult.Failed("There is nothing to undo or redo.");
                 var list = from[key];
                 var target = list[list.Count - 1];
-                var current = Read(key);
-                result = Write(key, target, Differences(current, target));
+                var current = Stored(key);
+                result = Write(key, target, Differences(Effective(key, current), Effective(key, target)));
                 if (!result.Success) return result;
                 list.RemoveAt(list.Count - 1);
                 Push(to, key, current);
@@ -264,7 +389,8 @@ namespace ApexSenseBridgeTray.Services
         {
             string error;
             if (!store.Save(profile, out error)) return ProfileResult.Failed(error);
-            var buttons = profile.ToBackButtons();
+            if (key == RemapProfile.GlobalKey) return new ProfileResult { Success = true, Changes = changes };
+            var buttons = Effective(key, profile).ToBackButtons();
             var keys = LegacyKeys(key);
             if (!keys.Contains(key)) keys.Add(key);
             var name = profile.Name;
@@ -338,6 +464,7 @@ namespace ApexSenseBridgeTray.Services
             if (before.GyroSensitivity != after.GyroSensitivity)
                 changes.Add(string.Format(CultureInfo.InvariantCulture, "Gyro sensitivity: {0}% to {1}%.",
                     before.GyroSensitivity, after.GyroSensitivity));
+            DescribeMenus(changes, before, after);
             foreach (var id in before.Actions.Keys.Union(after.Actions.Keys).OrderBy(k => k, StringComparer.Ordinal))
             {
                 TrayAction was, becomes;
@@ -349,6 +476,25 @@ namespace ApexSenseBridgeTray.Services
                     : "Change the action \"" + id + "\" to: " + Describe(becomes) + ".");
             }
             return changes;
+        }
+
+        private static void DescribeMenus(List<string> changes, RemapProfile before, RemapProfile after)
+        {
+            foreach (var id in before.Menus.Concat(after.Menus).Where(m => m != null).Select(m => m.Id).Distinct())
+            {
+                var was = before.FindMenu(id);
+                var becomes = after.FindMenu(id);
+                if (Json(was) == Json(becomes)) continue;
+                if (was == null) changes.Add("Add the radial menu \"" + becomes.Name + "\": " + Entries(becomes) + ".");
+                else if (becomes == null) changes.Add("Delete the radial menu \"" + was.Name + "\".");
+                else changes.Add("Change the radial menu \"" + becomes.Name + "\": " + Entries(becomes) + ".");
+            }
+        }
+
+        private static string Entries(RadialMenu menu)
+        {
+            return string.Join(", ", menu.Items.Select(i => (string.IsNullOrEmpty(i.Label) ? "" : i.Label + " ") + "(" +
+                (i.IsSubmenu ? "submenu of " + i.Items.Count : KeyCatalogue.FormatAction(i.Action)) + ")").ToArray());
         }
 
         private static Dictionary<string, string> ByTrigger(RemapProfile profile)

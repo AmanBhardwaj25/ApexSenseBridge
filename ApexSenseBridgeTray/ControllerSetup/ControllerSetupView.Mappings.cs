@@ -1,3 +1,4 @@
+using ApexSenseBridgeTray.Models;
 using ApexSenseBridgeTray.Services;
 using System.Linq;
 using System.Windows;
@@ -78,6 +79,13 @@ namespace ApexSenseBridgeTray.ControllerSetup
 
             var list = new StackPanel();
             var rows = SetupModel.Rows(profile, text);
+            if (!Global)
+                foreach (var row in rows.Where(r => !r.BuiltIn))
+                {
+                    var from = text.Get(ownItems.Contains(ProfileMerge.MappingItem(row.Sources))
+                        ? "Loc_Global_ThisApp" : "Loc_Global_Badge");
+                    row.Options = string.IsNullOrEmpty(row.Options) ? from : row.Options + ", " + from;
+                }
             System.Action fill = () =>
             {
                 list.Children.Clear();

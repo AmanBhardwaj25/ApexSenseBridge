@@ -68,6 +68,8 @@ namespace ApexSenseBridgeTray.Models
         public bool SyncLightbar { get; set; }
         public bool ZoneEmulation { get; set; }
         public bool Apex6Rate2kHz { get; set; }
+        // The engine waits for a controller that is asleep or off, so the game keeps its virtual one.
+        public bool KeepControllerConnected { get; set; }
         public int HapticThresholdPercent { get; set; }
         public int TriggerStrengthPercent { get; set; }
         public int VibrationStrengthPercent { get; set; }
@@ -94,6 +96,7 @@ namespace ApexSenseBridgeTray.Models
         // The support callout is introduced once, then never again.
         public bool SupportHintShown { get; set; }
         public bool ExtendedVibrationAcknowledged { get; set; }
+        public bool HideRadialMenus { get; set; }
         public List<string> ExcludedGames { get; set; }
         public List<string> ManualFixAllowedGames { get; set; }
         public Dictionary<string, int> ApexProfileSlots { get; set; }
@@ -208,6 +211,7 @@ namespace ApexSenseBridgeTray.Models
             SyncLightbar = false;
             ZoneEmulation = true;
             Apex6Rate2kHz = true;
+            KeepControllerConnected = true;
             HapticThresholdPercent = 12;
             TriggerStrengthPercent = 100;
             VibrationStrengthPercent = 100;

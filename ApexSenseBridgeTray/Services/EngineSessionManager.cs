@@ -730,6 +730,8 @@ namespace ApexSenseBridgeTray.Services
                     ? TraySettings.NormalizeChoice(settings.StickTouchpadButton, TraySettings.StickTouchpadButtons) : null);
             // Send all model profiles; only the engine's verified device selects
             // one. A stale UI label / hot swap can never select another model's data.
+            arguments += settings == null || settings.KeepControllerConnected
+                ? " --reattach-seconds unlimited" : " --reattach-seconds 0";
             return arguments + (settings != null
                 ? settings.BuildControllerCalibrationArguments(settings.GetGameTuning(gameTitle)) +
                   settings.BuildBackButtonArguments(gameTitle)

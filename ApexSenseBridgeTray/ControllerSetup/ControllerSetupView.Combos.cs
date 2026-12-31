@@ -70,6 +70,7 @@ namespace ApexSenseBridgeTray.ControllerSetup
             if (combos.Count == 0)
                 cards.Children.Add(SetupUi.Card(SetupUi.Text(text.Get("Loc_Setup_NoCombos"), 13, "TextSecondary")));
             panel.Children.Add(cards);
+            foreach (var removed in RemovedCombos()) panel.Children.Add(removed);
 
             var builtIn = SetupModel.BuiltInCombos(ModeButton());
             if (builtIn.Count > 0)
@@ -127,6 +128,9 @@ namespace ApexSenseBridgeTray.ControllerSetup
             var panel = SetupUi.Stack(ComboChips(sources),
                 SetupUi.At(SetupUi.Text(text.ActionText(combo.Action, profile), 14, weight: FontWeights.SemiBold), 0, 8),
                 text.Options(combo).Length > 0 ? SetupUi.Text(text.Options(combo), 11.5, "TextSecondary") : null,
+                Services.ProfileText.Switcher == combo.Action
+                    ? SetupUi.Text(text.Get("Loc_Setup_SwitcherHint"), 11.5, "TextSecondary") : null,
+                Origin(Models.ProfileMerge.MappingItem(sources), text.ComboName(sources)),
                 frame, actions);
             var card = SetupUi.Card(panel);
             card.Width = 250;

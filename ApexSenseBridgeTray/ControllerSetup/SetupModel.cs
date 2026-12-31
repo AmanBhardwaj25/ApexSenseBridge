@@ -77,7 +77,11 @@ namespace ApexSenseBridgeTray.ControllerSetup
         internal static IList<string> Activators(IList<string> sources, string modeButton)
         {
             if (modeButton != null && sources.Contains(modeButton))
-                return sources.Count == 1 ? new[] { "single" } : new string[0];
+            {
+                if (sources.Count == 1) return new[] { "single" };
+                // With a face button the mode button changes the controller type.
+                if (sources.Any(ProfileText.FaceButtons.Contains)) return new string[0];
+            }
             return ProfileText.Activators.Where(a => sources.Count == 1 || a != "triple").ToList();
         }
 
@@ -89,8 +93,8 @@ namespace ApexSenseBridgeTray.ControllerSetup
         // Turbo and toggle: not for Tray actions, "nothing" or the mode button.
         internal static bool CanRepeat(RemapMapping mapping, string modeButton)
         {
-            return mapping != null && mapping.Action != "none" && !IsRun(mapping.Action) &&
-                   (modeButton == null || !mapping.Sources.Contains(modeButton));
+            return mapping != null && mapping.Action != "none" && ProfileText.Repeats(mapping.Action) &&
+                   (modeButton == null || mapping.Sources.Count > 1 || !mapping.Sources.Contains(modeButton));
         }
 
         internal static bool CanHold(RemapMapping mapping)
@@ -140,18 +144,22 @@ namespace ApexSenseBridgeTray.ControllerSetup
             return true;
         }
 
-        private static void CollectActions(RemapProfile profile)
+        // Drops Tray actions that no mapping and no menu entry runs any more.
+        internal static void CollectActions(RemapProfile profile)
         {
-            var used = new HashSet<string>(profile.Mappings.Where(m => m != null && IsRun(m.Action))
-                .Select(m => m.Action.Substring(4)), StringComparer.Ordinal);
+            var used = new HashSet<string>(profile.Mappings.Where(m => m != null).Select(m => m.Action)
+                .Concat(profile.MenuEntries().Select(i => i.Action))
+                .Where(IsRun).Select(a => a.Substring(4)), StringComparer.Ordinal);
             foreach (var id in profile.Actions.Keys.Where(k => !used.Contains(k)).ToList()) profile.Actions.Remove(id);
         }
 
-        // Up to four buttons, never the mode button. A fifth is refused.
+        // Up to four buttons. A fifth is refused, and so is the mode button with a face button.
         internal static bool ToggleComboButton(List<string> picked, string source, string modeButton)
         {
             if (picked.Remove(source)) return true;
-            if (source == modeButton || picked.Count >= MaximumComboButtons) return false;
+            if (picked.Count >= MaximumComboButtons || (modeButton != null &&
+                (picked.Contains(modeButton) || source == modeButton) &&
+                picked.Concat(new[] { source }).Any(ProfileText.FaceButtons.Contains))) return false;
             picked.Add(source);
             return true;
         }
@@ -226,7 +234,8 @@ namespace ApexSenseBridgeTray.ControllerSetup
         internal static List<AppChoice> FilterApps(IEnumerable<AppChoice> apps, string query)
         {
             return apps.Where(a => Matches(a.Name, query))
-                .OrderByDescending(a => a.HasProfile || a.IsDefault)
+                .OrderByDescending(a => a.Key == RemapProfile.GlobalKey)
+                .ThenByDescending(a => a.HasProfile || a.IsDefault)
                 .ThenBy(a => a.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
         }
 
@@ -239,7 +248,8 @@ namespace ApexSenseBridgeTray.ControllerSetup
                 var found = wanted == null ? null : apps.FirstOrDefault(a => a.Key == wanted);
                 if (found != null) return found;
             }
-            return FilterApps(apps, null).FirstOrDefault();
+            var sorted = FilterApps(apps, null);
+            return sorted.FirstOrDefault(a => a.Key != RemapProfile.GlobalKey) ?? sorted.FirstOrDefault();
         }
 
         // One argument per line: no quoting rules to explain.

@@ -35,6 +35,53 @@ namespace ApexSenseBridgeTray.Services
         }
     }
 
+    internal enum MenuLineKind { Open, At, Sub, Fired, Close }
+
+    // One MENU line of the engine.
+    internal sealed class MenuLine
+    {
+        internal MenuLineKind Kind;
+        internal string MenuId;
+        internal uint Revision;
+        internal int Item;
+        internal int SubItem;
+
+        // Null when the line is not understood.
+        internal static MenuLine Parse(string[] parts)
+        {
+            if (parts.Length < 2) return null;
+            var line = new MenuLine();
+            switch (parts[1])
+            {
+                case "OPEN":
+                    line.Kind = MenuLineKind.Open;
+                    if (parts.Length != 4 || !ProfileText.ActionId.IsMatch(parts[2]) ||
+                        !uint.TryParse(parts[3], NumberStyles.None, CultureInfo.InvariantCulture, out line.Revision))
+                        return null;
+                    line.MenuId = parts[2];
+                    return line;
+                case "AT":
+                case "FIRED":
+                    line.Kind = parts[1] == "AT" ? MenuLineKind.At : MenuLineKind.Fired;
+                    return parts.Length == 4 && Number(parts[2], out line.Item) && Number(parts[3], out line.SubItem)
+                        ? line : null;
+                case "SUB":
+                    line.Kind = MenuLineKind.Sub;
+                    return parts.Length == 3 && Number(parts[2], out line.Item) ? line : null;
+                case "CLOSE":
+                    line.Kind = MenuLineKind.Close;
+                    return line;
+                default:
+                    return null;
+            }
+        }
+
+        private static bool Number(string text, out int value)
+        {
+            return int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out value) && value <= 16;
+        }
+    }
+
     // Releases what a dead engine left held. Tests use a fake.
     internal interface IHeldInputReleaser
     {
@@ -79,6 +126,9 @@ namespace ApexSenseBridgeTray.Services
         private Thread worker;
         private bool ready;
         private bool inputStreaming;
+        private bool hasMenu;
+        private bool hasSwitcher;
+        private bool overlay;
 
         // The handshake finished; sent again after every reconnect.
         internal event Action Ready;
@@ -93,6 +143,24 @@ namespace ApexSenseBridgeTray.Services
         internal event Action<bool> StoppedChanged;
         internal event Action<MappingInput> InputReceived;
         internal event Action<string> ErrorReported;
+        internal event Action<MenuLine> MenuReported;
+
+        // The connected engine knows radial menus.
+        internal bool HasMenu { get { lock (sync) return ready && hasMenu; } }
+        // It can switch windows, and takes the mode button in shortcuts.
+        internal bool HasSwitcher { get { lock (sync) return ready && hasSwitcher; } }
+
+        // Whether menus can be drawn. Off at every new connection, so it is sent
+        // again after each handshake; never to an engine without menus.
+        internal void SetOverlay(bool on)
+        {
+            lock (sync)
+            {
+                if (overlay == on) return;
+                overlay = on;
+                if (hasMenu) Send(on ? "OVERLAY ON\n" : "OVERLAY OFF\n");
+            }
+        }
 
         internal bool IsReady { get { lock (sync) return ready; } }
 
@@ -284,7 +352,14 @@ namespace ApexSenseBridgeTray.Services
                         var stoppedAlready = StoppedChanged;
                         if (parts[2].Split(',').Contains("stopped") && stoppedAlready != null) stoppedAlready(true);
                         bool input;
-                        lock (sync) { ready = true; input = inputStreaming; }
+                        lock (sync)
+                        {
+                            ready = true;
+                            input = inputStreaming;
+                            hasMenu = parts[2].Split(',').Contains("menu");
+                            hasSwitcher = parts[2].Split(',').Contains("switcher");
+                            if (hasMenu && overlay) Send("OVERLAY ON\n");
+                        }
                         if (input) Send("INPUT ON\n");
                         Raise(Ready);
                         return true;
@@ -320,6 +395,11 @@ namespace ApexSenseBridgeTray.Services
                     case "RESUMED":
                         var stopped = StoppedChanged;
                         if (stopped != null) stopped(parts[0] == "STOPPED");
+                        break;
+                    case "MENU":
+                        var menu = MenuReported;
+                        var menuLine = menu != null ? MenuLine.Parse(parts) : null;
+                        if (menuLine != null) menu(menuLine);
                         break;
                     case "INPUT":
                         var received = InputReceived;

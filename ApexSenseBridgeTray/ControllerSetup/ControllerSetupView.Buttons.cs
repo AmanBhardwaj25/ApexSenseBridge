@@ -23,7 +23,8 @@ namespace ApexSenseBridgeTray.ControllerSetup
             if (picking != null)
             {
                 if (!SetupModel.ToggleComboButton(picking, source, ModeButton()))
-                    error = text.Get(source == ModeButton() ? "Loc_Setup_Error_ModeButton" : "Loc_Setup_ComboFull");
+                    error = text.Get(picking.Count < SetupModel.MaximumComboButtons
+                        ? "Loc_Setup_Error_ModeCombo" : "Loc_Setup_ComboFull");
                 else error = null;
                 Render();
                 return;
@@ -100,6 +101,8 @@ namespace ApexSenseBridgeTray.ControllerSetup
             var panel = new StackPanel { Margin = new Thickness(0, 0, 6, 0) };
 
             panel.Children.Add(SetupUi.Text(text.SourceName(selected), 18, weight: FontWeights.SemiBold));
+            var origin = Origin(ProfileMerge.MappingItem(sources));
+            if (origin != null) panel.Children.Add(origin);
             var heading = SetupUi.Text(text.Get("Loc_Setup_PressType"), 11.5, "TextSecondary", FontWeights.SemiBold);
             heading.Margin = new Thickness(0, 10, 0, 4);
             panel.Children.Add(heading);

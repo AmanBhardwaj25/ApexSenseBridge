@@ -113,6 +113,7 @@ namespace ApexSenseBridgeTray.Models
         internal static string FormatAction(string action)
         {
             if (action == null || action == "none") return "Nothing";
+            if (action == "switcher") return "Switch windows (Alt+Tab)";
             int colon = action.IndexOf(':');
             if (colon < 0) return action;
             var value = action.Substring(colon + 1);
@@ -125,6 +126,8 @@ namespace ApexSenseBridgeTray.Models
                     return value == "x1" ? "Mouse side button 1" : value == "x2" ? "Mouse side button 2" : "Mouse " + value;
                 case "wheel": return "Scroll " + value;
                 case "run": return "Run " + value;
+                case "menu": return "Open the menu " + value;
+                case "type": return value == "save" ? "Save the controller type" : "Switch the controller to " + value;
                 default: return action;
             }
         }

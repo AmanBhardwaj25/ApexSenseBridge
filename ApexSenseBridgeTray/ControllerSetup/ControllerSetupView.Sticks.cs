@@ -95,6 +95,8 @@ namespace ApexSenseBridgeTray.ControllerSetup
             reset.Margin = new Thickness(12, 0, 0, 4);
             choose.Children.Add(reset);
             panel.Children.Add(choose);
+            var origin = Origin((IsTrigger ? "trigger:" : "stick:") + (Side == 0 ? "left" : "right"), AnalogName(analog));
+            if (origin != null) panel.Children.Add(origin);
             panel.Children.Add(SetupUi.Text(text.Get("Loc_Setup_SpaceStationSticks"), 11.5, "TextSecondary"));
             sticks.Problem = SetupUi.Text(error ?? string.Empty, 12, "SetupError");
             panel.Children.Add(sticks.Problem);
@@ -337,7 +339,7 @@ namespace ApexSenseBridgeTray.ControllerSetup
         }
 
         private FrameworkElement Slider(string key, string name, int value, int minimum, int maximum, string unit,
-            Func<RemapProfile, int, int> set)
+            Func<RemapProfile, int, int> set, Action changed = null)
         {
             var shown = SetupUi.Text(value + unit, 12.5, weight: FontWeights.SemiBold, wrap: false);
             var slider = Id(new Slider
@@ -366,6 +368,7 @@ namespace ApexSenseBridgeTray.ControllerSetup
                     correcting = false;
                 }
                 DrawCurve();
+                if (changed != null) changed();
             };
             slider.AddHandler(Thumb.DragStartedEvent, new DragStartedEventHandler((s, e) => debouncer.Held = true));
             slider.AddHandler(Thumb.DragCompletedEvent, new DragCompletedEventHandler((s, e) =>
@@ -431,8 +434,12 @@ namespace ApexSenseBridgeTray.ControllerSetup
             }), "swap");
             swap.Margin = new Thickness(0, 0, 0, 8);
             both.Children.Add(swap);
+            var swapOrigin = Origin("swap", text.Get("Loc_Setup_Swap"));
+            if (swapOrigin != null) both.Children.Add(swapOrigin);
             both.Children.Add(Slider("gyro", text.Get("Loc_Setup_Gyro"), profile.GyroSensitivity, 25, 400, "%",
                 (p, v) => p.GyroSensitivity = v));
+            var gyroOrigin = Origin("gyro", text.Get("Loc_Setup_Gyro"));
+            if (gyroOrigin != null) both.Children.Add(gyroOrigin);
             var card = SetupUi.Card(own, 12);
             var shared = SetupUi.Card(both, 12);
             shared.Margin = new Thickness(0, 10, 0, 0);

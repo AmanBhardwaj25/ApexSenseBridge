@@ -19,7 +19,7 @@ namespace ApexSenseBridgeTray.ControllerSetup
     // "Choose an action": the visual picker and the pages for Tray actions.
     internal sealed class ActionPickerWindow : Window
     {
-        private enum Page { Visual, Media, App, Script, Website, System, Nothing }
+        private enum Page { Visual, Media, App, Script, Website, System, Menu, Controller, Nothing }
 
         private readonly SetupText text;
         private readonly PickerState state = new PickerState();
@@ -36,6 +36,9 @@ namespace ApexSenseBridgeTray.ControllerSetup
         private readonly TextBlock captureText;
         private KeyCaptureHook hook;
         private Page page = Page.Visual;
+        private readonly RemapProfile profile;
+        // True while choosing what a menu entry does: it cannot open a menu.
+        private readonly bool forMenu;
 
         // Form fields of the app, script and website pages.
         private TextBox pathBox, argumentBox, folderBox, urlBox;
@@ -43,9 +46,12 @@ namespace ApexSenseBridgeTray.ControllerSetup
 
         internal ActionChoice Result { get; private set; }
 
-        internal ActionPickerWindow(SetupText text, string context, string action, RemapProfile profile)
+        internal ActionPickerWindow(SetupText text, string context, string action, RemapProfile profile,
+            bool forMenu = false)
         {
             this.text = text;
+            this.profile = profile;
+            this.forMenu = forMenu;
             Resources.MergedDictionaries.Add(Load("ControllerSetup/SetupStyles.xaml"));
             Title = text.Get("Loc_Setup_ChooseAction");
             Width = 1100;
@@ -87,7 +93,7 @@ namespace ApexSenseBridgeTray.ControllerSetup
             Add(root, head, 0);
 
             var strip = new WrapPanel { Margin = new Thickness(0, 10, 0, 8) };
-            foreach (Page value in Enum.GetValues(typeof(Page)))
+            foreach (var value in Pages())
             {
                 var target = value;
                 var tab = SetupUi.Button(text.Get("Loc_Setup_Page_" + value), () => { search.Text = string.Empty; Go(target); });
@@ -185,9 +191,9 @@ namespace ApexSenseBridgeTray.ControllerSetup
             pad.RightPressed += () => SetupUi.Move(root, FocusNavigationDirection.Right);
             pad.TabCycleRequested += delta =>
             {
-                var pages = (Page[])Enum.GetValues(typeof(Page));
+                var pages = Pages();
                 search.Text = string.Empty;
-                Go(pages[((int)page + delta + pages.Length) % pages.Length]);
+                Go(pages[(Array.IndexOf(pages, page) + delta + pages.Length) % pages.Length]);
                 tabs[page].Focus();
             };
             pad.ActionPressed += action =>
@@ -203,9 +209,17 @@ namespace ApexSenseBridgeTray.ControllerSetup
             };
         }
 
-        private static Page PageOf(ActionChoice choice)
+        private Page[] Pages()
         {
-            if (choice.Tray == null) return Page.Nothing;
+            return ((Page[])Enum.GetValues(typeof(Page))).Where(p => p != Page.Menu || !forMenu).ToArray();
+        }
+
+        private Page PageOf(ActionChoice choice)
+        {
+            if (choice.Tray == null)
+                return choice.Action.StartsWith("menu:", StringComparison.Ordinal) && !forMenu ? Page.Menu
+                    : choice.Action.StartsWith("type:", StringComparison.Ordinal) ? Page.Controller
+                    : choice.Action == ProfileText.Switcher ? Page.System : Page.Nothing;
             switch (choice.Tray.Type)
             {
                 case "launch": return Page.App;
@@ -241,6 +255,8 @@ namespace ApexSenseBridgeTray.ControllerSetup
             else if (page == Page.System) body.Content = SystemPage();
             else if (page == Page.Website) body.Content = WebsitePage();
             else if (page == Page.Nothing) body.Content = NothingPage();
+            else if (page == Page.Menu) body.Content = MenuPage();
+            else if (page == Page.Controller) body.Content = ControllerPage();
             else body.Content = ProgramPage(page == Page.Script);
             Refresh();
         }
@@ -263,7 +279,8 @@ namespace ApexSenseBridgeTray.ControllerSetup
             }
             var other = state.Other;
             if (other != null)
-                chips.Children.Add(SetupUi.Text(other.Tray != null ? text.TrayText(other.Tray) : text.Get("Loc_Setup_Nothing"),
+                chips.Children.Add(SetupUi.Text(other.Tray != null ? text.TrayText(other.Tray)
+                    : text.ActionText(other.Action, profile),
                     13, weight: FontWeights.SemiBold, wrap: false));
             if (state.IsEmpty) chips.Children.Add(SetupUi.Text(text.Get("Loc_Setup_NothingChosen"), 12, "TextSecondary", wrap: false));
 
@@ -387,8 +404,23 @@ namespace ApexSenseBridgeTray.ControllerSetup
                 panel.Children.Add(Option(text.Get("Loc_Setup_System_" + value), IsSystem(value),
                     () => Pick(() => state.SetOther(ActionChoice.Run(new TrayAction { Type = "system", Command = value })))));
             }
-            return SetupUi.Scroll(SetupUi.Stack(manager, panel,
-                SetupUi.Text(text.Get("Loc_Setup_SystemConfirm"), 12, "TextSecondary")));
+            var content = SetupUi.Stack(manager);
+            // A menu entry cannot hold a button down, so it cannot be the switcher.
+            if (!forMenu)
+            {
+                var switcher = Option(text.Get("Loc_Setup_Switcher"), IsOther(ProfileText.Switcher),
+                    () => Pick(() => state.SetOther(ActionChoice.Of(ProfileText.Switcher))));
+                switcher.FontSize = 16;
+                switcher.MinHeight = 56;
+                switcher.Padding = new Thickness(24, 6, 24, 6);
+                switcher.HorizontalAlignment = HorizontalAlignment.Left;
+                content.Children.Add(switcher);
+                content.Children.Add(SetupUi.At(SetupUi.Text(text.Get("Loc_Setup_SwitcherHint"), 12, "TextSecondary"),
+                    0, 0, 0, 10));
+            }
+            content.Children.Add(panel);
+            content.Children.Add(SetupUi.Text(text.Get("Loc_Setup_SystemConfirm"), 12, "TextSecondary"));
+            return SetupUi.Scroll(content);
         }
 
         private UIElement NothingPage()
@@ -397,6 +429,39 @@ namespace ApexSenseBridgeTray.ControllerSetup
                 () => Pick(() => state.SetOther(ActionChoice.Of("none"))));
             button.HorizontalAlignment = HorizontalAlignment.Left;
             return SetupUi.Stack(button, SetupUi.Text(text.Get("Loc_Setup_NothingHint"), 12, "TextSecondary"));
+        }
+
+        private bool IsOther(string action)
+        {
+            return state.Other != null && state.Other.Action == action;
+        }
+
+        private UIElement MenuPage()
+        {
+            var panel = new WrapPanel();
+            foreach (var menu in profile != null ? profile.Menus : new List<RadialMenu>())
+            {
+                var action = RadialModel.MenuAction + menu.Id;
+                panel.Children.Add(Option(menu.Name, IsOther(action),
+                    () => Pick(() => state.SetOther(ActionChoice.Of(action)))));
+            }
+            if (panel.Children.Count == 0)
+                return SetupUi.Text(text.Get("Loc_Radial_PickerNoMenus"), 13, "TextSecondary");
+            return SetupUi.Scroll(SetupUi.Stack(panel,
+                SetupUi.Text(text.Get("Loc_Radial_PickerMenuHint"), 12, "TextSecondary")));
+        }
+
+        private UIElement ControllerPage()
+        {
+            var panel = new WrapPanel();
+            foreach (var command in ProfileText.TypeCommands)
+            {
+                var action = "type:" + command;
+                panel.Children.Add(Option(text.ActionText(action, profile), IsOther(action),
+                    () => Pick(() => state.SetOther(ActionChoice.Of(action)))));
+            }
+            return SetupUi.Scroll(SetupUi.Stack(panel,
+                SetupUi.Text(text.Get("Loc_Radial_PickerTypeHint"), 12, "TextSecondary")));
         }
 
         private UIElement WebsitePage()
@@ -563,6 +628,23 @@ namespace ApexSenseBridgeTray.ControllerSetup
                 found.Add(Tuple.Create(system, text.Get("Loc_Setup_System_" + value), IsSystem(value),
                     (Action)(() => state.SetOther(ActionChoice.Run(new TrayAction { Type = "system", Command = value })))));
             }
+
+            if (!forMenu)
+                found.Add(Tuple.Create(system, text.Get("Loc_Setup_Switcher"), IsOther(ProfileText.Switcher),
+                    (Action)(() => state.SetOther(ActionChoice.Of(ProfileText.Switcher)))));
+            foreach (var command in ProfileText.TypeCommands)
+            {
+                var action = "type:" + command;
+                found.Add(Tuple.Create(text.Get("Loc_Setup_Page_Controller"), text.ActionText(action, profile),
+                    IsOther(action), (Action)(() => state.SetOther(ActionChoice.Of(action)))));
+            }
+            if (!forMenu && profile != null)
+                foreach (var menu in profile.Menus)
+                {
+                    var action = RadialModel.MenuAction + menu.Id;
+                    found.Add(Tuple.Create(text.Get("Loc_Setup_Page_Menu"), menu.Name, IsOther(action),
+                        (Action)(() => state.SetOther(ActionChoice.Of(action)))));
+                }
 
             var panel = new WrapPanel();
             foreach (var item in found.Where(f => SetupModel.SearchHit(f.Item1, f.Item2, query)).Take(80))

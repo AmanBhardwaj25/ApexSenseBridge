@@ -21,6 +21,7 @@ internal static partial class TrayLearningTests
         TestPressSelector();
         TestDebouncer();
         TestCurveMath();
+        RunRadialTests();
     }
 
     private static Dictionary<string, object> SetupLanguage(string language)
@@ -46,7 +47,8 @@ internal static partial class TrayLearningTests
     private static void TestSetupLanguages()
     {
         var english = SetupLanguage("en");
-        var keys = english.Keys.Where(k => k.StartsWith("Loc_Setup_", StringComparison.Ordinal))
+        var keys = english.Keys.Where(k => k.StartsWith("Loc_Setup_", StringComparison.Ordinal) ||
+                                           k.StartsWith("Loc_Radial_", StringComparison.Ordinal))
             .Concat(new[] { "Loc_NavControllerSetup", "Loc_SpaceStationRunning", "Loc_BackButtonsHint" }).ToList();
         Assert(keys.Count > 200, "The setup texts are missing.");
         foreach (var language in new[] { "es", "fr", "ja", "ko", "pt", "ru", "vi", "zh" })
@@ -169,12 +171,17 @@ internal static partial class TrayLearningTests
         Assert(profile.Mappings.Count == 1, "Clear did not clear.");
 
         Assert(SetupModel.Activators(new[] { "Create" }, "Create").SequenceEqual(new[] { "single" }) &&
-               SetupModel.Activators(new[] { "Create", "M1" }, "Create").Count == 0 &&
+               SetupModel.Activators(new[] { "Create", "Cross" }, "Create").Count == 0 &&
                !SetupModel.Activators(new[] { "M1", "M2" }, null).Contains("triple") &&
                SetupModel.Activators(back, null).Count == ProfileText.Activators.Length, "Press types offered.");
 
         var picked = new List<string>();
-        Assert(!SetupModel.ToggleComboButton(picked, "Create", "Create"), "The mode button joined a combo.");
+        Assert(SetupModel.ToggleComboButton(picked, "Create", "Create") &&
+               !SetupModel.ToggleComboButton(picked, "Cross", "Create") &&
+               SetupModel.ToggleComboButton(picked, "Create", "Create") && picked.Count == 0 &&
+               SetupModel.ToggleComboButton(picked, "Cross", "Create") &&
+               !SetupModel.ToggleComboButton(picked, "Create", "Create"), "The mode button and a face button.");
+        picked.Clear();
         foreach (var source in new[] { "M1", "M2", "M3", "M4" }) SetupModel.ToggleComboButton(picked, source, null);
         Assert(!SetupModel.ToggleComboButton(picked, "L1", null) && picked.Count == 4, "A fifth button was taken.");
         Assert(SetupModel.ToggleComboButton(picked, "M1", null) && picked.Count == 3, "A button could not be removed.");

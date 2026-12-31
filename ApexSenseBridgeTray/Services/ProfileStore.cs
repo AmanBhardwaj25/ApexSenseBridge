@@ -88,6 +88,12 @@ namespace ApexSenseBridgeTray.Services
                 {
                     Directory.CreateDirectory(directory);
                     File.WriteAllText(temporary, profile.ToJson(), new UTF8Encoding(false));
+                    // A file from before the global profile is kept as it was.
+                    RemapProfile old;
+                    var backup = path + ".before-global";
+                    if (profile.Own != null && profiles.TryGetValue(profile.Id, out old) && old.Own == null &&
+                        File.Exists(path) && !File.Exists(backup))
+                        File.Copy(path, backup);
                     if (File.Exists(path)) File.Replace(temporary, path, null);
                     else File.Move(temporary, path);
                     profiles[profile.Id] = profile.Clone();

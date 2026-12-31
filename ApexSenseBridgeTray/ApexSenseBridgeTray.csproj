@@ -137,6 +137,14 @@
     <Compile Include="Models\BackButtonMapping.cs" />
     <Compile Include="Models\ControllerTypes.cs" />
     <Compile Include="Services\ControllerTypeSaver.cs" />
+    <Compile Include="ControllerSetup\ControllerSetupView.Radial.cs" />
+    <Compile Include="ControllerSetup\ControllerSetupView.Global.cs" />
+    <Compile Include="ControllerSetup\Radial\RadialModel.cs" />
+    <Compile Include="ControllerSetup\Radial\RadialIcons.cs" />
+    <Compile Include="ControllerSetup\Radial\RadialDrawing.cs" />
+    <Compile Include="ControllerSetup\Radial\RadialOverlayWindow.cs" />
+    <Compile Include="ControllerSetup\Radial\RadialPresenter.cs" />
+    <Compile Include="ControllerSetup\Radial\IconPickerWindow.cs" />
     <Compile Include="Models\KeyCatalogue.cs" />
     <Compile Include="Models\RemapProfile.cs" />
     <Compile Include="Services\ProfileText.cs" />

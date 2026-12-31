@@ -1,4 +1,5 @@
 using ApexSenseBridgeTray.Common;
+using ApexSenseBridgeTray.ControllerSetup;
 using ApexSenseBridgeTray.Models;
 using ApexSenseBridgeTray.Services;
 using System;
@@ -17,10 +18,12 @@ namespace ApexSenseBridgeTray
         private RemappingCoordinator remapping;
         private EmergencyStopHotkey stopHotkey;
         private ToolStripMenuItem resumeMenuItem;
+        private RadialPresenter radialMenus;
 
         private void InitializeRemapping()
         {
             profiles = new ProfileToolset(settings);
+            profiles.Localize = LocalizationManager.Get;
             profiles.Store.ProblemFound += file => Dispatcher.BeginInvoke(new Action(() =>
                 ShowRemapBalloon(LocalizationManager.Format("Loc_RemapProfileCorrupt", file))));
 
@@ -29,6 +32,13 @@ namespace ApexSenseBridgeTray
                 () => sessionManager.ReadSessionEndpoint(settings),
                 endpoint => CreateMappingChannel(endpoint, platform),
                 new ActionRunner(platform, ConfirmAction));
+            try
+            {
+                radialMenus = new RadialPresenter(remapping, settings, () => sessionManager.AppliedControllerType,
+                    message => AppLog.WriteLine("tray_remap.log", message));
+            }
+            // Without an overlay the engine is never told to open menus.
+            catch (Exception error) { AppLog.WriteLine("tray_remap.log", "radial menus: " + error.Message); }
 
             stopHotkey = new EmergencyStopHotkey();
             stopHotkey.Pressed += () => ThreadPool.QueueUserWorkItem(_ => remapping.EmergencyStop());
@@ -40,6 +50,7 @@ namespace ApexSenseBridgeTray
             }));
             remapping.Notice += (kind, detail) => Dispatcher.BeginInvoke(new Action(() =>
                 ShowRemapBalloon(kind == RemapNoticeKind.Stopped ? LocalizationManager.Get("Loc_RemapStopped")
+                    : kind == RemapNoticeKind.MenusUnsupported ? LocalizationManager.Get("Loc_Radial_Unsupported")
                     : kind == RemapNoticeKind.ProfileRejected
                         ? LocalizationManager.Format("Loc_RemapProfileRejected", detail)
                         : LocalizationManager.Get(detail == "elevated" ? "Loc_RemapElevated" : "Loc_RemapActionFailed"))));
@@ -102,6 +113,8 @@ namespace ApexSenseBridgeTray
         // At exit, after the session stopped.
         private void DisposeRemapping()
         {
+            if (radialMenus != null) radialMenus.Dispose();
+            radialMenus = null;
             if (remapping != null) remapping.Dispose();
             if (stopHotkey != null) stopHotkey.Dispose();
         }

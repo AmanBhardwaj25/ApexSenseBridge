@@ -26,12 +26,14 @@ namespace ApexSenseBridgeTray.ControllerSetup
         void SetControllerType(AppChoice app, string type);
         // The profile was saved; engines without the mapping channel need telling.
         void ProfileSaved(AppChoice app);
+        // Shows a menu over the screen for a few seconds; false when it cannot.
+        bool PreviewMenu(RemapProfile profile, RadialMenu menu, SetupText text);
     }
 
     // The "Controller setup" tab: profile bar, pages and the selected control.
     internal sealed partial class ControllerSetupView : UserControl
     {
-        internal enum Section { Buttons, Combos, Sticks, Mappings }
+        internal enum Section { Buttons, Combos, Sticks, Radial, Mappings }
 
         private static string lastAppKey;
         private readonly ISetupHost host;
@@ -80,8 +82,11 @@ namespace ApexSenseBridgeTray.ControllerSetup
 
             var root = new Grid();
             root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             root.RowDefinitions.Add(new RowDefinition());
             root.Children.Add(bar);
+            Grid.SetRow(scope, 1);
+            root.Children.Add(scope);
             var body = new Grid { Margin = new Thickness(0, 8, 0, 0) };
             body.ColumnDefinitions.Add(navColumn);
             body.ColumnDefinitions.Add(new ColumnDefinition());
@@ -92,7 +97,7 @@ namespace ApexSenseBridgeTray.ControllerSetup
             body.Children.Add(page);
             Grid.SetColumn(side, 2);
             body.Children.Add(side);
-            Grid.SetRow(body, 1);
+            Grid.SetRow(body, 2);
             root.Children.Add(body);
             Content = root;
 
@@ -109,7 +114,8 @@ namespace ApexSenseBridgeTray.ControllerSetup
         private void SetColumns(double width)
         {
             navColumn.Width = new GridLength(width < 1100 ? 130 : 180);
-            sideColumn.Width = section == Section.Buttons ? new GridLength(width < 1100 ? 246 : 320) : new GridLength(0);
+            sideColumn.Width = section == Section.Buttons || section == Section.Radial
+                ? new GridLength(width < 1100 ? 246 : 320) : new GridLength(0);
         }
 
         private string ModeButton()
@@ -122,7 +128,7 @@ namespace ApexSenseBridgeTray.ControllerSetup
         internal void Open(string key = null)
         {
             FlushPending();
-            apps = host.Apps();
+            apps = new[] { GlobalChoice() }.Concat(host.Apps()).ToList();
             var coordinator = host.Remapping;
             app = SetupModel.Initial(apps, key, coordinator != null ? coordinator.ActiveAppKey : null,
                 lastAppKey, host.SelectedAppKey);
@@ -135,6 +141,7 @@ namespace ApexSenseBridgeTray.ControllerSetup
         {
             profile = app != null ? host.Profiles.Read(app.Key) : null;
             if (app != null) lastAppKey = app.Key;
+            ReadOwn();
             text = new SetupText(LocalizationManager.Get,
                 app != null ? host.Settings.EffectiveControllerType(app.Key) : host.Settings.GetDefaultControllerType(),
                 ModeButton());
@@ -147,6 +154,7 @@ namespace ApexSenseBridgeTray.ControllerSetup
             section = value;
             picking = null;
             error = null;
+            ResetMenuPage();
             Render();
         }
 
@@ -156,6 +164,8 @@ namespace ApexSenseBridgeTray.ControllerSetup
             app = choice;
             picking = null;
             error = null;
+            ResetMenuPage();
+            menuId = null;
             Reload();
             Render();
         }
@@ -169,6 +179,8 @@ namespace ApexSenseBridgeTray.ControllerSetup
             SetColumns(ActualWidth > 0 ? ActualWidth : 1200);
             BuildBar();
             BuildNav();
+            origins.Clear();
+            BuildScope();
             stage = null;
             sticks = null;
             side.Content = null;
@@ -176,6 +188,7 @@ namespace ApexSenseBridgeTray.ControllerSetup
             else if (section == Section.Buttons) BuildButtons();
             else if (section == Section.Combos) BuildCombos();
             else if (section == Section.Sticks) BuildSticks();
+            else if (section == Section.Radial) BuildRadial();
             else BuildMappings();
             UpdateStatus();
             Restore(focus);
@@ -248,7 +261,7 @@ namespace ApexSenseBridgeTray.ControllerSetup
                 left.Children.Add(tag);
             }
 
-            if (app != null)
+            if (app != null && !Global)
             {
                 var own = host.Settings.GetControllerType(app.Key);
                 var options = new[] { (string)null }.Concat(ControllerTypes.Names).Select(type => new Option
@@ -451,7 +464,7 @@ namespace ApexSenseBridgeTray.ControllerSetup
         {
             var next = host.Profiles.Read(key);
             // A first profile is named after the app, not after its settings key.
-            if (!host.Profiles.HasProfile(key)) next.Name = app.Name;
+            if (key != RemapProfile.GlobalKey && !host.Profiles.HasProfile(key)) next.Name = app.Name;
             return next;
         }
 
@@ -462,11 +475,8 @@ namespace ApexSenseBridgeTray.ControllerSetup
             try { result = host.Profiles.Apply(app.Key, next); }
             finally { applying = false; }
             error = result.Errors.Count > 0 ? text.ErrorList(result.Errors) : null;
-            if (result.Success)
-            {
-                app.HasProfile = true;
-                host.ProfileSaved(app);
-            }
+            if (result.Success) Saved(app);
+            ReadOwn();
             return result.Success;
         }
 
@@ -495,7 +505,11 @@ namespace ApexSenseBridgeTray.ControllerSetup
             profile = host.Profiles.Read(app.Key);
             // A refused value is put back; the page is rebuilt to show that.
             if (!ok) Render();
-            else UpdateSticksAfterSave();
+            else
+            {
+                UpdateSticksAfterSave();
+                RefreshOrigins();
+            }
         }
 
         internal void OnTick(DateTime now)
@@ -518,7 +532,7 @@ namespace ApexSenseBridgeTray.ControllerSetup
             try { result = back ? host.Profiles.Undo(app.Key) : host.Profiles.Redo(app.Key); }
             finally { applying = false; }
             error = result.Errors.Count > 0 ? text.ErrorList(result.Errors) : null;
-            if (result.Success) host.ProfileSaved(app);
+            if (result.Success) Saved(app);
             Reload();
             Render();
         }
@@ -535,7 +549,8 @@ namespace ApexSenseBridgeTray.ControllerSetup
             if (applying) return;
             Dispatcher.BeginInvoke(new Action(() =>
             {
-                if (!active || app == null || app.Key != key || draft != null) return;
+                // A change of the global profile shows in every app that inherits it.
+                if (!active || app == null || (app.Key != key && key != RemapProfile.GlobalKey) || draft != null) return;
                 Reload();
                 Render();
             }));
@@ -670,10 +685,10 @@ namespace ApexSenseBridgeTray.ControllerSetup
 
         // ── Picker ──
 
-        private ActionChoice Pick(string context, string action)
+        private ActionChoice Pick(string context, string action, bool forMenu = false)
         {
             StopPressMode();
-            var picker = new ActionPickerWindow(text, context, action, profile);
+            var picker = new ActionPickerWindow(text, context, action, profile, forMenu);
             var owner = Window.GetWindow(this);
             if (owner != null && owner.IsVisible)
             {
@@ -728,6 +743,7 @@ namespace ApexSenseBridgeTray.ControllerSetup
             if (SetupUi.CloseDropDown()) return true;
             if (selector.Active) { StopPressMode(); return true; }
             if (StopCurveAdjust()) return true;
+            if (BackInMenu()) return true;
             if (picking != null) { picking = null; Render(); return true; }
             return false;
         }

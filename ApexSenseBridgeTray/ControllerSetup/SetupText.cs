@@ -111,6 +111,7 @@ namespace ApexSenseBridgeTray.ControllerSetup
         internal string ActionText(string action, RemapProfile profile)
         {
             if (action == null || action == "none") return get("Loc_Setup_Nothing");
+            if (action == ProfileText.Switcher) return get("Loc_Setup_Switcher");
             int colon = action.IndexOf(':');
             if (colon < 0) return action;
             var value = action.Substring(colon + 1);
@@ -121,6 +122,10 @@ namespace ApexSenseBridgeTray.ControllerSetup
                     string hint;
                     return KnownKeys.TryGetValue(value, out hint) ? text + " (" + get(hint) + ")" : text;
                 case "pad": return string.Join(" + ", value.Split('+').Select(OutputName).ToArray());
+                case "type": return get("Loc_Setup_BuiltIn_" + TypeKey(value));
+                case "menu":
+                    var menu = profile != null ? profile.FindMenu(value) : null;
+                    return menu != null ? Format("Loc_Radial_OpenMenu", menu.Name) : get("Loc_Radial_MissingMenu");
                 case "mouse": return get("Loc_Setup_Mouse_" + value);
                 case "wheel": return get("Loc_Setup_Wheel_" + value);
                 case "run":
@@ -129,6 +134,12 @@ namespace ApexSenseBridgeTray.ControllerSetup
                         ? TrayText(tray) : get("Loc_Setup_MissingAction");
                 default: return action;
             }
+        }
+
+        internal static string TypeKey(string command)
+        {
+            return command == "xbox" ? "Xbox" : command == "dualsense" ? "DualSense"
+                : command == "dualshock4" ? "DualShock" : "Save";
         }
 
         internal string TrayText(TrayAction action)
@@ -187,7 +198,18 @@ namespace ApexSenseBridgeTray.ControllerSetup
         // Validation speaks English; the screen explains the cases it can meet.
         private static readonly string[][] Errors =
         {
+            new[] { "cannot open a menu", "Loc_Radial_Error_Turbo" },
+            new[] { "do not apply to a submenu", "Loc_Radial_Error_Turbo" },
+            new[] { "cannot be the mode button", "Loc_Radial_Error_ModeButton" },
+            new[] { "at most 16 menus", "Loc_Radial_Error_TooMany" },
+            new[] { "3 to 16 entries", "Loc_Radial_Error_Entries" },
+            new[] { "submenu has 1 to 8", "Loc_Radial_Error_Entries" },
+            new[] { "Apply and Back are", "Loc_Radial_Error_ApplyBack" },
+            new[] { "name is too long", "Loc_Radial_Error_Long" },
+            new[] { "label is too long", "Loc_Radial_Error_Long" },
+            new[] { "is not defined", "Loc_Radial_MissingMenu" },
             new[] { "mapped twice", "Loc_Setup_Error_Duplicate" },
+            new[] { "window switcher", "Loc_Setup_Error_Switcher" },
             new[] { "the mode button", "Loc_Setup_Error_ModeButton" },
             new[] { "turbo is 40", "Loc_Setup_Error_Turbo" },
             new[] { "turbo and toggle do not", "Loc_Setup_Error_TurboRun" },

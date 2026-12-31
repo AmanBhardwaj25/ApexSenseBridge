@@ -140,7 +140,14 @@ namespace ApexSenseBridgeTray.ControllerSetup
         {
             Clear();
             if (action == null) return;
-            if (action == "none") { other = ActionChoice.Of(action); return; }
+            // These are chosen on their own pages, like "nothing".
+            if (action == "none" || action == Services.ProfileText.Switcher ||
+                action.StartsWith("menu:", StringComparison.Ordinal) ||
+                action.StartsWith("type:", StringComparison.Ordinal))
+            {
+                other = ActionChoice.Of(action);
+                return;
+            }
             int colon = action.IndexOf(':');
             if (colon < 1) return;
             var value = action.Substring(colon + 1);
