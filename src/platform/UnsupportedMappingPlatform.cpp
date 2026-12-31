@@ -8,11 +8,11 @@ std::unique_ptr<MappingPipeServer> createMappingPipeServer(
     return nullptr;
 }
 
-std::unique_ptr<mapping::InputInjector> createKeyboardMouseInjector() {
+MappingOutput createMappingOutput(bool) {
     class Unsupported final : public mapping::InputInjector {
         bool send(const mapping::OutputEvent&) noexcept override { return false; }
     };
-    return std::make_unique<Unsupported>();
+    return {std::make_unique<Unsupported>(), [] { return std::optional<std::string>(); }};
 }
 
 } // namespace asb::platform

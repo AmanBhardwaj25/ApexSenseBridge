@@ -107,7 +107,12 @@ MappingRuntime::MappingRuntime(std::optional<unsigned> modeSource,
               outgoing_.push("ERROR Windows blocked keyboard or mouse input\n",
                              OutgoingQueue::Kind::Other);
           }),
-      engine_(*this) {}
+      engine_(*this) {
+    dispatcher_.setDegradedHandler([this] {
+        outgoing_.push("ERROR Virtual keyboard or mouse unavailable, using Windows input\n",
+                       OutgoingQueue::Kind::Other);
+    });
+}
 
 MappingRuntime::~MappingRuntime() {
     inbox_.close();

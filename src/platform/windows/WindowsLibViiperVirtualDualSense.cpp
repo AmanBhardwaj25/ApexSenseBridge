@@ -2,6 +2,7 @@
 #include <windows.h>
 
 #include "platform/windows/WindowsVirtualDualSenseBackends.h"
+#include "platform/windows/WindowsViiperServer.h"
 
 #include <algorithm>
 #include <array>
@@ -25,18 +26,9 @@ namespace {
 using ViiperHandle = std::uintptr_t;
 using ViiperBool = std::uint8_t;
 
-struct USBServerConfig {
-    char* address;
-    std::uint64_t connectionTimeoutMilliseconds;
-    std::uint64_t deviceHandlerConnectTimeoutMilliseconds;
-    std::uint32_t writeBatchFlushIntervalMilliseconds;
-};
-
 using RawOutputCallback = void(__cdecl*)(std::uintptr_t,
                                          const std::uint8_t*,
                                          std::uint32_t);
-using NewUSBServerFn = ViiperBool(__cdecl*)(USBServerConfig*, ViiperHandle*, void*);
-using CloseUSBServerFn = ViiperBool(__cdecl*)(ViiperHandle);
 using CreateUSBBusFn = ViiperBool(__cdecl*)(ViiperHandle, std::uint32_t*);
 using RemoveUSBBusFn = ViiperBool(__cdecl*)(ViiperHandle, std::uint32_t);
 using CreateDualSenseDeviceFn = ViiperBool(__cdecl*)(ViiperHandle,
@@ -139,14 +131,9 @@ public:
         }
         initializationBootstrapUs_ = elapsedMicroseconds(bootstrapStartedAt);
 
-        std::array<char, 3> address{':', '0', '\0'};
-        USBServerConfig config{};
-        config.address = address.data();
-        config.connectionTimeoutMilliseconds = 30000;
-        config.deviceHandlerConnectTimeoutMilliseconds = 5000;
-        config.writeBatchFlushIntervalMilliseconds = 1;
         const auto serverStartedAt = std::chrono::steady_clock::now();
-        if (!newUSBServerASBLoopback_(&config, &serverHandle_, nullptr) || serverHandle_ == 0) {
+        server_ = platform::ViiperServer::acquire(library_);
+        if (!server_) {
             error = "Integrated libVIIPER could not start its in-process USB server.";
             close();
             return false;
@@ -154,15 +141,17 @@ public:
         initializationServerUs_ = elapsedMicroseconds(serverStartedAt);
 
         const auto busStartedAt = std::chrono::steady_clock::now();
-        if (!createUSBBus_(serverHandle_, &busId_) || busId_ == 0) {
+        std::unique_lock changes(platform::ViiperServer::changes());
+        if (!createUSBBus_(server_->handle(), &busId_) || busId_ == 0) {
             error = "Integrated libVIIPER could not create a virtual USB bus.";
+            changes.unlock();
             close();
             return false;
         }
         initializationBusUs_ = elapsedMicroseconds(busStartedAt);
 
         const auto deviceStartedAt = std::chrono::steady_clock::now();
-        if (!createDualSenseDevice_(serverHandle_,
+        if (!createDualSenseDevice_(server_->handle(),
                                     &deviceHandle_,
                                     busId_,
                                     1,
@@ -172,9 +161,11 @@ public:
             deviceHandle_ == 0) {
             error = "Integrated libVIIPER could not create or attach the virtual "
                     "DualSense. Verify the usbip-win2 UDE driver.";
+            changes.unlock();
             close();
             return false;
         }
+        changes.unlock();
         initializationDeviceUs_ = elapsedMicroseconds(deviceStartedAt);
 
         const auto feedbackStartedAt = std::chrono::steady_clock::now();
@@ -239,18 +230,18 @@ public:
             audioWorker_.join();
         }
 
-        if (deviceHandle_ != 0 && removeDualSenseDevice_) {
-            (void)removeDualSenseDevice_(deviceHandle_);
-            deviceHandle_ = 0;
+        {
+            std::lock_guard changes(platform::ViiperServer::changes());
+            if (deviceHandle_ != 0 && removeDualSenseDevice_) {
+                (void)removeDualSenseDevice_(deviceHandle_);
+                deviceHandle_ = 0;
+            }
+            if (busId_ != 0 && server_ && removeUSBBus_) {
+                (void)removeUSBBus_(server_->handle(), busId_);
+                busId_ = 0;
+            }
         }
-        if (busId_ != 0 && serverHandle_ != 0 && removeUSBBus_) {
-            (void)removeUSBBus_(serverHandle_, busId_);
-            busId_ = 0;
-        }
-        if (serverHandle_ != 0 && closeUSBServer_) {
-            (void)closeUSBServer_(serverHandle_);
-            serverHandle_ = 0;
-        }
+        server_.reset();
 
         // A c-shared Go DLL owns a process-wide Go runtime. Windows unloading
         // is not a supported session boundary for that runtime, so keep the
@@ -495,10 +486,7 @@ private:
     }
 
     bool resolveFunctions(std::string& error) {
-        if (!(resolve(library_, "NewUSBServerASBLoopback",
-                      newUSBServerASBLoopback_, error) &&
-              resolve(library_, "CloseUSBServer", closeUSBServer_, error) &&
-              resolve(library_, "CreateUSBBus", createUSBBus_, error) &&
+        if (!(resolve(library_, "CreateUSBBus", createUSBBus_, error) &&
               resolve(library_, "RemoveUSBBus", removeUSBBus_, error) &&
               resolve(library_, "CreateDualSenseDevice", createDualSenseDevice_, error) &&
               resolve(library_, "SetDualSenseASBInputState", setInputState_, error) &&
@@ -516,8 +504,6 @@ private:
     }
 
     void clearFunctions() noexcept {
-        newUSBServerASBLoopback_ = nullptr;
-        closeUSBServer_ = nullptr;
         createUSBBus_ = nullptr;
         removeUSBBus_ = nullptr;
         createDualSenseDevice_ = nullptr;
@@ -554,12 +540,10 @@ private:
 
     VirtualDualSenseOptions options_;
     HMODULE library_ = nullptr;
-    ViiperHandle serverHandle_ = 0;
+    std::shared_ptr<platform::ViiperServer> server_;
     std::uint32_t busId_ = 0;
     ViiperHandle deviceHandle_ = 0;
 
-    NewUSBServerFn newUSBServerASBLoopback_ = nullptr;
-    CloseUSBServerFn closeUSBServer_ = nullptr;
     CreateUSBBusFn createUSBBus_ = nullptr;
     RemoveUSBBusFn removeUSBBus_ = nullptr;
     CreateDualSenseDeviceFn createDualSenseDevice_ = nullptr;

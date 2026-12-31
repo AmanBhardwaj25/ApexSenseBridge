@@ -107,10 +107,11 @@ void RadialMenu::update(const Sticks& sticks, bool apply, bool back, bool releas
         else if (sector_ != armSector_) armed_ = true;
     }
     if (armed_) {
+        const bool onSubEntry = sub_ == 0 && highlight_ != 0 &&
+                                !menu_->items[highlight_ - 1].sub.empty();
         if (outside_) {
             highlight(sector_, now, events);
-        } else if (!menu_->subByDelay && sub_ == 0 && highlight_ != 0 &&
-                   !menu_->items[highlight_ - 1].sub.empty()) {
+        } else if (!menu_->subByDelay && (onSubEntry || !runsOnCentre())) {
             // The thumb that aims also presses Apply, so the entry stays lit.
         } else if (runsOnCentre()) {
             if (highlight_ != 0) {
@@ -148,7 +149,10 @@ void RadialMenu::update(const Sticks& sticks, bool apply, bool back, bool releas
         if (run(true, sticks, events)) return;
     }
     if (released) {
-        if (!menu_->runOnButton && !applied_ && !onSub && highlight_ != 0) {
+        // Lit is not the same as chosen: with the stick back in the middle,
+        // letting go cancels unless the menu keeps its highlight.
+        if (!menu_->runOnButton && !applied_ && !onSub && highlight_ != 0 &&
+            (outside_ || menu_->keep)) {
             MenuEvent fire{MenuEvent::Type::Fire, sub_ ? sub_ : highlight_,
                            sub_ ? highlight_ : 0U};
             const auto& item = menu_->items[fire.item - 1];

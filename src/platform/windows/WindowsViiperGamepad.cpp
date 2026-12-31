@@ -5,6 +5,7 @@
 #include "controller/VirtualController.h"
 #include "platform/HidTransport.h"
 #include "platform/XInputGamepad.h"
+#include "platform/windows/WindowsViiperServer.h"
 
 #include <algorithm>
 #include <array>
@@ -21,16 +22,7 @@ namespace {
 using ViiperHandle = std::uintptr_t;
 using ViiperBool = std::uint8_t;
 
-// ABI from VIIPER v0.9.0 lib/viiper (server.go, bus.go, dualshock4.go, xbox360.go).
-struct USBServerConfig {
-    char* address;
-    std::uint64_t connectionTimeoutMilliseconds;
-    std::uint64_t deviceHandlerConnectTimeoutMilliseconds;
-    std::uint32_t writeBatchFlushIntervalMilliseconds;
-};
-
-using NewUSBServerFn = ViiperBool(__cdecl*)(USBServerConfig*, ViiperHandle*, void*);
-using CloseUSBServerFn = ViiperBool(__cdecl*)(ViiperHandle);
+// ABI from VIIPER v0.9.0 lib/viiper (bus.go, dualshock4.go, xbox360.go).
 using CreateUSBBusFn = ViiperBool(__cdecl*)(ViiperHandle, std::uint32_t*);
 using RemoveUSBBusFn = ViiperBool(__cdecl*)(ViiperHandle, std::uint32_t);
 using CreateDS4DeviceFn = ViiperBool(__cdecl*)(ViiperHandle, ViiperHandle*, std::uint32_t,
@@ -111,27 +103,25 @@ public:
         }
         baselineXInput_ = platform::connectedXInputGamepads().size();
 
-        std::array<char, 3> address{':', '0', '\0'};
-        USBServerConfig config{};
-        config.address = address.data();
-        config.connectionTimeoutMilliseconds = 30000;
-        config.deviceHandlerConnectTimeoutMilliseconds = 5000;
-        config.writeBatchFlushIntervalMilliseconds = 1;
-        if (!newServer_(&config, &server_, nullptr) || server_ == 0) {
+        server_ = platform::ViiperServer::acquire(library_);
+        if (!server_) {
             error = "Integrated libVIIPER could not start its in-process USB server.";
             return false;
         }
-        if (!createBus_(server_, &bus_) || bus_ == 0) {
+        std::unique_lock changes(platform::ViiperServer::changes());
+        if (!createBus_(server_->handle(), &bus_) || bus_ == 0) {
             error = "Integrated libVIIPER could not create a virtual USB bus.";
+            changes.unlock();
             release();
             return false;
         }
         createdAny_ = true;
         const bool created = type == ControllerType::DualShock4
-            ? createDs4_(server_, &device_, bus_, 1, kSonyVendorId, kDualShock4ProductId,
+            ? createDs4_(server_->handle(), &device_, bus_, 1, kSonyVendorId, kDualShock4ProductId,
                          nullptr) != 0
-            : createXbox_(server_, &device_, bus_, 1, kMicrosoftVendorId, kXbox360ProductId,
+            : createXbox_(server_->handle(), &device_, bus_, 1, kMicrosoftVendorId, kXbox360ProductId,
                           0) != 0;
+        changes.unlock();
         if (!created || device_ == 0) {
             error = "Integrated libVIIPER could not create or attach the virtual controller. "
                     "Verify the usbip-win2 UDE driver.";
@@ -234,9 +224,7 @@ private:
         backendVersion_ = patchVersion
             ? "libVIIPER v0.9.0-asb" + std::to_string(patchVersion()) + " (integrated)"
             : "libVIIPER v0.9.0 (integrated, ASB patch version unavailable)";
-        if (!(resolve(library_, "NewUSBServerASBLoopback", newServer_, error) &&
-              resolve(library_, "CloseUSBServer", closeServer_, error) &&
-              resolve(library_, "CreateUSBBus", createBus_, error) &&
+        if (!(resolve(library_, "CreateUSBBus", createBus_, error) &&
               resolve(library_, "RemoveUSBBus", removeBus_, error))) {
             return false;
         }
@@ -289,15 +277,17 @@ private:
         }
         // Waits for a callback that is already running.
         setActiveCallbackTarget(nullptr, this);
-        if (device_ != 0) {
-            (void)(type_ == ControllerType::DualShock4 ? removeDs4_(device_)
-                                                       : removeXbox_(device_));
-            device_ = 0;
+        {
+            std::lock_guard changes(platform::ViiperServer::changes());
+            if (device_ != 0) {
+                (void)(type_ == ControllerType::DualShock4 ? removeDs4_(device_)
+                                                           : removeXbox_(device_));
+                device_ = 0;
+            }
+            if (bus_ != 0 && server_) (void)removeBus_(server_->handle(), bus_);
+            bus_ = 0;
         }
-        if (bus_ != 0 && server_ != 0) (void)removeBus_(server_, bus_);
-        bus_ = 0;
-        if (server_ != 0) (void)closeServer_(server_);
-        server_ = 0;
+        server_.reset();
     }
 
     // The VIIPER callbacks carry no context pointer. Only one virtual
@@ -358,7 +348,7 @@ private:
     ControllerType type_ = ControllerType::DualShock4;
     dualsense::VirtualDualSense::FeedbackHandler handler_;
     std::string backendVersion_;
-    ViiperHandle server_ = 0;
+    std::shared_ptr<platform::ViiperServer> server_;
     std::uint32_t bus_ = 0;
     ViiperHandle device_ = 0;
     std::atomic_bool connected_{false};
@@ -370,8 +360,6 @@ private:
     std::vector<std::wstring> own_;
     std::size_t baselineXInput_ = 0;
 
-    NewUSBServerFn newServer_ = nullptr;
-    CloseUSBServerFn closeServer_ = nullptr;
     CreateUSBBusFn createBus_ = nullptr;
     RemoveUSBBusFn removeBus_ = nullptr;
     CreateDS4DeviceFn createDs4_ = nullptr;

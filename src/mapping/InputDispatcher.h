@@ -34,6 +34,8 @@ public:
     virtual bool send(const OutputEvent& event) noexcept = 0;
     // True while the pointer moves: waits of a few milliseconds must be exact.
     virtual void setFineTiming(bool) noexcept {}
+    // True once output had to take a worse route than it should.
+    [[nodiscard]] virtual bool degraded() const noexcept { return false; }
 };
 
 // Bounded queue and worker thread in front of the injector. Under overflow
@@ -53,10 +55,16 @@ public:
     // Where the sticks push the pointer and the wheel. While that is anything,
     // the worker moves them on its own fixed tick.
     void setMotion(const MotionInput& input);
+    // Called like the error handler, once per report allowed, while the injector
+    // is degraded. Set before the first submit.
+    void setDegradedHandler(ErrorHandler handler) { degraded_ = std::move(handler); }
     // Sends the current HELD line again, for a new client.
     void repeatHeld();
     // Allows one more failure report.
-    void rearmErrorReport() noexcept { reportArmed_.store(true); }
+    void rearmErrorReport() noexcept {
+        reportArmed_.store(true);
+        degradedArmed_.store(true);
+    }
     // Waits until the queue is empty and the worker idle.
     void flush();
 
@@ -73,6 +81,7 @@ private:
     std::unique_ptr<InputInjector> injector_;
     HeldHandler held_;
     ErrorHandler error_;
+    ErrorHandler degraded_;
 
     std::mutex mutex_;
     std::condition_variable wake_;
@@ -86,6 +95,7 @@ private:
 
     std::vector<OutputEvent> down_; // worker only: what the system holds
     std::atomic_bool reportArmed_{true};
+    std::atomic_bool degradedArmed_{true};
     std::atomic_uint64_t failures_{0};
     std::atomic_uint64_t dropped_{0};
     std::thread thread_;

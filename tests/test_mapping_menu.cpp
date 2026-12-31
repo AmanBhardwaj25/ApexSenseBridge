@@ -153,7 +153,7 @@ void edges() {
     // A sector of 22.5 degrees: 4 degrees past its edge.
     assert(at(15, 16, 1) == 1 && at(16, 16, 1) == 2);
 
-    MenuRig rig(ring(4));
+    MenuRig rig(ring(4, "subopen=delay")); // where a centred stick clears
     rig.hold({"L1"});
     rig.sink.takeMenu();
     rig.point(aim(0, 0.33));
@@ -170,11 +170,13 @@ void edges() {
 
 // Every combination of mode, run, close and keep.
 void runSettings() {
-    for (int bits = 0; bits < 16; ++bits) {
+    for (int bits = 0; bits < 32; ++bits) {
         const bool toggle = bits & 1, button = bits & 2, close = bits & 4, keep = bits & 8;
+        const bool delay = bits & 16;
         MenuRig rig(ring(4, std::string("mode=") + (toggle ? "toggle" : "hold") +
                                 " run=" + (button ? "button" : "release") +
-                                " close=" + (close ? "1" : "0") + " keep=" + (keep ? "1" : "0")));
+                                " close=" + (close ? "1" : "0") + " keep=" + (keep ? "1" : "0") +
+                                " subopen=" + (delay ? "delay" : "button")));
         rig.hold({"L1"});
         if (toggle) rig.hold({});
         rig.sink.takeMenu();
@@ -182,14 +184,15 @@ void runSettings() {
         assert(rig.sink.takeMenu() == "AT 2 0");
         rig.centre();
         const bool centreRuns = toggle && !button;
-        const bool kept = keep && !centreRuns;
+        // With subopen=button every entry stays lit for Apply.
+        const bool lit = (keep || !delay) && !centreRuns;
         if (centreRuns) {
             assert(rig.sink.take() == "run a2 7");
             assert(rig.sink.takeMenu() ==
                    (close ? "FIRED 2 0; CLOSE" : "FIRED 2 0; AT 0 0"));
         } else {
             assert(rig.sink.take().empty());
-            assert(rig.sink.takeMenu() == (kept ? "" : "AT 0 0"));
+            assert(rig.sink.takeMenu() == (lit ? "" : "AT 0 0"));
         }
         if (!toggle) {
             rig.hold({});
@@ -290,6 +293,42 @@ std::vector<std::string> nested(const std::string& options) {
     return {"MAP L1 single menu:m", "MENU m " + options,
             "ITEM m 1 run:a", "ITEM m 2 sub", "ITEM m 3 run:c",
             "SUBITEM m 2 1 run:one", "SUBITEM m 2 2 run:two", "SUBITEM m 2 3 run:three"};
+}
+
+// An entry lit by a stick that is back in the middle: Apply runs it, letting go
+// of the opening button cancels unless keep=1.
+void centredEntriesWaitForApply() {
+    for (const bool keep : {false, true}) {
+        for (const bool inside : {false, true}) {
+            MenuRig rig(nested(keep ? "keep=1" : ""));
+            rig.hold({"L1"});
+            if (inside) {
+                rig.point(aim(120));
+                rig.hold({"L1", "Cross"});
+                rig.hold({"L1"});
+                rig.centre();
+                rig.point(aim(240));
+            } else {
+                rig.point(aim(0));
+            }
+            rig.sink.takeMenu();
+            rig.centre();
+            rig.step(500);
+            assert(rig.sink.takeMenu().empty() && rig.sink.take().empty());
+            rig.hold({});
+            assert(rig.sink.take() == (keep ? (inside ? "run three 7" : "run a 7") : ""));
+            assert(!rig.engine.menuOpen());
+
+            MenuRig apply(nested(keep ? "keep=1" : ""));
+            apply.hold({"L1"});
+            apply.point(aim(0));
+            apply.centre();
+            apply.hold({"L1", "Cross"});
+            assert(apply.sink.take() == "run a 7");
+            apply.hold({});
+            assert(apply.sink.take().empty());
+        }
+    }
 }
 
 // subopen=button, the default: Apply opens, resting and centring never do.
@@ -800,6 +839,7 @@ int main() {
     runSettings();
     submenu();
     submenuByButton();
+    centredEntriesWaitForApply();
     openers();
     stickAfterClose();
     aimingWhenOpened();

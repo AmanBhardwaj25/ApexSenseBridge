@@ -43,6 +43,7 @@ add_library(asb_core STATIC
     src/mapping/ProfileParser.cpp
     src/mapping/RadialMenu.cpp
     src/mapping/Tuning.cpp
+    src/mapping/VirtualHidInjector.cpp
     src/mapping/WindowSwitcher.cpp
     src/platform/MappingPipeName.cpp
     src/platform/Apex6InputFusion.cpp
@@ -84,6 +85,7 @@ if(WIN32)
         src/platform/windows/WindowsSessionControl.cpp
         src/platform/windows/WindowsSessionTuning.cpp
         src/platform/windows/WindowsViiperGamepad.cpp
+        src/platform/windows/WindowsViiperServer.cpp
     )
     target_link_libraries(asb_core PRIVATE setupapi hid cfgmgr32 ws2_32 xinput ole32 advapi32 user32 winmm)
 else()
@@ -544,7 +546,7 @@ if(BUILD_TESTING)
     endif()
 
     find_package(Threads REQUIRED)
-    foreach(name IN ITEMS mapping_parser mapping_engine mapping_tuning mapping_runtime mapping_menu mapping_switcher mouse_mode)
+    foreach(name IN ITEMS mapping_parser mapping_engine mapping_tuning mapping_runtime mapping_menu mapping_switcher mouse_mode virtual_hid)
         add_executable(ApexSenseBridge_${name}_tests tests/test_${name}.cpp)
         target_link_libraries(ApexSenseBridge_${name}_tests PRIVATE asb_core Threads::Threads)
         if(MSVC)

@@ -405,6 +405,9 @@ bool parseBridgeOptions(int argc, char** argv, BridgeCommandOptions& options,
                 return false;
             }
             rearMapSeen = true;
+        } else if (value == "--mapping-sendinput") {
+            // Not listed: keeps mapped keys and mouse input off the virtual devices.
+            options.mappingSendInput = true;
         } else if (value == "--controller-type") {
             const auto type = ++i < argc
                 ? asb::controller::parseControllerType(argv[i])

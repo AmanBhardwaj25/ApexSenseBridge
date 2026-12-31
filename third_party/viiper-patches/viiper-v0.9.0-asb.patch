@@ -2347,6 +2347,95 @@ index 3a02c10..4527a0f 100644
  		}
  	}
  }
+diff --git a/device/mouse/device.go b/device/mouse/device.go
+index 8aff2dd..e89d1e4 100644
+--- a/device/mouse/device.go
++++ b/device/mouse/device.go
+@@ -4,6 +4,8 @@ package mouse
+ import (
+ 	"context"
+ 	"errors"
++	"math"
++	"sync"
+ 	"sync/atomic"
+ 
+ 	"github.com/Alia5/VIIPER/device"
+@@ -19,6 +21,8 @@ type Mouse struct {
+ 	inputCh    chan InputState
+ 	buttons    atomic.Uint32
+ 	descriptor usb.Descriptor
++	quiet      bool
++	sendMu     sync.Mutex
+ }
+ 
+ // New returns a new Mouse device.
+@@ -39,7 +43,51 @@ func New(o *device.CreateOptions) (*Mouse, error) {
+ 	return d, nil
+ }
+ 
++// ReportOnChangeOnly makes the mouse send a report only when a button changes
++// or there is movement to deliver, and each movement exactly once. Call it
++// before the device is added to a bus.
++func (m *Mouse) ReportOnChangeOnly() {
++	m.quiet = true
++	select {
++	case <-m.inputCh:
++	default:
++	}
++}
++
++// QuietWhenIdle implements usb.QuietWhenIdleDevice.
++func (m *Mouse) QuietWhenIdle() bool { return m.quiet }
++
++// updateOnChange queues a state for a quiet mouse. Movement that the host has
++// not collected yet is added to, not replaced.
++func (m *Mouse) updateOnChange(state InputState) {
++	m.sendMu.Lock()
++	defer m.sendMu.Unlock()
++	changed := uint32(state.Buttons) != m.buttons.Load() ||
++		state.DX != 0 || state.DY != 0 || state.Wheel != 0 || state.Pan != 0
++	if !changed {
++		return
++	}
++	select {
++	case waiting := <-m.inputCh:
++		state.DX = addClamped(state.DX, waiting.DX)
++		state.DY = addClamped(state.DY, waiting.DY)
++		state.Wheel = addClamped(state.Wheel, waiting.Wheel)
++		state.Pan = addClamped(state.Pan, waiting.Pan)
++	default:
++	}
++	m.buttons.Store(uint32(state.Buttons))
++	m.inputCh <- state
++}
++
++func addClamped(a, b int16) int16 {
++	return int16(max(math.MinInt16, min(math.MaxInt16, int32(a)+int32(b))))
++}
++
+ func (m *Mouse) UpdateInputState(state InputState) {
++	if m.quiet {
++		m.updateOnChange(state)
++		return
++	}
+ 	m.buttons.Store(uint32(state.Buttons))
+ 	select {
+ 	case <-m.inputCh:
+@@ -53,6 +101,14 @@ func (m *Mouse) HandleTransfer(ctx context.Context, ep uint32, dir uint32, out [
+ 		switch ep {
+ 		case 1: // 0x81 - main input reports
+ 			atomic.AddUint64(&m.tick, 1)
++			if m.quiet {
++				select {
++				case <-ctx.Done():
++					return nil
++				case st := <-m.inputCh:
++					return st.BuildReport()
++				}
++			}
+ 			select {
+ 			case <-ctx.Done():
+ 				if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 diff --git a/internal/server/api/autoattach_windows.go b/internal/server/api/autoattach_windows.go
 index 91af687..98653fb 100644
 --- a/internal/server/api/autoattach_windows.go
@@ -2766,6 +2855,185 @@ index 0000000..887c8c3
 +			t.Fatalf("trigger metadata: % x", report[40:55])
 +		}
 +	})
++}
+diff --git a/internal/server/usb/asb_quiet_test.go b/internal/server/usb/asb_quiet_test.go
+new file mode 100644
+index 0000000..02dce91
+--- /dev/null
++++ b/internal/server/usb/asb_quiet_test.go
+@@ -0,0 +1,131 @@
++package usb_test
++
++import (
++	"bytes"
++	"testing"
++	"time"
++
++	"github.com/Alia5/VIIPER/device/dualsense"
++	"github.com/Alia5/VIIPER/device/dualshock4"
++	"github.com/Alia5/VIIPER/device/keyboard"
++	"github.com/Alia5/VIIPER/device/mouse"
++	"github.com/Alia5/VIIPER/device/xbox360"
++	usbdev "github.com/Alia5/VIIPER/usb"
++	"github.com/Alia5/VIIPER/usbip"
++)
++
++func newQuietMouse(t *testing.T) (*mouse.Mouse, *asbStream) {
++	t.Helper()
++	m, err := mouse.New(nil)
++	if err != nil {
++		t.Fatal(err)
++	}
++	m.ReportOnChangeOnly()
++	return m, newASBStreamFor(t, time.Millisecond, nil, m)
++}
++
++func wantMouseReport(t *testing.T, s *asbStream, want mouse.InputState) {
++	t.Helper()
++	r := s.next(t, time.Second)
++	if !bytes.Equal(r.payload, want.BuildReport()) {
++		t.Fatalf("got % x, want % x", r.payload, want.BuildReport())
++	}
++}
++
++func wantSilence(t *testing.T, s *asbStream) {
++	t.Helper()
++	if replies := s.quiet(300 * time.Millisecond); len(replies) != 0 {
++		t.Fatalf("%d replies from an unchanged mouse, first % x", len(replies), replies[0].payload)
++	}
++}
++
++func TestASBQuietMouseSendsOnlyChanges(t *testing.T) {
++	m, s := newQuietMouse(t)
++	in := func() { s.submit(usbip.DirIn, 1, nil, nil, 9) }
++	in()
++	in()
++	wantSilence(t, s)
++
++	m.UpdateInputState(mouse.InputState{})
++	wantSilence(t, s)
++
++	move := mouse.InputState{DX: 7, DY: -3}
++	m.UpdateInputState(move)
++	wantMouseReport(t, s, move)
++	wantSilence(t, s) // the second transfer is still waiting
++
++	// The same movement again is a new movement.
++	m.UpdateInputState(move)
++	wantMouseReport(t, s, move)
++
++	down := mouse.InputState{Buttons: mouse.BtnLeft}
++	in()
++	m.UpdateInputState(down)
++	wantMouseReport(t, s, down)
++	in()
++	m.UpdateInputState(down)
++	wantSilence(t, s)
++	m.UpdateInputState(mouse.InputState{})
++	wantMouseReport(t, s, mouse.InputState{})
++
++	wheel := mouse.InputState{Wheel: -1, Pan: 1}
++	in()
++	m.UpdateInputState(wheel)
++	wantMouseReport(t, s, wheel)
++	in()
++	wantSilence(t, s)
++}
++
++func TestASBQuietMouseAddsUpUncollectedMovement(t *testing.T) {
++	m, s := newQuietMouse(t)
++	m.UpdateInputState(mouse.InputState{DX: 5, DY: 1, Wheel: 1})
++	m.UpdateInputState(mouse.InputState{DX: -2, DY: 1, Wheel: 1})
++	s.submit(usbip.DirIn, 1, nil, nil, 9)
++	wantMouseReport(t, s, mouse.InputState{DX: 3, DY: 2, Wheel: 2})
++
++	m.UpdateInputState(mouse.InputState{DX: 32000})
++	m.UpdateInputState(mouse.InputState{DX: 32000})
++	s.submit(usbip.DirIn, 1, nil, nil, 9)
++	wantMouseReport(t, s, mouse.InputState{DX: 32767})
++}
++
++func TestASBQuietMouseUnlinkKeepsTheNextMovement(t *testing.T) {
++	m, s := newQuietMouse(t)
++	first := s.submit(usbip.DirIn, 1, nil, nil, 9)
++	s.unlink(first)
++	r := s.next(t, time.Second)
++	if r.cmd != usbip.RetUnlinkCode {
++		t.Fatalf("unexpected reply %d", r.cmd)
++	}
++	s.submit(usbip.DirIn, 1, nil, nil, 9)
++	move := mouse.InputState{DX: 4}
++	m.UpdateInputState(move)
++	wantMouseReport(t, s, move)
++	wantSilence(t, s)
++}
++
++// Without the option the mouse behaves as before.
++func TestASBOrdinaryMouseStillReportsWhenIdle(t *testing.T) {
++	m, err := mouse.New(nil)
++	if err != nil {
++		t.Fatal(err)
++	}
++	s := newASBStreamFor(t, time.Millisecond, nil, m)
++	for range 3 {
++		s.submit(usbip.DirIn, 1, nil, nil, 9)
++		wantMouseReport(t, s, mouse.InputState{})
++	}
++}
++
++// Only the mouse can ask to be quiet; the server treats the others as before.
++func TestASBControllersAndKeyboardAreNotQuietDevices(t *testing.T) {
++	ds, _ := dualsense.New(nil)
++	ds4, _ := dualshock4.New(nil)
++	pad, _ := xbox360.New(nil)
++	kb, _ := keyboard.New(nil)
++	for _, d := range []usbdev.Device{ds, ds4, pad, kb} {
++		if _, ok := d.(usbdev.QuietWhenIdleDevice); ok {
++			t.Fatalf("%T is a quiet device", d)
++		}
++	}
++}
+diff --git a/internal/server/usb/asb_rate_test.go b/internal/server/usb/asb_rate_test.go
+new file mode 100644
+index 0000000..788cc2e
+--- /dev/null
++++ b/internal/server/usb/asb_rate_test.go
+@@ -0,0 +1,36 @@
++package usb_test
++
++import (
++	"bytes"
++	"testing"
++	"time"
++
++	"github.com/Alia5/VIIPER/device/xbox360"
++	"github.com/Alia5/VIIPER/usbip"
++)
++
++// An idle controller is not affected by quiet devices: it still completes every
++// interrupt IN transfer at its interval with the same report.
++func TestASBIdleControllerStillReportsAtItsInterval(t *testing.T) {
++	pad, err := xbox360.New(nil)
++	if err != nil {
++		t.Fatal(err)
++	}
++	s := newASBStreamFor(t, time.Millisecond, nil, pad)
++	var first []byte
++	count := 0
++	for start := time.Now(); time.Since(start) < time.Second; count++ {
++		s.submit(usbip.DirIn, 1, nil, nil, 64)
++		r := s.next(t, 200*time.Millisecond)
++		if first == nil {
++			first = r.payload
++		} else if !bytes.Equal(first, r.payload) {
++			t.Fatalf("idle report changed: % x, then % x", first, r.payload)
++		}
++	}
++	// The interval is 4 ms; the bound allows for coarse timers.
++	if count < 50 {
++		t.Fatalf("only %d reports in one second", count)
++	}
++	t.Logf("%d idle reports of %d bytes in one second", count, len(first))
 +}
 diff --git a/internal/server/usb/asb_stream_test.go b/internal/server/usb/asb_stream_test.go
 new file mode 100644
@@ -3439,7 +3707,7 @@ index 1a417a8..9760b08 100644
 +	LoopbackOnly            bool          `kong:"-"`
  }
 diff --git a/internal/server/usb/server.go b/internal/server/usb/server.go
-index b815a2d..504314b 100644
+index b815a2d..df06b1b 100644
 --- a/internal/server/usb/server.go
 +++ b/internal/server/usb/server.go
 @@ -35,12 +35,34 @@ type batchingWriter struct {
@@ -3780,7 +4048,7 @@ index b815a2d..504314b 100644
  		setup := hdr[urbHdrOffsetSetup:urbHdrSize]
  
  		var outPayload []byte
-@@ -733,20 +901,44 @@ func (s *Server) handleUrbStream(conn net.Conn, dev usb.Device) error {
+@@ -733,20 +901,48 @@ func (s *Server) handleUrbStream(conn net.Conn, dev usb.Device) error {
  				outPayloadScratch = make([]byte, xferLen)
  			}
  			outPayload = outPayloadScratch[:xferLen]
@@ -3811,6 +4079,10 @@ index b815a2d..504314b 100644
  			pending[seq] = urbCancel
  			pendingMu.Unlock()
  			interval := endpointInterval(dev.GetDescriptor(), ep)
++			if quiet, ok := dev.(usb.QuietWhenIdleDevice); ok && quiet.QuietWhenIdle() {
++				// No deadline: the transfer waits for the device to have news.
++				interval = 0
++			}
 +			previousIn := lastIn[ep]
 +			doneIn := make(chan struct{})
 +			lastIn[ep] = doneIn
@@ -3827,7 +4099,7 @@ index b815a2d..504314b 100644
  				var respData []byte
  				for {
  					attemptCtx, attemptCancel := urbCtx, context.CancelFunc(func() {})
-@@ -781,11 +973,14 @@ func (s *Server) handleUrbStream(conn net.Conn, dev usb.Device) error {
+@@ -781,11 +977,14 @@ func (s *Server) handleUrbStream(conn net.Conn, dev usb.Device) error {
  					return
  				}
  
@@ -3847,7 +4119,7 @@ index b815a2d..504314b 100644
  					if isClientDisconnect(err) {
  						s.logger.Debug("URB completion after disconnect", "seq", seq, "error", err)
  					} else {
-@@ -797,18 +992,81 @@ func (s *Server) handleUrbStream(conn net.Conn, dev usb.Device) error {
+@@ -797,18 +996,81 @@ func (s *Server) handleUrbStream(conn net.Conn, dev usb.Device) error {
  		}
  
  		// EP0 and OUT transfers never block and are handled in order.
@@ -3931,7 +4203,7 @@ index b815a2d..504314b 100644
  func endpointInterval(desc *usb.Descriptor, ep uint32) time.Duration {
  	epAddr := uint8(ep) | 0x80
  	for i := range desc.Interfaces {
-@@ -866,6 +1124,9 @@ func (s *Server) processSubmit(ctx context.Context, dev usb.Device, ep uint32, d
+@@ -866,6 +1128,9 @@ func (s *Server) processSubmit(ctx context.Context, dev usb.Device, ep uint32, d
  	if breq == usbReqGetStatus {
  		return []byte{0x00, 0x00}
  	}
@@ -3941,7 +4213,7 @@ index b815a2d..504314b 100644
  	if breq == usbReqSetAddress && bm == usbReqTypeStandardToDevice {
  		return nil
  	}
-@@ -919,7 +1180,8 @@ func (s *Server) processSubmit(ctx context.Context, dev usb.Device, ep uint32, d
+@@ -919,7 +1184,8 @@ func (s *Server) processSubmit(ctx context.Context, dev usb.Device, ep uint32, d
  		dtype := uint8(wValue >> 8)
  		iface := uint8(wIndex & 0xff)
  		var data []byte
@@ -3951,7 +4223,7 @@ index b815a2d..504314b 100644
  			if ifaceConf.HID != nil {
  				switch dtype {
  				case usbDescTypeHID:
-@@ -956,6 +1218,14 @@ func (s *Server) processSubmit(ctx context.Context, dev usb.Device, ep uint32, d
+@@ -956,6 +1222,14 @@ func (s *Server) processSubmit(ctx context.Context, dev usb.Device, ep uint32, d
  		return data
  	}
  
@@ -4068,7 +4340,7 @@ index 0000000..2282494
 +	}
 +}
 diff --git a/lib/viiper/dualsense.go b/lib/viiper/dualsense.go
-index 05a7849..7c8d836 100644
+index 05a7849..ef0356c 100644
 --- a/lib/viiper/dualsense.go
 +++ b/lib/viiper/dualsense.go
 @@ -93,10 +93,16 @@ typedef struct {
@@ -4105,7 +4377,7 @@ index 05a7849..7c8d836 100644
 +//
 +//export GetVIIPERASBPatchVersion
 +func GetVIIPERASBPatchVersion() C.uint32_t {
-+	return 3
++	return 4
 +}
 +
 +// SetDualSenseASBInputState updates a DualSense from ApexSenseBridge's compact
@@ -4217,6 +4489,20 @@ index 05a7849..7c8d836 100644
  // RemoveDualSenseDevice removes the DualSense device associated with the given handle from the server.
  // @param handle Handle to the DualSense device to remove.
  //
+diff --git a/lib/viiper/mouse.go b/lib/viiper/mouse.go
+index 37d1d88..623152a 100644
+--- a/lib/viiper/mouse.go
++++ b/lib/viiper/mouse.go
+@@ -75,6 +75,9 @@ func CreateMouseDevice(
+ 	if err != nil {
+ 		return false
+ 	}
++	// The in-process mouse is silent while nothing changes, so that an idle one
++	// does not keep the PC awake.
++	d.ReportOnChangeOnly()
+ 	devCtx, err := bus.Add(d)
+ 	if err != nil {
+ 		return false
 diff --git a/lib/viiper/server.go b/lib/viiper/server.go
 index a7f2420..be591bb 100644
 --- a/lib/viiper/server.go
@@ -4250,10 +4536,10 @@ index a7f2420..be591bb 100644
  
  	readyChan := s.Ready()
 diff --git a/usb/device.go b/usb/device.go
-index 2248dd2..47f48e1 100644
+index 2248dd2..c33bf4f 100644
 --- a/usb/device.go
 +++ b/usb/device.go
-@@ -31,3 +31,31 @@ type ControlDevice interface {
+@@ -31,3 +31,39 @@ type ControlDevice interface {
  	// If handled is true, the returned bytes (if any) will be used as the IN data stage.
  	HandleControl(bmRequestType, bRequest uint8, wValue, wIndex, wLength uint16, data []byte) (resp []byte, handled bool)
  }
@@ -4284,6 +4570,14 @@ index 2248dd2..47f48e1 100644
 +type InterfaceAltDevice interface {
 +	SetInterfaceAlt(interfaceNumber, alternateSetting uint8)
 +	GetInterfaceAlt(interfaceNumber uint8) uint8
++}
++
++// QuietWhenIdleDevice is a device that can leave an interrupt IN transfer
++// unanswered until it has something new to report, as real hardware does with
++// NAKs. Without it the server repeats the last report at every interval, which
++// is wrong for relative data and makes Windows count an idle mouse as input.
++type QuietWhenIdleDevice interface {
++	QuietWhenIdle() bool
 +}
 diff --git a/usb/usbdesc.go b/usb/usbdesc.go
 index e45b71b..5e1f628 100644

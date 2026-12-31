@@ -2,7 +2,9 @@
 
 #include "mapping/InputDispatcher.h"
 
+#include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -25,7 +27,16 @@ public:
 [[nodiscard]] std::unique_ptr<MappingPipeServer> createMappingPipeServer(
     std::string_view token, mapping::MappingRuntime& runtime, std::string& error);
 
-// SendInput on Windows.
-[[nodiscard]] std::unique_ptr<mapping::InputInjector> createKeyboardMouseInjector();
+// Where mapped keys and mouse input go.
+struct MappingOutput {
+    std::unique_ptr<mapping::InputInjector> injector;
+    // The next line for the bridge's log, if any. Any thread; stays valid after
+    // the injector is gone.
+    std::function<std::optional<std::string>()> takeLogLine;
+};
+
+// On Windows a virtual USB keyboard and mouse, with SendInput for what they
+// cannot do or when they are not there. sendInputOnly skips the devices.
+[[nodiscard]] MappingOutput createMappingOutput(bool sendInputOnly);
 
 } // namespace asb::platform

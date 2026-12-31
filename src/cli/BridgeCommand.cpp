@@ -1433,6 +1433,7 @@ int commandBridgeTriggers(int argc, char** argv) {
 
     // Created before the input loop, only for a session with a token.
     std::unique_ptr<asb::mapping::MappingRuntime> mappingRuntime;
+    std::function<std::optional<std::string>()> mappingLogLine;
     std::unique_ptr<asb::platform::MappingPipeServer> mappingPipe;
 
     // Set once the switcher below exists.
@@ -2161,8 +2162,10 @@ int commandBridgeTriggers(int argc, char** argv) {
         if (options.modeButton && *options.modeButton < 4) {
             modeSource = asb::mapping::source::kM1 + static_cast<unsigned>(*options.modeButton);
         }
+        auto mappingOutput = asb::platform::createMappingOutput(options.mappingSendInput);
+        mappingLogLine = std::move(mappingOutput.takeLogLine);
         mappingRuntime = std::make_unique<asb::mapping::MappingRuntime>(
-            modeSource, asb::platform::createKeyboardMouseInjector());
+            modeSource, std::move(mappingOutput.injector));
         std::string pipeError;
         mappingPipe = asb::platform::createMappingPipeServer(
             *options.sessionToken, *mappingRuntime, pipeError);
@@ -2187,6 +2190,9 @@ int commandBridgeTriggers(int argc, char** argv) {
                 pulsedSaveAcknowledgement = acknowledged;
                 feedbackPulse.start(2, std::chrono::steady_clock::now());
             }
+        }
+        if (mappingLogLine) {
+            if (const auto line = mappingLogLine()) std::cout << *line << std::endl;
         }
         if (mappingRuntime) {
             mappingRuntime->poll();

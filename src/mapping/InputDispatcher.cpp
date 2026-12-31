@@ -148,7 +148,9 @@ void InputDispatcher::run() {
 }
 
 bool InputDispatcher::inject(const OutputEvent& event) {
-    if (injector_->send(event)) return true;
+    const bool sent = injector_->send(event);
+    if (injector_->degraded() && degraded_ && degradedArmed_.exchange(false)) degraded_();
+    if (sent) return true;
     ++failures_;
     if (reportArmed_.exchange(false) && error_) error_();
     return false;
