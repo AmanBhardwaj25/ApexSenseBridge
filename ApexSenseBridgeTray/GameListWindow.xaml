@@ -802,6 +802,19 @@
                                         </Button>
 
 
+                                        <!-- APEX 4 back buttons; rows are built in GameListWindow.BackButtons.cs -->
+                                        <StackPanel Margin="6,0,6,18">
+                                            <TextBlock Text="{DynamicResource Loc_BackButtons}"
+                                                       FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource TextMuted}" Margin="0,0,0,4"/>
+                                            <TextBlock Text="{DynamicResource Loc_BackButtonsHint}" TextWrapping="Wrap"
+                                                       FontSize="11" Foreground="{DynamicResource TextMuted}" Margin="0,0,0,8"/>
+                                            <StackPanel x:Name="PnlBackButtonRows"/>
+                                            <Button x:Name="BtnClearBackButtons" Style="{StaticResource BtnSecondary}" HorizontalAlignment="Left"
+                                                    FontSize="11.5" Margin="0,4,0,0" Click="OnClearBackButtonsClick">
+                                                <TextBlock Text="{DynamicResource Loc_BackButtonsClear}" FontSize="11.5"/>
+                                            </Button>
+                                        </StackPanel>
+
                                         <!-- Advanced: optional executable association -->
                                         <TextBlock Text="{DynamicResource Loc_GameExecutable}" ToolTip="{DynamicResource Loc_GameExecutableHint}"
                                                    FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource TextMuted}" Margin="4,0,0,6"/>

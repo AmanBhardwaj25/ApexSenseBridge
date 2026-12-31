@@ -97,6 +97,7 @@ namespace ApexSenseBridgeTray.Models
         public List<string> ManualFixAllowedGames { get; set; }
         public Dictionary<string, int> ApexProfileSlots { get; set; }
         public Dictionary<string, GameTuning> GameTunings { get; set; }
+        public Dictionary<string, BackButtonMapping> GameBackButtons { get; set; }
         // Legacy scalar preferences remain for migration, not as an active
         // cross-model calibration. Never persist the last connected model.
         public Dictionary<string, ControllerCalibration> ControllerCalibrations { get; set; }
@@ -227,6 +228,7 @@ namespace ApexSenseBridgeTray.Models
             ManualFixAllowedGames = new List<string>();
             ApexProfileSlots = new Dictionary<string, int>();
             GameTunings = new Dictionary<string, GameTuning>();
+            GameBackButtons = new Dictionary<string, BackButtonMapping>();
         }
 
         public GameTuning GetGameTuning(string normalizedOrTitle)
@@ -262,6 +264,68 @@ namespace ApexSenseBridgeTray.Models
                     if (existing != null) GameTunings.Remove(existing);
                     if (tuning != null) GameTunings[trimmed] = tuning.Clone();
                 }
+            }
+        }
+
+        // Sessions only know the game title; the normalized form of it is the
+        // fallback for a title spelled differently from the saved one.
+        internal BackButtonMapping GetBackButtonMapping(string normalizedOrTitle)
+        {
+            if (string.IsNullOrWhiteSpace(normalizedOrTitle)) return null;
+            lock (this)
+            {
+                if (GameBackButtons == null) return null;
+                var trimmed = normalizedOrTitle.Trim();
+                foreach (var wanted in new[] { trimmed, Services.CloudGameListService.Normalize(trimmed) })
+                {
+                    foreach (var item in GameBackButtons)
+                    {
+                        if (item.Value != null && string.Equals(item.Key, wanted, StringComparison.OrdinalIgnoreCase))
+                            return item.Value.Clone();
+                    }
+                }
+                return null;
+            }
+        }
+
+        // A null or empty mapping removes the game's entry.
+        internal void SetBackButtonMapping(string normalized, string title, BackButtonMapping mapping)
+        {
+            lock (this)
+            {
+                if (GameBackButtons == null) GameBackButtons = new Dictionary<string, BackButtonMapping>();
+                foreach (var key in new[] { normalized, title })
+                {
+                    if (string.IsNullOrWhiteSpace(key)) continue;
+                    var trimmed = key.Trim();
+                    foreach (var existing in GameBackButtons.Keys.Where(
+                        current => string.Equals(current, trimmed, StringComparison.OrdinalIgnoreCase)).ToArray())
+                        GameBackButtons.Remove(existing);
+                    if (mapping != null && !mapping.IsEmpty) GameBackButtons[trimmed] = mapping.Clone();
+                }
+            }
+        }
+
+        internal string BuildBackButtonArguments(string gameTitle)
+        {
+            var mapping = GetBackButtonMapping(gameTitle);
+            var rearMap = mapping != null ? mapping.ToRearMap() : string.Empty;
+            return rearMap.Length > 0 ? " --rear-map " + rearMap : string.Empty;
+        }
+
+        internal void NormalizeBackButtonMappings()
+        {
+            lock (this)
+            {
+                var normalized = new Dictionary<string, BackButtonMapping>();
+                if (GameBackButtons != null)
+                {
+                    foreach (var item in GameBackButtons)
+                    {
+                        if (item.Value != null && !item.Value.IsEmpty) normalized[item.Key] = item.Value.Clone();
+                    }
+                }
+                GameBackButtons = normalized;
             }
         }
 
@@ -571,6 +635,7 @@ namespace ApexSenseBridgeTray.Models
                             settings.ApexProfileSlots = new Dictionary<string, int>();
                         }
                         if (settings.GameTunings == null) settings.GameTunings = new Dictionary<string, GameTuning>();
+                        settings.NormalizeBackButtonMappings();
                         return settings;
                     }
                 }

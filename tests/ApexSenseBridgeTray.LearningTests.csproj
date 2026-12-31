@@ -58,6 +58,9 @@
     <Compile Include="..\ApexSenseBridgeTray\Models\TraySettings.cs">
       <Link>Production\TraySettings.cs</Link>
     </Compile>
+    <Compile Include="..\ApexSenseBridgeTray\Models\BackButtonMapping.cs">
+      <Link>Production\BackButtonMapping.cs</Link>
+    </Compile>
     <Compile Include="..\ApexSenseBridgeTray\Common\AppLog.cs">
       <Link>Production\AppLog.cs</Link>
     </Compile>

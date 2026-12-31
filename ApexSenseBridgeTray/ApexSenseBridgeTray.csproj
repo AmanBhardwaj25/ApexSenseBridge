@@ -130,6 +130,10 @@
     <Compile Include="Models\AudioDeviceOption.cs" />
     <Compile Include="Models\SupportedGame.cs" />
     <Compile Include="Models\TraySettings.cs" />
+    <Compile Include="Models\BackButtonMapping.cs" />
+    <Compile Include="GameListWindow.BackButtons.cs">
+      <DependentUpon>GameListWindow.xaml</DependentUpon>
+    </Compile>
     <Compile Include="Services\CloudGameListService.cs" />
     <Compile Include="Services\ControllerDetectionService.cs" />
     <Compile Include="Services\AudioDeviceService.cs" />

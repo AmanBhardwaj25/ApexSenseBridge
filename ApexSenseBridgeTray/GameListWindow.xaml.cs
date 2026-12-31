@@ -711,6 +711,7 @@ namespace ApexSenseBridgeTray
             ClearSettingsNavHighlights();
             ClearLearnedToolbarHighlights();
             ClearLearnedCardHighlights();
+            LeaveBackButtonNavigation(true);
         }
 
         private void ScrollElementIntoView(ScrollViewer scroll, FrameworkElement element)
@@ -736,6 +737,7 @@ namespace ApexSenseBridgeTray
         // --- Directional Input ---
         private void OnGamepadUp()
         {
+                if (TryMoveBackButtonFocus(-1)) return;
                 if (currentTabIndex == 0)
                 {
                     if (dashboardNavRow == 1) SetDashboardNav(0, dashboardJumpCol);
@@ -767,6 +769,7 @@ namespace ApexSenseBridgeTray
 
         private void OnGamepadDown()
         {
+                if (TryMoveBackButtonFocus(1)) return;
                 if (currentTabIndex == 0)
                 {
                     if (dashboardNavRow == 0) SetDashboardNav(1, dashboardShelfIndex);
@@ -802,6 +805,7 @@ namespace ApexSenseBridgeTray
 
         private void OnGamepadLeft()
         {
+                if (TryBackButtonLeft()) return;
                 if (currentTabIndex == 0)
                 {
                     if (dashboardNavRow == 0)
@@ -841,6 +845,7 @@ namespace ApexSenseBridgeTray
 
         private void OnGamepadRight()
         {
+                if (TryBackButtonRight()) return;
                 if (currentTabIndex == 0)
                 {
                     if (dashboardNavRow == 0)
@@ -884,6 +889,7 @@ namespace ApexSenseBridgeTray
                 {
                     case GamepadButtonAction.Back:
                         if (HideSupportHint()) break;
+                        if (TryBackButtonBack()) break;
                         if (TxtSearch != null && (TxtSearch.IsFocused || !string.IsNullOrEmpty(TxtSearch.Text)))
                         {
                             TxtSearch.Text = string.Empty;
@@ -901,6 +907,7 @@ namespace ApexSenseBridgeTray
                         break;
 
                     case GamepadButtonAction.ActionY:
+                        LeaveBackButtonNavigation(true);
                         if (currentTabIndex == 1 && TxtSearch != null)
                         {
                             TxtSearch.Focus();
@@ -959,6 +966,8 @@ namespace ApexSenseBridgeTray
             bool ctrl = (Keyboard.Modifiers & ModifierKeys.Control) != 0;
             bool shift = (Keyboard.Modifiers & ModifierKeys.Shift) != 0;
             bool inTextBox = Keyboard.FocusedElement is TextBox;
+            // A back-button control focused with the mouse or Tab keeps its own keys.
+            if (BackButtonControlOwnsKey(key)) return;
 
             if (key == Key.Tab && ctrl)
             {
@@ -1033,6 +1042,7 @@ namespace ApexSenseBridgeTray
 
         private void ActivateCurrentItem()
         {
+            if (TryActivateBackButton()) return;
             if (currentTabIndex == 0)
             {
                 if (dashboardNavRow == 0)
@@ -2042,6 +2052,7 @@ namespace ApexSenseBridgeTray
             if (TxtDetailApexProfile != null) TxtDetailApexProfile.Text = game.SelectedApexProfileDisplay;
             UpdateApexProfileSelector();
             UpdateGameTuningPanel();
+            UpdateBackButtonPanel();
             UpdateExecutableChoices();
 
             if (TxtDetailExcludeAction != null)

@@ -598,7 +598,7 @@ namespace ApexSenseBridgeTray.Services
             }
         }
 
-        private static string BuildArguments(string profileName, TraySettings settings,
+        internal static string BuildArguments(string profileName, TraySettings settings,
                                              int apexProfileSlot, string gameTitle)
         {
             var arguments = BridgeArguments.Build(
@@ -617,7 +617,8 @@ namespace ApexSenseBridgeTray.Services
             // Send all model profiles; only the engine's verified device selects
             // one. A stale UI label / hot swap can never select another model's data.
             return arguments + (settings != null
-                ? settings.BuildControllerCalibrationArguments(settings.GetGameTuning(gameTitle))
+                ? settings.BuildControllerCalibrationArguments(settings.GetGameTuning(gameTitle)) +
+                  settings.BuildBackButtonArguments(gameTitle)
                 : string.Empty);
         }
     }

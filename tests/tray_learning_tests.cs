@@ -72,6 +72,7 @@ internal static class TrayLearningTests
             TestSessionTuningClientProtocol();
             TestAudioRoutingSettings();
             TestStickTouchpadSettings();
+            TestBackButtonMappings();
             TestWidgetControlService();
             TestWidgetControlServer();
             TestWidgetPackageLocator();
@@ -1213,6 +1214,67 @@ internal static class TrayLearningTests
         Assert(!withoutSettings.Contains("--apex6-rate"), "A session without settings passed a rate.");
         Assert(disabled.Replace(" --apex6-rate 1000", string.Empty) == enabled,
             "Only the rate may differ between enabled and disabled session launches.");
+    }
+
+    private static void TestBackButtonMappings()
+    {
+        var settings = new TraySettings();
+        var unmapped = EngineSessionManager.BuildArguments("standard", settings, 0, "Alpha Game");
+        Assert(!unmapped.Contains("--rear-map"), "An unmapped game received a back-button mapping.");
+
+        var alpha = new BackButtonMapping();
+        alpha.SetAction("M4", "l3");
+        alpha.SetAction("M1", "R1");
+        settings.SetBackButtonMapping("alphagame", "Alpha Game", alpha);
+        var beta = new BackButtonMapping();
+        beta.SetAction("M2", "DpadUp");
+        settings.SetBackButtonMapping("betagame", "Beta Game", beta);
+
+        Assert(EngineSessionManager.BuildArguments("standard", settings, 0, "Alpha Game") ==
+               unmapped + " --rear-map M1=R1,M4=L3", "The mapped arguments are not exact.");
+        Assert(EngineSessionManager.BuildArguments("standard", settings, 0, "Beta Game") ==
+               unmapped + " --rear-map M2=DpadUp", "A second game did not get its own mapping.");
+        foreach (var title in new[] { "Gamma Game", "Forced manual bridge", null, "" })
+            Assert(EngineSessionManager.BuildArguments("standard", settings, 0, title) == unmapped,
+                "A game without a mapping changed the command line: " + title);
+        Assert(settings.BuildBackButtonArguments("ALPHA GAME") == " --rear-map M1=R1,M4=L3" &&
+               settings.BuildBackButtonArguments("Alpha: Game") == " --rear-map M1=R1,M4=L3",
+            "The title lookup is not normalized.");
+
+        var serializer = new System.Web.Script.Serialization.JavaScriptSerializer();
+        var restored = serializer.Deserialize<TraySettings>(serializer.Serialize(settings));
+        restored.NormalizeBackButtonMappings();
+        Assert(restored.BuildBackButtonArguments("Alpha Game") == " --rear-map M1=R1,M4=L3" &&
+               restored.BuildBackButtonArguments("Beta Game") == " --rear-map M2=DpadUp",
+            "Back-button mappings did not survive a storage round trip.");
+
+        var copy = restored.GetBackButtonMapping("alphagame");
+        copy.SetAction("M1", "Cross");
+        Assert(restored.GetBackButtonMapping("alphagame").GetAction("M1") == "R1", "A returned mapping was not a copy.");
+
+        restored.SetBackButtonMapping("alphagame", "Alpha Game", new BackButtonMapping());
+        Assert(restored.GetBackButtonMapping("Alpha Game") == null && restored.GameBackButtons.Count == 2,
+            "Clearing a game left its mapping behind.");
+
+        var hostile = serializer.Deserialize<TraySettings>(
+            "{\"GameBackButtons\":{\"evil\":{\"Version\":9,\"Layers\":[1],\"Bindings\":{" +
+            "\"M1\":\"R1 --no-zone-emulation\",\"M2\":\"L1,M3=PS\",\"M3\":\"\\\"Cross\\\"\",\"M4\":{\"macro\":\"x\"}," +
+            "\"LM\":\"Cross\",\"M1 --audio-routing\":\"Cross\"}},\"gone\":null," +
+            "\"partial\":{\"Bindings\":{\"m1\":\"ps\",\"M2\":\" R1\",\"M3\":7,\"M4\":null}},\"nobindings\":{\"Bindings\":null}}}");
+        Assert(hostile.BuildBackButtonArguments("evil") == string.Empty, "A malicious value reached the command line.");
+        Assert(hostile.BuildBackButtonArguments("partial") == " --rear-map M1=PS", "Valid values were not canonicalized.");
+        hostile.NormalizeBackButtonMappings();
+        Assert(hostile.GameBackButtons.Count == 1 && hostile.GameBackButtons.ContainsKey("partial"),
+            "Invalid mappings were kept on load.");
+
+        var injected = new BackButtonMapping();
+        foreach (var value in new[] { "Cross --rumble", "Cross,M2=PS", "\"PS\"", "PS\r\n", "Key:A" })
+        {
+            injected.SetAction("M1", value);
+            injected.SetAction("M2 --rumble", "PS");
+            Assert(injected.ToRearMap() == string.Empty, "An invalid action was emitted: " + value);
+        }
+        Assert(new TraySettings().GameBackButtons.Count == 0, "New settings start with mappings.");
     }
 
     private static void TestStickTouchpadSettings()
