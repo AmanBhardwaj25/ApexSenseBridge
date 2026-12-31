@@ -56,7 +56,7 @@ namespace ApexSenseBridgeTray.Models
         }
     }
 
-    public class TraySettings
+    public partial class TraySettings
     {
         public bool AutoDetectGames { get; set; }
         public bool TriggerOnAdaptiveTriggers { get; set; }
@@ -636,6 +636,7 @@ namespace ApexSenseBridgeTray.Models
                         }
                         if (settings.GameTunings == null) settings.GameTunings = new Dictionary<string, GameTuning>();
                         settings.NormalizeBackButtonMappings();
+                        settings.CustomAppTable();
                         return settings;
                     }
                 }

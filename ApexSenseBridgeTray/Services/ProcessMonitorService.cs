@@ -70,7 +70,28 @@ namespace ApexSenseBridgeTray.Services
             LogDetection(string.Format(
                 CultureInfo.InvariantCulture,
                 "Tracking prepared launch '{0}' (PID {1}). The bridge stops {2:F0} s after its last process exits.",
-                executablePath, processId, PreparedLaunchTracker.ExitGracePeriod.TotalSeconds));
+                LogSafePath(executablePath), processId, PreparedLaunchTracker.ExitGracePeriod.TotalSeconds));
+        }
+
+        private string LogSafePath(string path)
+        {
+            CustomGame custom;
+            return settings != null && settings.TryGetCustomGame(path, out custom)
+                ? CustomAppPrivacy.LogPath(custom, path) : path;
+        }
+
+        // What detection would attribute this executable to, without acting on it.
+        internal SupportedGame FindExecutableOwner(string exePath)
+        {
+            SupportedGame game;
+            string matchedBy;
+            // A launcher belongs to the user's entry or to nothing, never to a catalogue game.
+            CustomGame custom;
+            if (PlatformClientProcessFilter.IsExcluded(exePath))
+                return settings != null && settings.TryGetCustomGame(exePath, out custom) ? custom : null;
+            if (TryResolveGame(exePath, Path.GetFileNameWithoutExtension(exePath), GetParentFolderName(exePath),
+                    Path.GetFileName(exePath), out game, out matchedBy)) return game;
+            return TryMatchActiveInstallFolder(exePath, out game, out matchedBy) ? game : null;
         }
 
         public void CancelPreparedLaunch()
@@ -486,6 +507,9 @@ namespace ApexSenseBridgeTray.Services
             {
                 matchedByInstallFolder = TryMatchActiveInstallFolder(exePath, out matchedGame, out matchedBy);
             }
+            // Switched off: the entry claims its executables and nothing happens.
+            var customMatch = matchedGame as CustomGame;
+            if (customMatch != null && !customMatch.StartBridge) return;
             if (matchedGame != null)
             {
                 if (sessionManager.AutomaticActivationBlocked)
@@ -559,7 +583,7 @@ namespace ApexSenseBridgeTray.Services
             string matchedBy,
             string detectionSource)
         {
-            if (learningService == null || game == null) return;
+            if (learningService == null || game == null || game is CustomGame) return;
 
             BeginExecutableObservation(pid, exePath, game, matchedBy);
 
@@ -584,6 +608,14 @@ namespace ApexSenseBridgeTray.Services
         {
             game = null;
             matchedBy = null;
+            // A user's own entry wins over every catalogue match.
+            CustomGame custom;
+            if (settings != null && settings.TryGetCustomGame(exePath, out custom))
+            {
+                game = custom;
+                matchedBy = "custom entry executable";
+                return true;
+            }
             if (gameListService == null) return false;
 
             string configuredGame;
@@ -717,8 +749,8 @@ namespace ApexSenseBridgeTray.Services
                             LogDetection(string.Format(
                                 "Ignored PID {0} for '{1}' while '{2}' is active.",
                                 pid,
-                                game.Title,
-                                processSession.ActiveGame.Title));
+                                CustomAppPrivacy.LogName(game),
+                                CustomAppPrivacy.LogName(processSession.ActiveGame)));
                             return;
                         }
 
@@ -738,7 +770,8 @@ namespace ApexSenseBridgeTray.Services
                         // which can legitimately fail or take up to the timeout.
                         if (learnExecutable) BeginExecutableObservation(pid, exePath, game, matchedBy);
                         int exitCode;
-                        if (!sessionManager.StartSession(
+                        if (!sessionManager.StartSessionForKey(
+                                game is CustomGame ? game.Normalized : null,
                                 game.Title, game.Profile, settings,
                                 apexProfileSlot, (code, reason) => IsFailureAnnounced(game, code, reason),
                                 out error, out exitCode))
@@ -767,9 +800,9 @@ namespace ApexSenseBridgeTray.Services
                     LogDetection(string.Format(
                         "Attached PID {0} to active game '{1}' using {2}. Path: {3}. Grace recovery: {4}",
                         pid,
-                        game.Title,
+                        CustomAppPrivacy.LogName(game),
                         matchedBy ?? "unknown evidence",
-                        exePath,
+                        CustomAppPrivacy.LogPath(game, exePath),
                         resumedDuringGrace ? "yes" : "no"));
                     return;
                 }
@@ -783,9 +816,9 @@ namespace ApexSenseBridgeTray.Services
                     "Candidate-to-StartSession: {5:F3} ms. StartSession-to-Ready: {6:F3} ms. " +
                     "Candidate-to-Ready: {7:F3} ms. Process-event-to-Ready: {8}",
                     pid,
-                    game.Title,
+                    CustomAppPrivacy.LogName(game),
                     matchedBy ?? "unknown evidence",
-                    exePath,
+                    CustomAppPrivacy.LogPath(game, exePath),
                     detectionSource ?? "unknown",
                     candidateToStartMs,
                     startSessionToReadyMs,
@@ -840,7 +873,7 @@ namespace ApexSenseBridgeTray.Services
             LogDetection(string.Format(
                 CultureInfo.InvariantCulture,
                 "Paused automatic starts for '{1}' (PID {0}) after {2} identical failures within {3:F0} s (code {4}): {5}",
-                pid, game.Title, StartRetryPolicy.IdenticalFailureLimit,
+                pid, CustomAppPrivacy.LogName(game), StartRetryPolicy.IdenticalFailureLimit,
                 StartRetryPolicy.IdenticalFailureWindow.TotalSeconds, exitCode, error));
             var handler = AutomaticStartPaused;
             if (handler != null) handler(game.Title, error);
@@ -863,7 +896,7 @@ namespace ApexSenseBridgeTray.Services
             LogDetection(string.Format(
                 CultureInfo.InvariantCulture,
                 "Deferred automatic start for PID {0} ('{1}') until {2}: an earlier start of this game failed.",
-                pid, game.Title,
+                pid, CustomAppPrivacy.LogName(game),
                 retryAt == DateTime.MaxValue ? "Retry" : retryAt.ToString("HH:mm:ss", CultureInfo.InvariantCulture)));
             return true;
         }
@@ -909,7 +942,7 @@ namespace ApexSenseBridgeTray.Services
             LogDetection(string.Format(
                 CultureInfo.InvariantCulture,
                 "The bridge for '{0}' stopped unexpectedly (code {1}): {2}. Next automatic start: {3}",
-                game.Title, exitCode, reason,
+                CustomAppPrivacy.LogName(game), exitCode, reason,
                 delay.HasValue ? "in " + delay.Value.TotalSeconds.ToString("F0", CultureInfo.InvariantCulture) + " s" : "paused"));
             if (!delay.HasValue)
                 NotifyAutomaticStartPaused(game, processIds.Length > 0 ? processIds[0] : 0, exitCode, reason);
@@ -926,7 +959,8 @@ namespace ApexSenseBridgeTray.Services
         {
             lock (sessionStateLock)
             {
-                if (processSession.IsInInstallFolder(exePath))
+                // A custom entry is only the executables the user listed.
+                if (!(processSession.ActiveGame is CustomGame) && processSession.IsInInstallFolder(exePath))
                 {
                     game = processSession.ActiveGame;
                     matchedBy = "install folder '" + processSession.InstallFolder + "' of the active game";
@@ -961,7 +995,7 @@ namespace ApexSenseBridgeTray.Services
             LogDetection(string.Format(
                 CultureInfo.InvariantCulture,
                 "The game started with the bridge ('{0}') has no process left after {1:F0} s; leaving forced activation.",
-                path, PreparedLaunchTracker.ExitGracePeriod.TotalSeconds));
+                LogSafePath(path), PreparedLaunchTracker.ExitGracePeriod.TotalSeconds));
             if (settings != null) settings.ForcedProfile = "none";
             if (sessionManager.IsSessionActive) sessionManager.StopSession("The game started with the bridge has exited");
             var handler = GameExited;
@@ -1120,7 +1154,8 @@ namespace ApexSenseBridgeTray.Services
             SupportedGame game,
             string detectionMethod)
         {
-            if (learningService == null) return;
+            // Custom entries are never learned: learned bindings can be exported.
+            if (learningService == null || game is CustomGame) return;
             var observedStartTicks = ProcessLiveness.TryGetCreationTimeUtcTicks(processId);
             learningService.BeginObservation(
                 processId,
@@ -1338,7 +1373,7 @@ namespace ApexSenseBridgeTray.Services
             return (endedAt - startedAt) * 1000.0 / Stopwatch.Frequency;
         }
 
-        private static bool IsSystemOrIgnoredProcess(string fileName)
+        internal static bool IsSystemOrIgnoredProcess(string fileName)
         {
             if (string.IsNullOrWhiteSpace(fileName)) return true;
             if (PlatformClientProcessFilter.IsExcluded(fileName)) return true;

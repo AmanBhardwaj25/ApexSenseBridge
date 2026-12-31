@@ -61,6 +61,18 @@
     <Compile Include="..\ApexSenseBridgeTray\Models\BackButtonMapping.cs">
       <Link>Production\BackButtonMapping.cs</Link>
     </Compile>
+    <Compile Include="..\ApexSenseBridgeTray\Models\CustomApp.cs">
+      <Link>Production\CustomApp.cs</Link>
+    </Compile>
+    <Compile Include="..\ApexSenseBridgeTray\Services\CustomAppRules.cs">
+      <Link>Production\CustomAppRules.cs</Link>
+    </Compile>
+    <Compile Include="..\ApexSenseBridgeTray\Services\CustomAppPrivacy.cs">
+      <Link>Production\CustomAppPrivacy.cs</Link>
+    </Compile>
+    <Compile Include="..\ApexSenseBridgeTray\Services\ForegroundTargetResolver.cs">
+      <Link>Production\ForegroundTargetResolver.cs</Link>
+    </Compile>
     <Compile Include="..\ApexSenseBridgeTray\Common\AppLog.cs">
       <Link>Production\AppLog.cs</Link>
     </Compile>

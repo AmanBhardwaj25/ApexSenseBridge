@@ -506,29 +506,33 @@
                             </Grid.RowDefinitions>
 
                             <StackPanel Grid.Row="0" Margin="0,0,0,12">
-                                <Border CornerRadius="20" Height="40" Background="#14FFFFFF" Padding="16,0,12,0" Margin="0,0,0,10">
-                                    <Grid>
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="Auto"/>
-                                            <ColumnDefinition Width="*"/>
-                                            <ColumnDefinition Width="Auto"/>
-                                            <ColumnDefinition Width="Auto"/>
-                                        </Grid.ColumnDefinitions>
-                                        <Path Grid.Column="0" Data="M 10,3 A 7,7 0 1 0 10.001,3 Z M 15.5,15.5 L 21,21"
-                                              Style="{StaticResource IconPath}" Stroke="{DynamicResource TextMuted}" Width="14" Height="14" Margin="0,0,10,0"/>
-                                        <TextBox x:Name="TxtSearch" Grid.Column="1" Background="Transparent" BorderThickness="0"
-                                                 Foreground="{DynamicResource TextPrimary}" FontSize="13" VerticalAlignment="Center"
-                                                 TextChanged="OnSearchTextChanged" CaretBrush="White"/>
-                                        <TextBlock x:Name="TxtSearchPlaceholder" Grid.Column="1" Text="{DynamicResource Loc_SearchPlaceholder}"
-                                                   FontSize="13" Foreground="{DynamicResource TextMuted}" VerticalAlignment="Center"
-                                                   IsHitTestVisible="False"/>
-                                        <Button x:Name="BtnClearSearch" Grid.Column="2" Content="&#x2715;" Style="{StaticResource BtnTinyRound}"
-                                                Visibility="Collapsed" Click="OnClearSearchClick"/>
-                                        <Border Grid.Column="3" Style="{StaticResource XboxBtnY}" Margin="8,0,0,0">
-                                            <Rectangle Style="{StaticResource XboxTextY}"/>
-                                        </Border>
-                                    </Grid>
-                                </Border>
+                                <DockPanel Margin="0,0,0,10">
+                                    <Button x:Name="BtnAddCustom" DockPanel.Dock="Right" Style="{StaticResource BtnSecondary}" Height="40" Margin="10,0,0,0"
+                                            Content="{DynamicResource Loc_CustomAdd}" Click="OnAddCustomClick"/>
+                                    <Border CornerRadius="20" Height="40" Background="#14FFFFFF" Padding="16,0,12,0" >
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto"/>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <Path Grid.Column="0" Data="M 10,3 A 7,7 0 1 0 10.001,3 Z M 15.5,15.5 L 21,21"
+                                                  Style="{StaticResource IconPath}" Stroke="{DynamicResource TextMuted}" Width="14" Height="14" Margin="0,0,10,0"/>
+                                            <TextBox x:Name="TxtSearch" Grid.Column="1" Background="Transparent" BorderThickness="0"
+                                                     Foreground="{DynamicResource TextPrimary}" FontSize="13" VerticalAlignment="Center"
+                                                     TextChanged="OnSearchTextChanged" CaretBrush="White"/>
+                                            <TextBlock x:Name="TxtSearchPlaceholder" Grid.Column="1" Text="{DynamicResource Loc_SearchPlaceholder}"
+                                                       FontSize="13" Foreground="{DynamicResource TextMuted}" VerticalAlignment="Center"
+                                                       IsHitTestVisible="False"/>
+                                            <Button x:Name="BtnClearSearch" Grid.Column="2" Content="&#x2715;" Style="{StaticResource BtnTinyRound}"
+                                                    Visibility="Collapsed" Click="OnClearSearchClick"/>
+                                            <Border Grid.Column="3" Style="{StaticResource XboxBtnY}" Margin="8,0,0,0">
+                                                <Rectangle Style="{StaticResource XboxTextY}"/>
+                                            </Border>
+                                        </Grid>
+                                    </Border>
+                                </DockPanel>
 
                                 <DockPanel>
                                     <TextBlock x:Name="TxtStats" Text="" FontSize="11.5"
@@ -542,6 +546,8 @@
                                                      Checked="OnFilterTabChanged"/>
                                         <RadioButton x:Name="RadExcluded" Content="{DynamicResource Loc_TabExcluded}" Style="{StaticResource FilterTabButton}"
                                                      Checked="OnFilterTabChanged"/>
+                                        <RadioButton x:Name="RadCustom" Content="{DynamicResource Loc_TabCustom}" Style="{StaticResource FilterTabButton}"
+                                                     Checked="OnFilterTabChanged" Visibility="Collapsed"/>
                                     </StackPanel>
                                 </DockPanel>
                             </StackPanel>
@@ -576,6 +582,9 @@
                                                     </Border>
 
                                                     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="8,0,4,0">
+                                                        <Border Style="{StaticResource StatusTag}" Background="{DynamicResource BadgeStandbyBg}" Visibility="{Binding CustomBadgeVisibility}">
+                                                            <TextBlock Text="{DynamicResource Loc_BadgeCustom}" FontSize="10.5" Foreground="{DynamicResource BadgeStandbyFg}" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                                        </Border>
                                                         <Border Style="{StaticResource StatusTag}" Background="{DynamicResource SupportGradient}"
                                                                 ToolTip="{Binding AddedTooltip}" Visibility="{Binding NewBadgeVisibility}">
                                                             <TextBlock Text="{DynamicResource Loc_BadgeNew}" FontSize="10.5" Foreground="White" FontWeight="Bold"/>
@@ -646,6 +655,9 @@
                                                 <TextBlock x:Name="TxtDetailTitle" Text="Game Title" FontSize="20" FontWeight="SemiBold"
                                                            Foreground="White" TextWrapping="Wrap" Margin="0,0,0,10"/>
                                                 <WrapPanel>
+                                                    <Border x:Name="BadgeDetailCustom" Style="{StaticResource FeaturePill}" Background="{DynamicResource BadgeStandbyBg}" Visibility="Collapsed">
+                                                        <TextBlock Text="{DynamicResource Loc_BadgeCustom}" Style="{StaticResource FeaturePillText}" Foreground="{DynamicResource BadgeStandbyFg}"/>
+                                                    </Border>
                                                     <Border x:Name="BadgeDetailAdaptive" Style="{StaticResource FeaturePill}" ToolTip="{DynamicResource Loc_CriteriaAdaptive}">
                                                         <StackPanel Orientation="Horizontal">
                                                             <ContentControl Template="{StaticResource TriggerGlyph}" Width="18" Height="15" Focusable="False" IsTabStop="False" VerticalAlignment="Center" Margin="0,0,7,0"/>
@@ -723,6 +735,50 @@
                                                            Margin="2,0,2,0"/>
                                             </StackPanel>
                                         </Border>
+
+                                        <!-- Custom entry: its own controls; see GameListWindow.CustomApps.cs -->
+                                        <StackPanel x:Name="PnlCustomDetail" Margin="0,0,0,14" Visibility="Collapsed">
+                                            <Border x:Name="RowCustomBridge" Style="{StaticResource SettingRow}" Cursor="Hand" MouseLeftButtonDown="OnCustomBridgeRowClick">
+                                                <DockPanel>
+                                                    <CheckBox x:Name="ChkCustomBridge" DockPanel.Dock="Right" Style="{StaticResource SwitchCheckBox}" VerticalAlignment="Center" Margin="12,0,0,0"
+                                                              Checked="OnCustomBridgeChanged" Unchecked="OnCustomBridgeChanged"
+                                                              AutomationProperties.Name="{DynamicResource Loc_CustomStartBridge}"/>
+                                                    <StackPanel>
+                                                        <TextBlock Text="{DynamicResource Loc_CustomStartBridge}" Style="{StaticResource RowLabel}" FontSize="12.5" TextWrapping="Wrap"/>
+                                                        <TextBlock x:Name="TxtCustomBridgeHint" FontSize="11" TextWrapping="Wrap"
+                                                                   Foreground="{DynamicResource TextMuted}" Margin="0,3,0,0"/>
+                                                    </StackPanel>
+                                                </DockPanel>
+                                            </Border>
+                                            <Border x:Name="RowCustomDefault" Style="{StaticResource SettingRow}" Cursor="Hand" Margin="0,8,0,0" MouseLeftButtonDown="OnCustomDefaultRowClick">
+                                                <DockPanel>
+                                                    <CheckBox x:Name="ChkCustomDefault" DockPanel.Dock="Right" Style="{StaticResource SwitchCheckBox}" VerticalAlignment="Center" Margin="12,0,0,0"
+                                                              Checked="OnCustomDefaultChanged" Unchecked="OnCustomDefaultChanged"
+                                                              AutomationProperties.Name="{DynamicResource Loc_CustomDefault}"/>
+                                                    <StackPanel>
+                                                        <TextBlock Text="{DynamicResource Loc_CustomDefault}" Style="{StaticResource RowLabel}" FontSize="12.5" TextWrapping="Wrap"/>
+                                                        <TextBlock Text="{DynamicResource Loc_CustomDefaultHint}" FontSize="11" TextWrapping="Wrap"
+                                                                   Foreground="{DynamicResource TextMuted}" Margin="0,3,0,0"/>
+                                                    </StackPanel>
+                                                </DockPanel>
+                                            </Border>
+                                            <TextBlock x:Name="TxtCustomPaths" FontSize="11" TextWrapping="Wrap" Foreground="{DynamicResource TextMuted}" Margin="6,8,6,8"/>
+                                            <WrapPanel x:Name="PnlCustomActions">
+                                                <Button x:Name="BtnCustomEdit" Style="{StaticResource BtnSecondary}" Content="{DynamicResource Loc_CustomEdit}"
+                                                        Margin="0,0,10,6" Click="OnEditCustomClick"/>
+                                                <Button x:Name="BtnCustomRemove" Style="{StaticResource BtnSecondary}" Content="{DynamicResource Loc_CustomRemove}"
+                                                        Margin="0,0,0,6" Click="OnRemoveCustomClick"/>
+                                            </WrapPanel>
+                                            <StackPanel x:Name="PnlCustomRemoveConfirm" Visibility="Collapsed">
+                                                <TextBlock x:Name="TxtCustomRemoveQuestion" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource TextPrimary}" Margin="6,0,6,8"/>
+                                                <WrapPanel>
+                                                    <Button x:Name="BtnCustomRemoveNo" Style="{StaticResource BtnSecondary}" Content="{DynamicResource Loc_Cancel}"
+                                                            Margin="0,0,10,6" Click="OnCancelRemoveCustomClick"/>
+                                                    <Button x:Name="BtnCustomRemoveYes" Style="{StaticResource BtnDanger}" Content="{DynamicResource Loc_CustomRemove}"
+                                                            Margin="0,0,0,6" Click="OnConfirmRemoveCustomClick"/>
+                                                </WrapPanel>
+                                            </StackPanel>
+                                        </StackPanel>
 
                                         <!-- APEX profile: D-pad left/right -->
                                         <Border x:Name="PnlApexProfile" CornerRadius="26" Height="52" Background="#12FFFFFF" Padding="8" Margin="0,0,0,10"
@@ -815,15 +871,17 @@
                                             </Button>
                                         </StackPanel>
 
-                                        <!-- Advanced: optional executable association -->
-                                        <TextBlock Text="{DynamicResource Loc_GameExecutable}" ToolTip="{DynamicResource Loc_GameExecutableHint}"
-                                                   FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource TextMuted}" Margin="4,0,0,6"/>
-                                        <TextBlock x:Name="TxtExecutablePath" Foreground="{DynamicResource TextMuted}" FontSize="10.5"
-                                                   TextWrapping="Wrap" Margin="4,0,0,8" Visibility="Collapsed"/>
-                                        <Button x:Name="BtnGameExecutable" Style="{StaticResource BtnSecondary}"
-                                                HorizontalAlignment="Left" FontSize="11.5" Click="OnGameExecutableButtonClick">
-                                            <TextBlock x:Name="TxtGameExecutableAction" FontSize="11.5"/>
-                                        </Button>
+                                        <StackPanel x:Name="PnlGameExecutable">
+                                            <!-- Advanced: optional executable association -->
+                                            <TextBlock Text="{DynamicResource Loc_GameExecutable}" ToolTip="{DynamicResource Loc_GameExecutableHint}"
+                                                       FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource TextMuted}" Margin="4,0,0,6"/>
+                                            <TextBlock x:Name="TxtExecutablePath" Foreground="{DynamicResource TextMuted}" FontSize="10.5"
+                                                       TextWrapping="Wrap" Margin="4,0,0,8" Visibility="Collapsed"/>
+                                            <Button x:Name="BtnGameExecutable" Style="{StaticResource BtnSecondary}"
+                                                    HorizontalAlignment="Left" FontSize="11.5" Click="OnGameExecutableButtonClick">
+                                                <TextBlock x:Name="TxtGameExecutableAction" FontSize="11.5"/>
+                                            </Button>
+                                        </StackPanel>
                                     </StackPanel>
                                 </ScrollViewer>
                             </Grid>

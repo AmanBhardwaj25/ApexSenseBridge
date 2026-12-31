@@ -13,6 +13,10 @@ namespace ApexSenseBridgeTray.Services
         {
             if (game == null || settings == null) return false;
 
+            // The entry's own switch decides; catalogue names and criteria do not apply.
+            var custom = game as CustomGame;
+            if (custom != null) return custom.StartBridge && !settings.IsGameExcluded(custom.Normalized);
+
             if (IsExcluded(
                 game, settings, executableTitle, folderName, fileName))
             {

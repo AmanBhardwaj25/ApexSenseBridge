@@ -9,9 +9,12 @@ namespace ApexSenseBridgeTray.Services
         private readonly TraySettings settings;
         private readonly Func<string, string> normalizeTitle;
         private readonly Action persist;
+        private readonly Func<string, string> sessionKey;
 
-        internal TrayWidgetTuningStore(TraySettings settings, Func<string, string> normalizeTitle, Action persist)
+        internal TrayWidgetTuningStore(TraySettings settings, Func<string, string> normalizeTitle, Action persist,
+                                       Func<string, string> sessionKey = null)
         {
+            this.sessionKey = sessionKey;
             this.settings = settings;
             this.normalizeTitle = normalizeTitle ?? (title => title);
             this.persist = persist;
@@ -20,9 +23,12 @@ namespace ApexSenseBridgeTray.Services
         public bool SaveGameTuning(string game, uint model, uint? trigger, uint? vibration, SessionTuningState applied)
         {
             if (settings == null || persist == null || string.IsNullOrWhiteSpace(game)) return false;
-            var key = normalizeTitle(game);
+            var stored = sessionKey != null ? sessionKey(game) : game;
+            // A custom entry saves under its ID only, never under its name.
+            bool custom = !string.Equals(stored, game, StringComparison.Ordinal);
+            var key = custom ? stored : normalizeTitle(game);
             var modelName = model == 6 ? "apex6" : model == 4 ? "apex4" : "apex5";
-            var tuning = settings.GetGameTuning(key) ?? settings.GetGameTuning(game);
+            var tuning = settings.GetGameTuning(key) ?? (custom ? null : settings.GetGameTuning(game));
             if (tuning == null)
             {
                 var calibration = settings.GetControllerCalibration(modelName);
@@ -36,7 +42,7 @@ namespace ApexSenseBridgeTray.Services
             }
             tuning.TriggerStrengthPercent = (int)(trigger ?? applied.TriggerStrengthPercent);
             tuning.VibrationStrengthPercent = (int)(vibration ?? applied.VibrationStrengthPercent);
-            settings.SetGameTuning(key, game, tuning);
+            settings.SetGameTuning(key, custom ? null : game, tuning);
             persist();
             return true;
         }

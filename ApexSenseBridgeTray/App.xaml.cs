@@ -31,6 +31,7 @@ namespace ApexSenseBridgeTray
         private WidgetControlServer widgetServer;
         private ExecutableLearningService learningService;
         private ProcessMonitorService monitorService;
+        private ForegroundTrackingService foregroundTracker;
         private UpdateCheckerService updateChecker;
         private EventWaitHandle showDashboardEvent;
         private RegisteredWaitHandle showDashboardWait;
@@ -71,6 +72,7 @@ namespace ApexSenseBridgeTray
             {
                 StartupDiagnostics.Mark("settings");
                 settings = TraySettings.Load();
+                CustomAppPrivacy.Source = settings;
                 if (settings.ApplyInstallerStatisticsChoice(InstallerChoices.ReadStatisticsOptOut()))
                 {
                     settings.Save();
@@ -110,7 +112,8 @@ namespace ApexSenseBridgeTray
                 widgetServer = new WidgetControlServer(
                     new WidgetControlService(
                         new LiveWidgetBackend(),
-                        new TrayWidgetTuningStore(settings, CloudGameListService.Normalize, settings.Save),
+                        new TrayWidgetTuningStore(settings, CloudGameListService.Normalize, settings.Save,
+                            sessionManager.SettingsKeyFor),
                         BuildWidgetRemapEntries,
                         action => { if (Dispatcher.CheckAccess()) action(); else Dispatcher.Invoke(action); },
                         () => LocalizationManager.CurrentLanguage),
@@ -121,6 +124,11 @@ namespace ApexSenseBridgeTray
                 monitorService = new ProcessMonitorService(
                     gameListService, sessionManager, learningService, settings);
                 gameListService.GamesUpdated += monitorService.ForceCheck;
+                foregroundTracker = new ForegroundTrackingService(
+                    monitorService.FindExecutableOwner, settings.GetDefaultCustomGame);
+                gameListService.GamesUpdated += foregroundTracker.Refresh;
+                settings.CustomAppsChanged += foregroundTracker.Refresh;
+                foregroundTracker.Start();
                 updateChecker = new UpdateCheckerService(settings);
                 bool updateAttemptPending = !string.IsNullOrEmpty(settings.UpdateAttemptVersion);
                 string failedUpdateVersion = settings.ResolveUpdateAttempt(updateChecker.GetCurrentVersion());
@@ -849,6 +857,7 @@ namespace ApexSenseBridgeTray
         private void ExitApplication()
         {
             if (widgetServer != null) widgetServer.Dispose();
+            if (foregroundTracker != null) foregroundTracker.Dispose();
             if (monitorService != null) monitorService.Dispose();
             if (learningService != null) learningService.Dispose();
             if (sessionManager != null) sessionManager.StopSession("Tray exiting");
@@ -871,6 +880,7 @@ namespace ApexSenseBridgeTray
             if (showDashboardWait != null) showDashboardWait.Unregister(null);
             if (showDashboardEvent != null) showDashboardEvent.Dispose();
             if (widgetServer != null) widgetServer.Dispose();
+            if (foregroundTracker != null) foregroundTracker.Dispose();
             if (monitorService != null) monitorService.Dispose();
             if (learningService != null) learningService.Dispose();
             if (sessionManager != null) sessionManager.StopSession("Tray app closing");

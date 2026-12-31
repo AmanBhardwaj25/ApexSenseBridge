@@ -70,6 +70,9 @@ namespace ApexSenseBridgeTray.Services
         private readonly object syncLock = new object();
         private BridgeSession activeSession;
         private string activeGameTitle;
+        // A custom entry's settings are stored under its ID, not its display name.
+        private string settingsKeyTitle;
+        private string settingsKey;
         private string activeProfile;
         private bool isStarting;
         private bool isStopping;
@@ -107,7 +110,7 @@ namespace ApexSenseBridgeTray.Services
             StateChanged?.Invoke();
             bool success = false;
             int exitCode;
-            try { success = StartSessionCore(game, profile, settings, slot, true, null, out error, out exitCode); return success; }
+            try { success = StartSessionCore(game, SettingsKeyFor(game), profile, settings, slot, true, null, out error, out exitCode); return success; }
             finally { lock (syncLock) { if (recovery.Resuming) recovery.Complete(success); } StateChanged?.Invoke(); }
         }
 
@@ -291,7 +294,7 @@ namespace ApexSenseBridgeTray.Services
                     var applied = client.ReadApplied();
                     if (applied == null) return false;
                     var model = applied.ControllerModel == 6 ? "apex6" : applied.ControllerModel == 4 ? "apex4" : "apex5";
-                    var change = settings.BuildLiveTuning(gameTitle, model);
+                    var change = settings.BuildLiveTuning(SettingsKeyFor(gameTitle), model);
                     return change != null && client.Submit(change);
                 }
             }
@@ -363,10 +366,27 @@ namespace ApexSenseBridgeTray.Services
                                  int apexProfileSlot, Func<int, string, bool> isAlreadyAnnounced,
                                  out string error, out int exitCode)
         {
-            return StartSessionCore(gameTitle, profileName, settings, apexProfileSlot, false, isAlreadyAnnounced, out error, out exitCode);
+            return StartSessionCore(gameTitle, null, profileName, settings, apexProfileSlot, false, isAlreadyAnnounced, out error, out exitCode);
         }
 
-        private bool StartSessionCore(string gameTitle, string profileName, TraySettings settings,
+        internal bool StartSessionForKey(string key, string gameTitle, string profileName, TraySettings settings,
+                                 int apexProfileSlot, Func<int, string, bool> isAlreadyAnnounced,
+                                 out string error, out int exitCode)
+        {
+            return StartSessionCore(gameTitle, key, profileName, settings, apexProfileSlot, false, isAlreadyAnnounced, out error, out exitCode);
+        }
+
+        // The key the session's per-game settings are stored under.
+        internal string SettingsKeyFor(string gameTitle)
+        {
+            lock (syncLock)
+            {
+                return settingsKey != null && string.Equals(gameTitle, settingsKeyTitle, StringComparison.Ordinal)
+                    ? settingsKey : gameTitle;
+            }
+        }
+
+        private bool StartSessionCore(string gameTitle, string key, string profileName, TraySettings settings,
                                  int apexProfileSlot, bool resuming, Func<int, string, bool> isAlreadyAnnounced,
                                  out string error, out int exitCode)
         {
@@ -387,6 +407,8 @@ namespace ApexSenseBridgeTray.Services
                 isStarting = true;
                 stopAfterStart = false;
                 activeGameTitle = gameTitle;
+                settingsKeyTitle = gameTitle;
+                settingsKey = key;
                 activeProfile = profileName + (apexProfileSlot > 0 ? " / APEX " + apexProfileSlot : "");
                 lastReason = null;
                 failed = false;
@@ -416,7 +438,7 @@ namespace ApexSenseBridgeTray.Services
                     return false;
                 }
 
-                var args = BuildArguments(profileName, settings, apexProfileSlot, gameTitle) +
+                var args = BuildArguments(profileName, settings, apexProfileSlot, SettingsKeyFor(gameTitle)) +
                     ControllerSelection.DeviceIndexArgument(settings != null ? settings.SelectedControllerKey : null);
                 RaiseLogMessage(string.Format("Starting bridge: {0} {1}", enginePath, args));
 

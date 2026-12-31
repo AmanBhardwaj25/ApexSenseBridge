@@ -131,6 +131,18 @@
     <Compile Include="Models\SupportedGame.cs" />
     <Compile Include="Models\TraySettings.cs" />
     <Compile Include="Models\BackButtonMapping.cs" />
+    <Compile Include="Models\CustomApp.cs" />
+    <Compile Include="Services\CustomAppRules.cs" />
+    <Compile Include="Services\CustomAppPrivacy.cs" />
+    <Compile Include="Services\ForegroundTargetResolver.cs" />
+    <Compile Include="Services\ForegroundTrackingService.cs" />
+    <Compile Include="Services\RunningProgramsService.cs" />
+    <Compile Include="GameListWindow.CustomApps.cs">
+      <DependentUpon>GameListWindow.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="CustomAppWindow.xaml.cs">
+      <DependentUpon>CustomAppWindow.xaml</DependentUpon>
+    </Compile>
     <Compile Include="GameListWindow.BackButtons.cs">
       <DependentUpon>GameListWindow.xaml</DependentUpon>
     </Compile>
@@ -211,6 +223,10 @@
   <ItemGroup>
     <None Include="App.config" />
     <Page Include="ControllerPickerWindow.xaml">
+      <Generator>MSBuild:Compile</Generator>
+      <SubType>Designer</SubType>
+    </Page>
+    <Page Include="CustomAppWindow.xaml">
       <Generator>MSBuild:Compile</Generator>
       <SubType>Designer</SubType>
     </Page>

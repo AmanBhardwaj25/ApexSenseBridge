@@ -1,6 +1,7 @@
 using ApexSenseBridgeTray.Common;
 using ApexSenseBridgeTray.Models;
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
@@ -22,6 +23,7 @@ namespace ApexSenseBridgeTray
         private bool updatingBackButtons;
         // Focus-ring row: -1 outside the section, then one per button, then "Clear all".
         private int backButtonNavIndex = -1;
+        private FrameworkElement backButtonNavElement;
         // A dropdown opened from the controller saves only once the choice is confirmed.
         private ComboBox browsingBackButton;
         private int browsingBackButtonStart;
@@ -79,7 +81,7 @@ namespace ApexSenseBridgeTray
             if (sameGame && backButtonCombos.Any(combo => combo.IsDropDownOpen)) return;
             if (!sameGame) LeaveBackButtonNavigation(false);
             backButtonGame = game.Normalized;
-            backButtonTitle = game.Title;
+            backButtonTitle = game.SettingsTitle;
 
             var mapping = settings.GetBackButtonMapping(game.Normalized) ?? new BackButtonMapping();
             var options = BackButtonMapping.ActionNames.Select(action => new BackButtonOption
@@ -145,20 +147,25 @@ namespace ApexSenseBridgeTray
 
         // ── Controller and arrow-key navigation ──
         // Right enters the section when it has nothing else to do there: the APEX
-        // profile selector is locked, which includes every APEX 4.
+        // profile selector is locked, which includes every APEX 4. On a custom
+        // entry it always enters, starting with the entry's own controls.
 
-        private FrameworkElement BackButtonNavElement(int index)
+        private List<FrameworkElement> BackButtonNavElements()
         {
-            return index < backButtonCombos.Length ? (FrameworkElement)backButtonCombos[index] : BtnClearBackButtons;
+            var elements = CustomNavElements().ToList();
+            elements.AddRange(backButtonCombos);
+            elements.Add(BtnClearBackButtons);
+            return elements;
         }
 
         private void SetBackButtonNav(int index)
         {
-            if (backButtonNavIndex >= 0) ClearElementHighlight(BackButtonNavElement(backButtonNavIndex));
-            backButtonNavIndex = Math.Max(0, Math.Min(backButtonCombos.Length, index));
-            var element = BackButtonNavElement(backButtonNavIndex);
-            ApplyHighlight(element);
-            ScrollElementIntoView(ScrollDetail, element);
+            var elements = BackButtonNavElements();
+            if (backButtonNavElement != null) ClearElementHighlight(backButtonNavElement);
+            backButtonNavIndex = Math.Max(0, Math.Min(elements.Count - 1, index));
+            backButtonNavElement = elements[backButtonNavIndex];
+            ApplyHighlight(backButtonNavElement);
+            ScrollElementIntoView(ScrollDetail, backButtonNavElement);
         }
 
         // save: keep the value shown in a dropdown the controller still has open.
@@ -172,7 +179,8 @@ namespace ApexSenseBridgeTray
                 open.IsDropDownOpen = false;
             }
             if (backButtonNavIndex < 0) return;
-            ClearElementHighlight(BackButtonNavElement(backButtonNavIndex));
+            ClearElementHighlight(backButtonNavElement);
+            backButtonNavElement = null;
             backButtonNavIndex = -1;
         }
 
@@ -199,7 +207,8 @@ namespace ApexSenseBridgeTray
         private bool TryBackButtonRight()
         {
             if (InBackButtonSection()) return true;
-            if (currentTabIndex != 1 || SelectedGame == null || !IsApexProfileLocked() || backButtonCombos == null)
+            if (currentTabIndex != 1 || SelectedGame == null || backButtonCombos == null ||
+                (!SelectedGame.IsCustom && !IsApexProfileLocked()))
                 return false;
             SetBackButtonNav(0);
             return true;
@@ -232,12 +241,34 @@ namespace ApexSenseBridgeTray
         private bool TryActivateBackButton()
         {
             if (!InBackButtonSection()) return false;
-            if (backButtonNavIndex == backButtonCombos.Length)
+            if (backButtonNavElement == BtnClearBackButtons)
             {
                 OnClearBackButtonsClick(BtnClearBackButtons, null);
                 return true;
             }
-            var combo = backButtonCombos[backButtonNavIndex];
+            if (backButtonNavElement == RowCustomBridge)
+            {
+                ToggleCustomBridge();
+                return true;
+            }
+            if (backButtonNavElement == RowCustomDefault)
+            {
+                ToggleCustomDefault();
+                return true;
+            }
+            var button = backButtonNavElement as Button;
+            if (button != null)
+            {
+                button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                // Removing swaps in the confirmation and back. The focus starts on
+                // "Cancel", so that pressing twice never removes.
+                var next = button == BtnCustomRemove ? BtnCustomRemoveNo
+                    : button == BtnCustomRemoveNo ? BtnCustomRemove : null;
+                if (next != null && backButtonNavIndex >= 0)
+                    SetBackButtonNav(BackButtonNavElements().IndexOf(next));
+                return true;
+            }
+            var combo = (ComboBox)backButtonNavElement;
             if (browsingBackButton == null)
             {
                 browsingBackButton = combo;

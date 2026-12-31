@@ -73,6 +73,10 @@ internal static class TrayLearningTests
             TestAudioRoutingSettings();
             TestStickTouchpadSettings();
             TestBackButtonMappings();
+            TestCustomAppStorageAndRules();
+            TestCustomAppDetection();
+            TestForegroundTracking();
+            TestDefaultEntryAndLaunchers();
             TestWidgetControlService();
             TestWidgetControlServer();
             TestWidgetPackageLocator();
@@ -1275,6 +1279,294 @@ internal static class TrayLearningTests
             Assert(injected.ToRearMap() == string.Empty, "An invalid action was emitted: " + value);
         }
         Assert(new TraySettings().GameBackButtons.Count == 0, "New settings start with mappings.");
+    }
+
+    private static string SaveCustom(TraySettings settings, string id, string name, bool startBridge, params string[] paths)
+    {
+        string detail;
+        var error = settings.TrySaveCustomApp(ref id,
+            new CustomApp { Name = name, StartBridge = startBridge, Executables = paths.ToList() }, out detail);
+        Assert(error == null, "A valid custom entry was rejected: " + error + " " + detail);
+        return id;
+    }
+
+    private static string SaveError(TraySettings settings, string name, string path, out string detail)
+    {
+        string id = null;
+        return settings.TrySaveCustomApp(ref id,
+            new CustomApp { Name = name, Executables = new List<string> { path } }, out detail);
+    }
+
+    private static void TestCustomAppStorageAndRules()
+    {
+        var serializer = new System.Web.Script.Serialization.JavaScriptSerializer();
+        const string path = @"C:\Fake\Tool\Tool.exe";
+        const string second = @"C:\Fake\Tool\Helper.exe";
+        var settings = new TraySettings();
+        int changes = 0;
+        settings.CustomAppsChanged += () => changes++;
+        var id = SaveCustom(settings, null, "  My Tool ", true, path, second, path.ToUpperInvariant());
+        Assert(id.StartsWith(CustomApp.IdPrefix, StringComparison.Ordinal) && changes == 1, "A new entry got no stable ID.");
+
+        var restored = serializer.Deserialize<TraySettings>(serializer.Serialize(settings));
+        var app = restored.GetCustomApp(id);
+        Assert(app != null && app.Name == "My Tool" && app.StartBridge && app.Executables.SequenceEqual(new[] { path, second }),
+            "A custom entry did not survive a storage round trip.");
+        CustomGame found;
+        Assert(restored.TryGetCustomGame(second.ToLowerInvariant(), out found) && found.Normalized == id && found.Title == "My Tool",
+            "Executable lookup must ignore case.");
+        Assert(!restored.TryGetCustomGame(@"C:\Other\Tool.exe", out found) && !restored.TryGetCustomGame("Tool.exe", out found),
+            "Only the exact full path belongs to an entry.");
+        SaveCustom(restored, id, "Renamed", false, path);
+        Assert(restored.GetCustomGames().Count == 1 && restored.GetCustomApp(id).Name == "Renamed" &&
+               !restored.GetCustomApp(id).StartBridge, "Editing did not keep the ID.");
+        Assert(!new CustomApp().StartBridge, "The bridge switch must default to off.");
+
+        // Settings written before this feature, and damaged values.
+        var old = serializer.Deserialize<TraySettings>("{\"AutoDetectGames\":false,\"ExcludedGames\":[\"a\"]}");
+        Assert(old.GetCustomGames().Count == 0 && !old.AutoDetectGames && old.ExcludedGames.Count == 1,
+            "Old settings did not load unchanged.");
+        foreach (var broken in new[] { "\"text\"", "7", "[1,2]", "null", "{}" })
+        {
+            var damaged = serializer.Deserialize<TraySettings>("{\"AutoDetectGames\":false,\"CustomApps\":" + broken + "}");
+            Assert(damaged.GetCustomGames().Count == 0 && !damaged.AutoDetectGames, "Invalid data broke loading: " + broken);
+        }
+        var mixed = serializer.Deserialize<TraySettings>(
+            "{\"CustomApps\":{\"alphagame\":{\"Name\":\"Hijack\",\"Executables\":[\"C:\\\\a\\\\a.exe\"]},\"custom-null\":null," +
+            "\"custom-text\":\"x\",\"custom-nopath\":{\"Name\":\"n\",\"Executables\":\"C:\\\\a\\\\b.exe\"}," +
+            "\"custom-ok\":{\"Executables\":[5,\"relative.exe\",\"C:\\\\a\\\\ok.exe\",\"C:\\\\a\\\\doc.txt\"],\"StartBridge\":\"yes\"}}}");
+        var games = mixed.GetCustomGames();
+        Assert(games.Count == 1 && games[0].Normalized == "custom-ok" && games[0].Title == "ok" && !games[0].StartBridge &&
+               games[0].Executables.SequenceEqual(new[] { @"C:\a\ok.exe" }), "Invalid entries were not dropped.");
+
+        // One executable, one owner.
+        string detail;
+        Assert(SaveError(restored, "Other", path.ToUpperInvariant(), out detail) == "Loc_CustomErrorConflict" && detail == "Renamed",
+            "A second entry took an owned executable.");
+        restored.SetGameExecutable("alphagame", @"C:\Fake\Alpha\Alpha.exe");
+        Assert(SaveError(restored, "Other", @"c:\fake\alpha\ALPHA.exe", out detail) == "Loc_CustomErrorConflict" && detail == "alphagame",
+            "A custom entry took a game's associated executable.");
+        Assert(SaveError(restored, " ", @"C:\x\x.exe", out detail) == "Loc_CustomErrorName", "A nameless entry was saved.");
+        string none = null;
+        Assert(restored.TrySaveCustomApp(ref none, new CustomApp { Name = "Empty" }, out detail) == "Loc_CustomErrorNoExecutable" && none == null,
+            "An entry without a program was saved.");
+
+        var refused = new Dictionary<string, string>
+        {
+            { @"C:\Windows\explorer.exe", "Loc_CustomErrorSystem" }, { @"C:\Windows\System32\svchost.exe", "Loc_CustomErrorSystem" },
+            { @"C:\Windows\System32\cmd.exe", "Loc_CustomErrorSystem" }, { @"C:\Windows\System32\dwm.exe", "Loc_CustomErrorSystem" },
+            { @"C:\ASB\ApexSenseBridge.exe", "Loc_CustomErrorSelf" }, { @"C:\ASB\ApexSenseBridgeTray.exe", "Loc_CustomErrorSelf" },
+            { @"C:\ASB\viiper.exe", "Loc_CustomErrorSelf" }, { @"C:\x\readme.txt", "Loc_CustomErrorNotExe" }, { "game.exe", "Loc_CustomErrorNotExe" }
+        };
+        foreach (var item in refused)
+            Assert(SaveError(restored, "x", item.Key, out detail) == item.Value, "Wrong refusal for " + item.Key);
+        Assert(restored.GetCustomGames().Count == 1, "A refused save changed the entries.");
+
+        // Removal takes the entry's own settings with it.
+        var mapping = new BackButtonMapping();
+        mapping.SetAction("M1", "Cross");
+        restored.SetBackButtonMapping(id, null, mapping);
+        restored.SetGameTuning(id, null, new GameTuning { TriggerStrengthPercent = 10 });
+        restored.SetApexProfileSlot(id, 2);
+        restored.RemoveCustomApp(id);
+        Assert(restored.GetCustomGames().Count == 0 && restored.GetBackButtonMapping(id) == null &&
+               restored.GetGameTuning(id) == null && restored.GetApexProfileSlot(id) == 0, "Removal left settings behind.");
+
+        // Names and paths stay out of report text, and logs use the ID.
+        var secret = SaveCustom(restored, null, "Secret Diary", true, @"C:\Private\SecretDiary\diary99.exe");
+        var redacted = CustomAppPrivacy.Redact(
+            @"Active game: secret diary at C:\Private\SecretDiary\diary99.exe (diary99)", restored);
+        Assert(redacted == "Active game: <custom-app> at <custom-app> (<custom-app>)", "Report text kept custom data: " + redacted);
+        Assert(CustomAppPrivacy.Redact("diary999 and prediary99", restored) == "diary999 and prediary99",
+            "Redaction must not cut into longer words.");
+        CustomGame hidden;
+        restored.TryGetCustomGame(@"C:\Private\SecretDiary\diary99.exe", out hidden);
+        Assert(CustomAppPrivacy.LogName(hidden) == "custom entry " + secret &&
+               CustomAppPrivacy.LogPath(hidden, hidden.Executables[0]) == "<custom-app>", "Logs would name the entry.");
+    }
+
+    private static void TestCustomAppDetection()
+    {
+        var executable = Assembly.GetExecutingAssembly().Location;
+        var catalog = CreateGameList("{\"games\":[" +
+            "{\"title\":\"Alpha Game\",\"normalized\":\"alphagame\",\"profile\":\"standard\",\"adaptiveTriggers\":true,\"executables\":[\"alpha.exe\"]}]}");
+        const string alphaPath = @"C:\Fake\Alpha Game\Alpha.exe";
+        var flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        var check = typeof(ProcessMonitorService).GetMethod("CheckCandidateProcess", flags);
+
+        // entry: null = no custom entry, otherwise the state of its bridge switch.
+        foreach (var entry in new bool?[] { null, false, true })
+        {
+            var settings = new TraySettings();
+            string id = null;
+            if (entry.HasValue)
+            {
+                // Same name as the catalogue game: their settings must stay apart.
+                id = SaveCustom(settings, null, "Alpha Game", entry.Value, alphaPath);
+                var own = new BackButtonMapping();
+                own.SetAction("M2", "PS");
+                settings.SetBackButtonMapping(id, null, own);
+            }
+            var catalogueMapping = new BackButtonMapping();
+            catalogueMapping.SetAction("M1", "R1");
+            settings.SetBackButtonMapping("alphagame", "Alpha Game", catalogueMapping);
+
+            int launchAttempts = 0, detections = 0;
+            string started = null;
+            SupportedGame detected = null;
+            var manager = new EngineSessionManager(() => { launchAttempts++; return executable; },
+                "Local\\ASB.CustomTest." + Guid.NewGuid().ToString("N"), () => false);
+            manager.LogMessage += message => { if (message.StartsWith("Starting bridge:", StringComparison.Ordinal)) started = message; };
+            try
+            {
+                using (var monitor = new ProcessMonitorService(catalog, manager, null, settings, false))
+                {
+                    monitor.GameDetected += (game, path) => { detections++; detected = game; };
+                    check.Invoke(monitor, new object[] { 8701u, "Alpha.exe", alphaPath, 0L, null, "poll", false });
+                    var owner = monitor.FindExecutableOwner(alphaPath);
+                    if (entry == false)
+                    {
+                        Assert(launchAttempts == 0 && detections == 0 && !manager.IsSessionActive && manager.LastReason == null,
+                            "An entry with the switch off started or refused the bridge.");
+                        Assert(owner is CustomGame, "A switched-off entry must still own its window.");
+                    }
+                    else if (entry == true)
+                    {
+                        Assert(launchAttempts == 1 && detections == 1 && manager.IsSessionActive && detected is CustomGame &&
+                               detected.Normalized == id && owner is CustomGame, "The custom entry did not win over the catalogue game.");
+                        Assert(started != null && started.Contains(" --rear-map M2=PS") && !started.Contains("M1=R1"),
+                            "The bridge start did not use the entry's back buttons: " + started);
+                        Assert(manager.SettingsKeyFor("Alpha Game") == id && manager.ActiveGameTitle == "Alpha Game",
+                            "The session lost the entry's settings key.");
+                    }
+                    else
+                    {
+                        Assert(launchAttempts == 1 && manager.IsSessionActive && detected != null && !(detected is CustomGame) &&
+                               detected.Normalized == "alphagame" && !(owner is CustomGame),
+                            "Without custom entries the catalogue game must be detected as before.");
+                        Assert(started != null && started.Contains(" --rear-map M1=R1") &&
+                               manager.SettingsKeyFor("Alpha Game") == "Alpha Game", "The catalogue session changed.");
+                    }
+                    manager.StopSession("Test stop");
+                }
+            }
+            finally { manager.Dispose(); }
+        }
+    }
+
+    private static void TestForegroundTracking()
+    {
+        var settings = new TraySettings();
+        const string toolPath = @"C:\Fake\Tool\Tool.exe";
+        var id = SaveCustom(settings, null, "Tool", false, toolPath);
+        Func<string, SupportedGame> find = path =>
+        {
+            CustomGame custom;
+            if (settings.TryGetCustomGame(path, out custom)) return custom;
+            return path.EndsWith("Alpha.exe", StringComparison.Ordinal)
+                ? new SupportedGame { Title = "Alpha Game", Normalized = "alphagame" } : null;
+        };
+        var tool = ForegroundTargetResolver.Resolve(toolPath, find);
+        var alpha = ForegroundTargetResolver.Resolve(@"C:\Games\Alpha.exe", find);
+        Assert(tool.IsCustom && tool.Id == id && !alpha.IsCustom && alpha.Id == "alphagame", "Wrong foreground owner.");
+        Assert(ForegroundTargetResolver.Resolve(null, find) == null &&
+               ForegroundTargetResolver.Resolve(@"C:\Other\Other.exe", find) == null &&
+               ForegroundTargetResolver.Resolve(@"C:\Windows\explorer.exe", path => { throw new InvalidOperationException(); }) == null,
+            "Unknown, unopenable and shell windows must have no owner.");
+        Assert(ForegroundTarget.Same(tool, ForegroundTargetResolver.Resolve(toolPath, find)) &&
+               !ForegroundTarget.Same(tool, alpha) && !ForegroundTarget.Same(tool, null) && ForegroundTarget.Same(null, null),
+            "Target comparison is wrong.");
+
+        Assert(ForegroundTargetResolver.IsIgnored(10, 10, "x", toolPath) && ForegroundTargetResolver.IsIgnored(0, 10, "x", null) &&
+               ForegroundTargetResolver.IsIgnored(11, 10, "XamlExplorerHostIslandWindow", @"C:\Windows\explorer.exe") &&
+               ForegroundTargetResolver.IsIgnored(11, 10, "Shell_TrayWnd", null) &&
+               ForegroundTargetResolver.IsIgnored(11, 10, "x", @"C:\Windows\SearchHost.exe") &&
+               !ForegroundTargetResolver.IsIgnored(11, 10, "Chrome_WidgetWin_1", toolPath) &&
+               !ForegroundTargetResolver.IsIgnored(11, 10, "Progman", @"C:\Windows\explorer.exe") &&
+               !ForegroundTargetResolver.IsIgnored(11, 10, "x", null), "Wrong windows are ignored.");
+
+        var debouncer = new ForegroundDebouncer<int>(TimeSpan.FromMilliseconds(300));
+        var start = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        int value;
+        Assert(!debouncer.TryTake(start, out value) && debouncer.Remaining(start) == null, "An idle debouncer produced a value.");
+        debouncer.Push(1, start);
+        debouncer.Push(2, start.AddMilliseconds(200));
+        Assert(!debouncer.TryTake(start.AddMilliseconds(400), out value) &&
+               debouncer.Remaining(start.AddMilliseconds(400)) == TimeSpan.FromMilliseconds(100),
+            "A quick Alt+Tab was not absorbed.");
+        Assert(debouncer.TryTake(start.AddMilliseconds(500), out value) && value == 2 &&
+               !debouncer.TryTake(start.AddMilliseconds(900), out value), "The settled window was not taken once.");
+    }
+
+    private static void TestDefaultEntryAndLaunchers()
+    {
+        var serializer = new System.Web.Script.Serialization.JavaScriptSerializer();
+        const string playnite = @"C:\Fake\Playnite\Playnite.DesktopApp.exe";
+        const string fullscreen = @"C:\Fake\Playnite\Playnite.FullscreenApp.exe";
+        const string steam = @"C:\Fake\Steam\steam.exe";
+        const string toolPath = @"C:\Fake\Tool\Tool.exe";
+        const string gamePath = @"C:\Fake\Steam\steamapps\common\Alpha Game\Alpha.exe";
+        var settings = new TraySettings();
+
+        // Launchers can be added, but never start the bridge.
+        var launcher = SaveCustom(settings, null, "Playnite", true, playnite, fullscreen);
+        SaveCustom(settings, null, "Steam", true, steam);
+        Assert(!settings.GetCustomApp(launcher).StartBridge, "A launcher entry kept its bridge switch on.");
+        var forced = serializer.Deserialize<TraySettings>("{\"CustomApps\":{\"custom-x\":{\"Name\":\"S\",\"StartBridge\":true," +
+            "\"Executables\":[\"C:\\\\s\\\\steam.exe\"]}}}");
+        Assert(!forced.GetCustomGames()[0].StartBridge, "An edited settings file switched a launcher on.");
+        Assert(PlatformClientProcessFilter.IsExcluded(playnite), "Detection must keep ignoring launchers.");
+
+        var tool = SaveCustom(settings, null, "Tool", false, toolPath);
+        Assert(settings.GetDefaultCustomGame() == null, "An entry was the default without being marked.");
+        settings.SetDefaultCustomApp(tool, true);
+        settings.SetDefaultCustomApp(launcher, true);
+        Assert(settings.DefaultCustomAppId == launcher, "Only one entry can be the default.");
+        settings.SetDefaultCustomApp(tool, false);
+        Assert(settings.DefaultCustomAppId == launcher, "Unmarking another entry cleared the default.");
+        var restored = serializer.Deserialize<TraySettings>(serializer.Serialize(settings));
+        Assert(restored.DefaultCustomAppId == launcher, "The default entry was not stored.");
+        foreach (var broken in new[] { "7", "{}", "[1]", "\"custom-gone\"" })
+        {
+            var damaged = serializer.Deserialize<TraySettings>("{\"AutoDetectGames\":false,\"DefaultCustomApp\":" + broken + "}");
+            Assert(damaged.GetDefaultCustomGame() == null && !damaged.AutoDetectGames, "Invalid default broke loading: " + broken);
+        }
+
+        var catalog = CreateGameList("{\"games\":[{\"title\":\"Alpha Game\",\"normalized\":\"alphagame\"," +
+            "\"profile\":\"standard\",\"adaptiveTriggers\":true}]}");
+        settings.SetGameExecutable("alphagame", gamePath);
+        var executable = Assembly.GetExecutingAssembly().Location;
+        int launchAttempts = 0;
+        var manager = new EngineSessionManager(() => { launchAttempts++; return executable; },
+            "Local\\ASB.LauncherTest." + Guid.NewGuid().ToString("N"), () => false);
+        try
+        {
+            using (var monitor = new ProcessMonitorService(catalog, manager, null, settings, false))
+            {
+                Func<string, ForegroundTarget> focus = path => ForegroundTargetResolver.Resolve(
+                    path, monitor.FindExecutableOwner, settings.GetDefaultCustomGame);
+                Assert(focus(gamePath).Id == "alphagame" && focus(toolPath).Id == tool && focus(fullscreen).Id == launcher,
+                    "A focused app's own match must come first.");
+                Assert(focus(@"C:\Fake\Other\Other.exe").Id == launcher && focus(@"C:\Windows\explorer.exe").Id == launcher &&
+                       focus(null).Id == launcher, "The default entry did not apply to an unknown window.");
+
+                var check = typeof(ProcessMonitorService).GetMethod("CheckCandidateProcess",
+                    BindingFlags.Instance | BindingFlags.NonPublic);
+                check.Invoke(monitor, new object[] { 8801u, "steam.exe", steam, 0L, null, "poll", false });
+                check.Invoke(monitor, new object[] { 8802u, "Playnite.DesktopApp.exe", playnite, 0L, null, "poll", false });
+                Assert(launchAttempts == 0 && !manager.IsSessionActive, "A launcher entry started the bridge.");
+                check.Invoke(monitor, new object[] { 8803u, "Alpha.exe", gamePath, 0L, null, "poll", false });
+                Assert(launchAttempts == 1 && manager.ActiveGameTitle == "Alpha Game",
+                    "A game started from a launcher was not detected.");
+                manager.StopSession("Test stop");
+
+                settings.RemoveCustomApp(launcher);
+                Assert(settings.DefaultCustomAppId == null && settings.DefaultCustomApp == null &&
+                       focus(@"C:\Fake\Other\Other.exe") == null && focus(playnite) == null,
+                    "Removing the default entry did not clear it.");
+            }
+        }
+        finally { manager.Dispose(); }
     }
 
     private static void TestStickTouchpadSettings()

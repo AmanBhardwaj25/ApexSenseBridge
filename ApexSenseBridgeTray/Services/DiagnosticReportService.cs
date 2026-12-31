@@ -131,6 +131,8 @@ namespace ApexSenseBridgeTray.Services
         private static string SanitizeLogText(string text)
         {
             if (string.IsNullOrEmpty(text)) return text;
+            // Before user folders are replaced, which would hide part of a custom path.
+            text = CustomAppPrivacy.Redact(text);
             string user = Environment.UserName;
             if (!string.IsNullOrEmpty(user) && user.Length >= 3) text = ReplaceIgnoreCase(text, user, "<user>");
             text = ReplaceIgnoreCase(text, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "%USERPROFILE%");
@@ -518,7 +520,7 @@ namespace ApexSenseBridgeTray.Services
 
         private static string Sanitize(string value, int maximumLength)
         {
-            string safe = value ?? string.Empty;
+            string safe = CustomAppPrivacy.Redact(value ?? string.Empty);
             safe = ReplaceIgnoreCase(safe, Environment.UserName, "<user>");
             safe = ReplaceIgnoreCase(safe, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "%USERPROFILE%");
             safe = ReplaceIgnoreCase(safe, Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "%LOCALAPPDATA%");
