@@ -125,7 +125,12 @@ private:
     void endSwitcher();
     void sendSwitcherKeys();
     void pressKey(std::uint16_t code, bool down);
-    [[nodiscard]] bool couldShortcut(unsigned source, std::uint32_t down) const noexcept;
+    // pressed: sources going down in this step.
+    [[nodiscard]] bool couldShortcut(unsigned source, std::uint32_t down,
+                                     std::uint32_t pressed) const noexcept;
+    // False when one of the other buttons in set went down before a back button.
+    [[nodiscard]] bool backsCameFirst(std::uint32_t members, std::uint32_t set) const noexcept;
+    void findBackShortcuts() noexcept;
     void fireEntry(std::size_t control, bool held, Clock::time_point now);
     void releaseApplied(Clock::time_point now);
     void releaseLatches() noexcept;
@@ -173,6 +178,11 @@ private:
     std::uint32_t blocked_ = 0;
     std::uint32_t pending_ = 0;  // waiting for a shortcut window
     std::uint32_t consumed_ = 0; // used by a shortcut that fired
+    // For shortcuts of back buttons (M1-M4) together with other buttons:
+    std::uint32_t freeBack_ = 0;    // back members with no mapping of their own
+    std::uint32_t backPartners_ = 0; // other members of those with a back button
+    std::uint32_t releasing_ = 0;    // let go in this step
+    std::array<std::uint32_t, kSourceCount> backAtPress_{};
     bool stopped_ = false;
     bool stopHeld_ = false;
     bool stopFired_ = false;

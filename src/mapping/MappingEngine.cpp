@@ -21,6 +21,13 @@ constexpr std::chrono::milliseconds ms(std::uint32_t value) noexcept {
     return std::chrono::milliseconds(value);
 }
 
+constexpr std::uint32_t kBackSources = sourceBit(source::kM1) | sourceBit(source::kM1 + 1) |
+                                       sourceBit(source::kM1 + 2) | sourceBit(source::kM1 + 3);
+
+constexpr bool mixesBackAndOther(std::uint32_t members) noexcept {
+    return (members & kBackSources) != 0 && (members & ~kBackSources) != 0;
+}
+
 } // namespace
 
 void MappingEngine::setProfile(std::shared_ptr<const Profile> profile) {
@@ -29,6 +36,7 @@ void MappingEngine::setProfile(std::shared_ptr<const Profile> profile) {
     if (profile) stopped_ = false;
     profile_ = std::move(profile);
     controls_.assign(profile_ ? profile_->controls.size() : 0, ControlState{});
+    findBackShortcuts();
     blocked_ = stopped_ ? 0
         : (blocked_ | (lastDown_ & (oldManaged | (profile_ ? profile_->managed : 0))));
     previous_ = lastDown_ & ~blocked_;
@@ -103,14 +111,17 @@ void MappingEngine::step(std::uint32_t down, Clock::time_point now, const Sticks
     // Timers that ran out before these events.
     for (std::size_t i = 0; i < controls_.size(); ++i) update(i, now);
 
+    releasing_ = released;
     for (auto rest = released; rest != 0; rest &= rest - 1) {
         releaseSource(static_cast<unsigned>(std::countr_zero(rest)), now);
     }
+    releasing_ = 0;
     for (auto rest = pressed; rest != 0; rest &= rest - 1) {
         const auto source = static_cast<unsigned>(std::countr_zero(rest));
         // Its own mapping arrives by modeTap().
         if (sourceBit(source) == profile_->modeBit) continue;
-        if (couldShortcut(source, current)) {
+        backAtPress_[source] = current & kBackSources;
+        if (couldShortcut(source, current, pressed)) {
             pending_ |= sourceBit(source);
             pendingSince_[source] = now;
         } else {
@@ -125,6 +136,11 @@ void MappingEngine::step(std::uint32_t down, Clock::time_point now, const Sticks
             commitPending(source, now);
         }
     }
+    // A back button was let go or acted on its own: nothing left to wait for.
+    for (auto rest = pending_ & backPartners_; rest != 0; rest &= rest - 1) {
+        const auto source = static_cast<unsigned>(std::countr_zero(rest));
+        if (!couldShortcut(source, current, 0)) commitPending(source, now);
+    }
 
     for (std::size_t i = 0; i < controls_.size(); ++i) update(i, now);
     if (menuRequest_) {
@@ -138,16 +154,58 @@ void MappingEngine::step(std::uint32_t down, Clock::time_point now, const Sticks
 }
 
 // A press waits only for shortcuts it can still complete: one with the mode
-// button needs that button down already.
-bool MappingEngine::couldShortcut(unsigned source, std::uint32_t down) const noexcept {
+// button needs that button down already, and another button needs every back
+// button down and still usable.
+bool MappingEngine::couldShortcut(unsigned source, std::uint32_t down,
+                                  std::uint32_t pressed) const noexcept {
     const auto bit = sourceBit(source);
     if ((profile_->shortcutMembers & bit) == 0) return false;
     const auto mode = profile_->modeBit;
     for (std::size_t i = kSourceCount; i < profile_->entryBase; ++i) {
         const auto members = profile_->controls[i].members;
-        if ((members & bit) != 0 && ((members & mode) == 0 || (down & mode) != 0)) return true;
+        if ((members & bit) == 0 || ((members & mode) != 0 && (down & mode) == 0)) continue;
+        const auto backs = members & kBackSources & ~mode;
+        if ((bit & kBackSources) == 0 && backs != 0) {
+            const auto others = members & ~kBackSources & down & ~bit;
+            if ((down & backs) != backs || (backs & ~(freeBack_ | pending_ | pressed)) != 0 ||
+                (others & ~(pending_ | pressed)) != 0 ||
+                !backsCameFirst(members, others & pending_)) {
+                continue;
+            }
+        }
+        return true;
     }
     return false;
+}
+
+bool MappingEngine::backsCameFirst(std::uint32_t members, std::uint32_t set) const noexcept {
+    const auto backs = members & kBackSources & ~profile_->modeBit;
+    for (auto rest = members & set & ~kBackSources; rest != 0; rest &= rest - 1) {
+        if ((backs & ~backAtPress_[static_cast<unsigned>(std::countr_zero(rest))]) != 0) {
+            return false;
+        }
+    }
+    return true;
+}
+
+void MappingEngine::findBackShortcuts() noexcept {
+    freeBack_ = backPartners_ = 0;
+    if (!profile_) return;
+    for (std::size_t i = kSourceCount; i < profile_->entryBase; ++i) {
+        const auto members = profile_->controls[i].members;
+        if (!mixesBackAndOther(members)) continue;
+        const auto backs = members & kBackSources & ~profile_->modeBit;
+        if (backs == 0) continue;
+        backPartners_ |= members & ~kBackSources;
+        for (auto rest = backs; rest != 0; rest &= rest - 1) {
+            const auto source = static_cast<unsigned>(std::countr_zero(rest));
+            bool mapped = false;
+            for (const auto& binding : profile_->controls[source].bindings) {
+                mapped = mapped || (binding.present && binding.action.kind != ActionKind::None);
+            }
+            if (!mapped) freeBack_ |= sourceBit(source);
+        }
+    }
 }
 
 void MappingEngine::setOverlay(bool on) {
@@ -331,7 +389,9 @@ void MappingEngine::commitPending(unsigned source, Clock::time_point now) {
 void MappingEngine::releaseSource(unsigned source, Clock::time_point now) {
     const auto bit = sourceBit(source);
     // A quick shortcut can end before its window does.
-    if ((pending_ & bit) != 0) resolveShortcuts(now, true);
+    if ((pending_ & bit) != 0 || ((freeBack_ & bit) != 0 && (pending_ & backPartners_) != 0)) {
+        resolveShortcuts(now, true);
+    }
     if ((consumed_ & bit) != 0) {
         consumed_ &= ~bit;
         for (std::size_t i = kSourceCount; i < profile_->entryBase; ++i) {
@@ -352,16 +412,23 @@ void MappingEngine::resolveShortcuts(Clock::time_point now, bool force) {
     const auto window = ms(profile_->timing.shortcutMs);
     const auto mode = profile_->modeBit;
     for (;;) {
-        // A held mode button counts for any length of time.
-        const auto ready = pending_ | (previous_ & mode);
+        // A held mode button counts for any length of time, and so does a free
+        // back button in a shortcut with other buttons.
+        const auto readyFor = [&](std::uint32_t members) {
+            auto ready = pending_ | (previous_ & mode);
+            if (mixesBackAndOther(members)) ready |= (previous_ | releasing_) & freeBack_;
+            return ready;
+        };
         std::size_t best = 0;
         Clock::time_point bestFirst{}, bestLast{};
         for (std::size_t i = kSourceCount; i < profile_->entryBase; ++i) {
             const auto members = profile_->controls[i].members;
-            if ((ready & members) != members) continue;
+            if ((readyFor(members) & members) != members) continue;
+            if (!backsCameFirst(members, members)) continue;
+            const auto anyTime = mode | (mixesBackAndOther(members) ? freeBack_ : 0U);
             auto first = Clock::time_point::max();
             auto last = Clock::time_point::min();
-            for (auto rest = members & ~mode; rest != 0; rest &= rest - 1) {
+            for (auto rest = members & ~anyTime; rest != 0; rest &= rest - 1) {
                 const auto at = pendingSince_[static_cast<unsigned>(std::countr_zero(rest))];
                 if (at < first) first = at;
                 if (at > last) last = at;
@@ -382,7 +449,8 @@ void MappingEngine::resolveShortcuts(Clock::time_point now, bool force) {
                 const auto longer = profile_->controls[i].members;
                 if (longer != members && (longer & members) == members &&
                     ((longer & mode) == 0 || (previous_ & mode) != 0) &&
-                    ((longer & ~members) & (previous_ | blocked_) & ~ready) == 0) {
+                    ((longer & ~members) & (previous_ | blocked_) & ~readyFor(longer)) == 0 &&
+                    backsCameFirst(longer, pending_)) {
                     return;
                 }
             }

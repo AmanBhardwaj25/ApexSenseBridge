@@ -410,6 +410,228 @@ void releaseAllPaths() {
     assert(rig.sink.idle());
 }
 
+bool shows(const Rig& rig, std::uint16_t buttons) {
+    return rig.output(pressing(buttons)).buttons == buttons;
+}
+
+void backShortcutsDoNotDelay() {
+    Rig rig({"MAP M1+Triangle single key:41"});
+    // M1 up: Triangle acts in the same step.
+    rig.set({"Triangle"});
+    assert(shows(rig, button::kTriangle));
+    // Triangle first, then M1: no shortcut.
+    rig.wait(10ms);
+    rig.set({"Triangle", "M1"});
+    rig.wait(100ms);
+    assert(shows(rig, button::kTriangle) && rig.sink.take().empty());
+    rig.set(0);
+
+    // A free back button counts for any length of time, and again and again.
+    rig.set({"M1"});
+    rig.wait(5000ms);
+    for (int i = 0; i < 3; ++i) {
+        rig.set({"M1", "Triangle"});
+        assert(rig.sink.take() == "+41" && rig.output(pressing(button::kTriangle)).buttons == 0);
+        rig.set({"M1"});
+        assert(rig.sink.take() == "-41");
+    }
+    rig.set(0);
+    assert(rig.sink.take().empty());
+
+    // The same report completes it.
+    rig.set({"M1", "Triangle"});
+    assert(rig.sink.take() == "+41");
+    rig.set(0);
+    assert(rig.sink.take() == "-41");
+
+    // An explicit none is no mapping.
+    Rig none({"MAP M1 single none", "MAP M1+Triangle single key:41"});
+    none.set({"M1"});
+    none.wait(1000ms);
+    none.set({"M1", "Triangle"});
+    assert(none.sink.take() == "+41");
+}
+
+void backShortcutWithItsOwnMapping() {
+    Rig rig({"MAP M1 single key:42", "MAP M1+Triangle single key:41"});
+    rig.set({"M1"});
+    rig.wait(59ms);
+    rig.set({"M1", "Triangle"});
+    assert(rig.sink.take() == "+41");
+    rig.set(0);
+    assert(rig.sink.take() == "-41");
+
+    rig.set({"M1"});
+    rig.wait(61ms);
+    assert(rig.sink.take() == "+42");
+    rig.set({"M1", "Triangle"});
+    assert(shows(rig, button::kTriangle) && rig.sink.take().empty());
+    rig.set(0);
+    assert(rig.sink.take() == "-42");
+
+    // M1 acting on its own ends the wait of a button held for a longer one.
+    Rig longer({"MAP M1 single key:42", "MAP M1+Triangle+Circle single key:43"});
+    longer.set({"M1"});
+    longer.wait(30ms);
+    longer.set({"M1", "Triangle"});
+    assert(longer.output(pressing(button::kTriangle)).buttons == 0);
+    longer.wait(31ms);
+    assert(longer.sink.take() == "+42" && shows(longer, button::kTriangle));
+}
+
+void twoBackShortcuts() {
+    Rig rig({"MAP M1+M2+Triangle single key:41"});
+    rig.set({"M1"});
+    rig.wait(500ms);
+    rig.set({"M1", "Triangle"});
+    assert(shows(rig, button::kTriangle));
+    rig.set({"M1", "M2", "Triangle"}); // M2 came after Triangle
+    rig.wait(100ms);
+    assert(shows(rig, button::kTriangle) && rig.sink.take().empty());
+    rig.set(0);
+
+    rig.set({"M2"});
+    rig.wait(2000ms);
+    rig.set({"M1", "M2"});
+    rig.wait(2000ms);
+    rig.set({"M1", "M2", "Triangle"});
+    assert(rig.sink.take() == "+41");
+    rig.set(0);
+    assert(rig.sink.take() == "-41");
+
+    // One back button free, the other with its own mapping.
+    Rig mixed({"MAP M2 single key:42", "MAP M1+M2+Triangle single key:41"});
+    mixed.set({"M1"});
+    mixed.wait(1000ms);
+    mixed.set({"M1", "M2"});
+    mixed.wait(20ms);
+    mixed.set({"M1", "M2", "Triangle"});
+    assert(mixed.sink.take() == "+41");
+    mixed.set(0);
+    mixed.sink.log.clear();
+    mixed.set({"M1", "M2"});
+    mixed.wait(61ms);
+    mixed.set({"M1", "M2", "Triangle"});
+    assert(mixed.sink.take() == "+42" && shows(mixed, button::kTriangle));
+}
+
+void longerBackShortcuts() {
+    Rig rig({"MAP M1+Triangle single key:41", "MAP M1+M2+Triangle single key:42",
+             "MAP M1+Triangle+Circle single key:43"});
+    rig.set({"M1", "M2"});
+    rig.wait(1000ms);
+    rig.set({"M1", "M2", "Triangle"});
+    rig.wait(60ms);
+    assert(rig.sink.take() == "+42");
+    rig.set(0);
+    rig.sink.log.clear();
+
+    // Waits only for Circle, which can still come.
+    rig.set({"M1"});
+    rig.set({"M1", "Triangle"});
+    rig.wait(59ms);
+    assert(rig.sink.take().empty());
+    rig.wait(2ms);
+    assert(rig.sink.take() == "+41");
+    rig.set(0);
+    rig.sink.log.clear();
+
+    rig.set({"M1", "Triangle"});
+    rig.wait(30ms);
+    rig.set({"M1", "Triangle", "Circle"});
+    assert(rig.sink.take() == "+43");
+    rig.set(0);
+    rig.sink.log.clear();
+
+    // Let go inside the window, in any order: the shorter one still arrives.
+    for (const auto first : {mask({"M1"}), mask({"Triangle"}), mask({})}) {
+        rig.set({"M1"});
+        rig.wait(200ms);
+        rig.set({"M1", "Triangle"});
+        rig.set(first);
+        rig.set(0);
+        rig.wait(100ms);
+        assert(rig.sink.take() == "+41 -41");
+    }
+
+    // A shortcut without back buttons does not wait for one pressed later.
+    Rig plain({"MAP Triangle+Circle single key:41", "MAP M1+Triangle+Circle single key:42"});
+    plain.set({"Triangle", "Circle"});
+    assert(plain.sink.take() == "+41");
+    plain.set({"M1", "Triangle", "Circle"});
+    assert(plain.sink.take().empty());
+    plain.set(0);
+    plain.sink.log.clear();
+    plain.set({"M1"});
+    plain.wait(500ms);
+    plain.set({"M1", "Triangle", "Circle"});
+    assert(plain.sink.take() == "+42");
+
+    // Triangle waiting for Circle does not take a later M1.
+    Rig late({"MAP Triangle+Circle single key:41", "MAP M1+Triangle single key:42"});
+    late.set({"Triangle"});
+    late.wait(10ms);
+    late.set({"Triangle", "M1"});
+    late.wait(100ms);
+    assert(late.sink.take().empty() && shows(late, button::kTriangle));
+
+    // Back-only first, then the longer one with another button.
+    Rig back({"MAP M1+M2 single key:41", "MAP M1+M2+Triangle single key:42"});
+    back.set({"M1", "M2"});
+    back.wait(30ms);
+    back.set({"M1", "M2", "Triangle"});
+    assert(back.sink.take() == "+42");
+}
+
+void backShortcutActivators() {
+    Rig rig({"MAP M1+Triangle double key:41"});
+    rig.set({"M1"});
+    rig.wait(1000ms);
+    rig.set({"M1", "Triangle"});
+    rig.set({"M1"});
+    rig.wait(50ms);
+    rig.set({"M1", "Triangle"});
+    assert(rig.sink.take() == "+41");
+}
+
+// Whatever else happens, a button pressed with the back buttons it needs up
+// reaches the game at once and for as long as it is held.
+void randomBackShortcuts() {
+    Rig rig({"MAP M1+Triangle single key:41", "MAP M1+M2+Cross long key:42", "MAP M3 single key:43",
+             "MAP M3+Circle single key:44", "MAP M1+M4 single key:45"});
+    struct Watched {
+        const char* name;
+        std::uint16_t button;
+        std::uint32_t backs;
+        bool free = false;
+    };
+    std::array<Watched, 3> watched{{{"Triangle", button::kTriangle, mask({"M1"})},
+                                    {"Cross", button::kCross, mask({"M1", "M2"})},
+                                    {"Circle", button::kCircle, mask({"M3"})}}};
+    const auto pool = mask({"Triangle", "Cross", "Circle", "M1", "M2", "M3", "M4"});
+    std::mt19937 random(777);
+    int checked = 0;
+    for (int i = 0; i < 200000; ++i) {
+        const auto before = rig.down;
+        if (random() % 4 == 0) rig.down ^= pool & sourceBit(random() % kSourceCount);
+        rig.now += std::chrono::milliseconds(random() % 30);
+        rig.step();
+        rig.sink.log.clear();
+        for (auto& item : watched) {
+            const auto bit = mask({item.name});
+            if ((rig.down & bit) == 0) item.free = false;
+            else if ((before & bit) == 0) item.free = (rig.down & item.backs) != item.backs;
+            if (!item.free) continue;
+            ++checked;
+            assert((rig.output(pressing(item.button)).buttons & item.button) != 0);
+        }
+    }
+    assert(checked > 10000);
+    rig.down = 0;
+    rig.wait(3000ms);
+    assert(rig.sink.idle());
+}
+
 void modeTap() {
     constexpr unsigned kM3 = source::kM1 + 2;
     Rig rig;
@@ -428,6 +650,9 @@ void randomEvents() {
          "MAP L2 long pad:R2+Cross", "MAP M4 start mouse:left turbo=40", "MAP M3 double wheel:down"},
         {"TIMING long=50 multi=30 shortcut=10", "MAP M1+M2 double key:41", "MAP M1+M2 release key:42",
          "MAP M3 single key:41 toggle=1", "MAP L1+R1 single pad:PS", "MAP Create long key:0Dn+0D"},
+        {"MAP M1+Cross single key:41", "MAP M1+M2+Cross double key:42", "MAP M3 single key:43",
+         "MAP M3+L1+R1 single key:44", "MAP M2+Options long key:45", "MAP L1+Cross single key:46",
+         "MAP M1+M2 single key:47", "MAP M4+Create start key:48 hold=1"},
         {}};
     const std::uint32_t pool = mask({"Cross", "L1", "R1", "L2", "Create", "Options", "M1", "M2",
                                      "M3", "M4"});
@@ -496,5 +721,11 @@ int main() {
     mutePadOutput();
     releaseAllPaths();
     modeTap();
+    backShortcutsDoNotDelay();
+    backShortcutWithItsOwnMapping();
+    twoBackShortcuts();
+    longerBackShortcuts();
+    backShortcutActivators();
+    randomBackShortcuts();
     randomEvents();
 }
