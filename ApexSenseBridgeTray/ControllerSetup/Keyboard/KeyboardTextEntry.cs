@@ -20,7 +20,7 @@ namespace ApexSenseBridgeTray.ControllerSetup
         private readonly Func<string, string> text;
         private readonly Func<IKeyLayout> layout;
         private readonly Grid view = new Grid
-        { Visibility = Visibility.Collapsed, Background = SetupUi.Color("#D0050A16"), Focusable = true };
+        { Visibility = Visibility.Collapsed, Background = SetupUi.Color("#FF050A16"), Focusable = true };
         private readonly TextBlock title = new TextBlock();
         private readonly ContentControl content = new ContentControl { Focusable = false };
         private Action<string> finished;

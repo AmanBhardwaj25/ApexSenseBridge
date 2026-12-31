@@ -143,6 +143,7 @@ internal static partial class TrayLearningTests
             TestStartupDiagnosticsReport();
             RunRemappingTests(testRoot);
             RunPlayniteTests(testRoot);
+            RunReadyTests(testRoot);
             assertions += UpdatePackageTests.Run(testRoot);
             Console.WriteLine("Tray executable learning tests passed ({0} assertions).", assertions);
             return 0;

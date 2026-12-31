@@ -156,6 +156,7 @@
     <Compile Include="Services\RemappingCoordinator.cs" />
     <Compile Include="Services\EmergencyStopHotkey.cs" />
     <Compile Include="Services\EngineSessionManager.Mapping.cs" />
+    <Compile Include="App.Ready.cs" />
     <Compile Include="App.Remapping.cs">
       <DependentUpon>App.xaml</DependentUpon>
     </Compile>
@@ -166,6 +167,12 @@
       <DependentUpon>App.xaml</DependentUpon>
     </Compile>
     <Compile Include="Services\EngineSessionManager.ControllerType.cs" />
+    <Compile Include="Services\EngineSessionManager.Ready.cs" />
+    <Compile Include="Services\ReadyKeeper.cs" />
+    <Compile Include="Services\ProcessMonitorService.Blocked.cs" />
+    <Compile Include="Services\BlockList.cs" />
+    <Compile Include="Services\KeptSession.cs" />
+    <Compile Include="Services\StartWithWindows.cs" />
     <Compile Include="GameListWindow.ControllerType.cs">
       <DependentUpon>GameListWindow.xaml</DependentUpon>
     </Compile>
@@ -191,6 +198,7 @@
     <Compile Include="ControllerSetup\SetupUi.cs" />
     <Compile Include="ControllerSetup\GameSettingsModel.cs" />
     <Compile Include="ControllerSetup\GameSettingsView.cs" />
+    <Compile Include="ControllerSetup\BlockedGamesWindow.cs" />
     <Compile Include="ControllerSetup\QuickPanel.cs" />
     <Compile Include="ControllerSetup\PadReader.cs" />
     <Compile Include="ControllerSetup\PadSession.cs" />

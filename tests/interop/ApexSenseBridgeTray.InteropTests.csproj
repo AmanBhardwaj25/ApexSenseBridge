@@ -48,6 +48,24 @@
     <Compile Include="..\..\ApexSenseBridgeTray\Services\EngineSessionManager.ControllerType.cs">
       <Link>Production\EngineSessionManager.ControllerType.cs</Link>
     </Compile>
+    <Compile Include="..\..\ApexSenseBridgeTray\Services\EngineSessionManager.Ready.cs">
+      <Link>Production\EngineSessionManager.Ready.cs</Link>
+    </Compile>
+    <Compile Include="..\..\ApexSenseBridgeTray\Services\ReadyKeeper.cs">
+      <Link>Production\ReadyKeeper.cs</Link>
+    </Compile>
+    <Compile Include="..\..\ApexSenseBridgeTray\Services\ProcessMonitorService.Blocked.cs">
+      <Link>Production\ProcessMonitorService.Blocked.cs</Link>
+    </Compile>
+    <Compile Include="..\..\ApexSenseBridgeTray\Services\BlockList.cs">
+      <Link>Production\BlockList.cs</Link>
+    </Compile>
+    <Compile Include="..\..\ApexSenseBridgeTray\Services\KeptSession.cs">
+      <Link>Production\KeptSession.cs</Link>
+    </Compile>
+    <Compile Include="..\..\ApexSenseBridgeTray\Services\StartWithWindows.cs">
+      <Link>Production\StartWithWindows.cs</Link>
+    </Compile>
     <Compile Include="..\..\ApexSenseBridgeTray\Services\ControllerTypeSaver.cs">
       <Link>Production\ControllerTypeSaver.cs</Link>
     </Compile>

@@ -6,6 +6,7 @@ using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
 using System.Threading;
+using System.Threading.Tasks;
 using System.Web.Script.Serialization;
 using ApexSense.ControllerSetup;
 using Playnite.SDK.Events;
@@ -27,7 +28,7 @@ namespace ControllerSetupTests
             foreach (var test in new Action[]
             {
                 Paths, SnapshotContent, SnapshotRewrite, SnapshotDebounce, SnapshotLargeLibrary,
-                DataFolderOverride, PipeName, NoTray, PipeMessages, PipeFaults, HoldButton, PluginSurface, PadRepeats, PadMessages, MenuOpen
+                DataFolderOverride, PipeName, NoTray, PipeMessages, PipeFaults, HoldButton, PluginSurface, PadRepeats, PadMessages, MenuOpen, LaunchHold
             })
             {
                 try
@@ -315,6 +316,61 @@ namespace ControllerSetupTests
         private static bool Is(IDictionary<string, object> message, string type)
         {
             return message != null && (string)message["type"] == type;
+        }
+
+        private static void LaunchHold()
+        {
+            var playnite = new FakePlaynite();
+            var name = NewPipe();
+            var session = Session(playnite, name);
+            session.LaunchHold = 1500;
+            var watch = Stopwatch.StartNew();
+            session.Starting(Guid.NewGuid());
+            Check(watch.ElapsedMilliseconds < 200, "no wait without a Tray");
+
+            // A Tray from before this: its hello offers nothing.
+            using (var tray = new FakeTray(name))
+            {
+                playnite.Ui.Run(session.Start);
+                Check(tray.Accept(), "connects to an old Tray");
+                Check(Is(tray.Read(), "hello") && Is(tray.Read(), "starting"), "replay");
+                tray.Send("{\"type\":\"hello\",\"version\":1}");
+                tray.Send("{\"type\":\"panel\",\"open\":true}");
+                Check(Until(() => session.PanelOpen), "hello read");
+                watch.Restart();
+                session.Starting(Guid.NewGuid());
+                Check(watch.ElapsedMilliseconds < 200, "no wait for an old Tray");
+                var plain = tray.Read();
+                Check(Is(plain, "starting") && !plain.ContainsKey("reply"), "an old Tray is not asked");
+
+                tray.Send("{\"type\":\"hello\",\"version\":1,\"ready\":true}");
+                tray.Send("{\"type\":\"panel\",\"open\":false}");
+                Check(Until(() => !session.PanelOpen), "new hello read");
+
+                var game = Guid.NewGuid();
+                var held = Task.Run(() => session.Starting(game));
+                var asked = tray.Read();
+                Check(Is(asked, "starting") && Equals(asked["reply"], true), "asks for an answer");
+                tray.Send("{\"type\":\"ready\",\"id\":\"" + Guid.NewGuid() + "\"}");
+                Check(!held.Wait(200), "another game's answer does not release the launch");
+                tray.Send("{\"type\":\"ready\",\"id\":\"" + game + "\"}");
+                Check(held.Wait(700), "released by the answer");
+
+                watch.Restart();
+                session.Starting(Guid.NewGuid());
+                Check(watch.ElapsedMilliseconds >= 1400 && watch.ElapsedMilliseconds < 3000,
+                    "a silent Tray holds the launch only for the limit, got " + watch.ElapsedMilliseconds);
+                tray.Read();
+
+                session.LaunchHold = 10000;
+                held = Task.Run(() => session.Starting(Guid.NewGuid()));
+                Check(Is(tray.Read(), "starting"), "asked again");
+                tray.Dispose();
+                Check(held.Wait(2000), "a lost connection ends the wait");
+            }
+
+            session.Dispose();
+            playnite.Ui.Dispose();
         }
 
         private static void NoTray()

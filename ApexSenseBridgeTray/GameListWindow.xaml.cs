@@ -513,7 +513,7 @@ namespace ApexSenseBridgeTray
             var items = new FrameworkElement[]
             {
                 TileSettingAutoDetect, TileSettingAdaptive, TileSettingHaptic,
-                TileSettingNotifications, TileSettingRecentGames, TileSettingKeepController, TileSettingLearned, TileSettingVersionStats, TileSettingLanguage,
+                TileSettingNotifications, TileSettingRecentGames, TileSettingKeepReady, TileSettingStartup, TileSettingBlocked, TileSettingKeepController, TileSettingLearned, TileSettingVersionStats, TileSettingLanguage,
                 TileSettingControllerType, TileSettingModeButton,
                 BtnOpenControllerTest, BtnPreparedLaunch, BtnReportBug, BtnCheckUpdates
             }.Where(item => item != null);
@@ -1131,6 +1131,9 @@ namespace ApexSenseBridgeTray
                 else if (item == TileSettingNotifications) OnSettingNotificationsToggled(null, null);
                 else if (item == TileSettingRecentGames) OnSettingRecentGamesToggled(null, null);
                 else if (item == TileSettingKeepController) OnSettingKeepControllerToggled(null, null);
+                else if (item == TileSettingKeepReady) ToggleManualBridge();
+                else if (item == TileSettingBlocked) OpenBlockedGames();
+                else if (item == TileSettingStartup) ToggleStartWithWindows();
                 else if (item == TileSettingVersionStats) OnSettingVersionStatsToggled(null, null);
                 else if (item == TileSettingSyncLightbar) OnSettingSyncLightbarToggled(null, null);
                 else if (item == TileSettingZoneEmulation) OnSettingZoneEmulationToggled(null, null);
@@ -1486,9 +1489,30 @@ namespace ApexSenseBridgeTray
             OpenControllerPicker();
         }
 
-        private void OpenControllerPicker()
+        private bool openingControllerPicker;
+
+        private async void OpenControllerPicker()
         {
-            if (controllerDetection == null || settings == null) return;
+            if (controllerDetection == null || settings == null || openingControllerPicker) return;
+            if (controllerDetection.Controllers.Count < 2) return;
+            openingControllerPicker = true;
+            try
+            {
+                bool kept = sessionManager != null && sessionManager.IsReadySession;
+                using (var pause = KeptSession.Pause())
+                {
+                    await pause.Stopped;
+                    // With the session gone the controllers can be identified again.
+                    if (kept) await Task.Run(() => controllerDetection.Scan(null));
+                    PickController();
+                }
+            }
+            catch (Exception error) { AppLog.WriteLine("tray_crash.log", "[ControllerPicker] " + error); }
+            finally { openingControllerPicker = false; }
+        }
+
+        private void PickController()
+        {
             var list = controllerDetection.Controllers;
             if (list.Count < 2) return;
             var current = controllerDetection.SelectedController;
@@ -1684,7 +1708,8 @@ namespace ApexSenseBridgeTray
 
         private void UpdateManualBridgeTile()
         {
-            bool isManual = settings != null && settings.ForcedProfile == "standard";
+            bool isManual = settings != null && settings.KeepsControllerReady;
+            if (TxtReadyOff != null) TxtReadyOff.Visibility = isManual ? Visibility.Collapsed : Visibility.Visible;
             if (BadgeManualBridgeToggle != null)
             {
                 BadgeManualBridgeToggle.Background = isManual ? (Brush)FindResource("PlayStationBlue") : (Brush)FindResource("ControlBackground");
@@ -1711,7 +1736,8 @@ namespace ApexSenseBridgeTray
                     "ApexSenseBridge", MessageBoxButton.OK, MessageBoxImage.Information);
                 return;
             }
-            bool replaceCurrent = sessionManager.IsSessionActive;
+            // The ready session is handed over to the game without a restart.
+            bool replaceCurrent = sessionManager.IsSessionActive && !sessionManager.IsReadySession;
             if (replaceCurrent && MessageBox.Show(this,
                     LocalizationManager.Format("Loc_PreparedLaunchStopCurrent", sessionManager.ActiveGameTitle),
                     "ApexSenseBridge", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
@@ -1749,6 +1775,15 @@ namespace ApexSenseBridgeTray
             if (launchGame == null && learningService != null)
                 learningService.TryResolve(picker.FileName, gameListService, out launchGame);
             var title = launchGame != null ? launchGame.Title : System.IO.Path.GetFileNameWithoutExtension(picker.FileName);
+            if (launchGame != null && monitorService != null &&
+                monitorService.IsBlocked(launchGame, null, null, System.IO.Path.GetFileName(picker.FileName)))
+            {
+                settings.ForcedProfile = "none";
+                MessageBox.Show(this, LocalizationManager.Get("Loc_ErrGameBlocked"), "ApexSenseBridge",
+                    MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
+            sessionManager.ReleaseHold();
             var profile = launchGame != null ? launchGame.Profile : "standard";
             var slot = launchGame != null ? settings.GetApexProfileSlot(launchGame.Normalized) : 0;
             settings.ForcedProfile = "standard";
@@ -1802,45 +1837,59 @@ namespace ApexSenseBridgeTray
         private void ToggleManualBridge()
         {
             if (settings == null) return;
-            bool enable = settings.ForcedProfile != "standard";
+            bool enable = !settings.KeepsControllerReady;
             monitorService?.CancelPreparedLaunch();
-
-            if (enable)
-            {
-                if (sessionManager != null && sessionManager.AutomaticActivationBlocked)
-                    sessionManager.StopSession("Fresh manual activation requested");
-                if (sessionManager != null && sessionManager.IsSessionActive)
-                {
-                    MessageBox.Show(this, LocalizationManager.Get("Loc_PreparedLaunchBusy"),
-                        "ApexSenseBridge", MessageBoxButton.OK,
-                        MessageBoxImage.Information);
-                    return;
-                }
-                settings.ForcedProfile = "standard";
-                settings.Save();
-                if (sessionManager != null && !sessionManager.IsSessionActive)
-                {
-                    string error;
-                    if (!sessionManager.StartManualSession(LocalizationManager.Get("Loc_ManualBridgeGameTitle"), settings, out error))
-                    {
-                        settings.ForcedProfile = "none";
-                        settings.Save();
-                        MessageBox.Show(this, SessionErrorMessage.Localize(error), "ApexSenseBridge", MessageBoxButton.OK, MessageBoxImage.Warning);
-                    }
-                }
-            }
-            else
-            {
-                settings.ForcedProfile = "none";
-                settings.Save();
-                if (sessionManager != null && sessionManager.IsSessionActive)
-                    sessionManager.StopSession("Manual bridge disabled");
-                monitorService?.ForceCheck();
-            }
+            settings.KeepControllerReady = enable;
+            settings.ReadyForThisRun = false;
+            settings.Save();
+            // The keeper starts or stops the session within a second.
+            if (enable) sessionManager?.ReleaseHold();
+            else monitorService?.ForceCheck();
 
             UpdateManualBridgeTile();
             UpdateDashboardStatus();
             UpdateSettingsView();
+        }
+
+        private void UpdateStartupRow()
+        {
+            var startup = StartWithWindows.Current;
+            var state = startup != null ? startup.Read() : null;
+            TileSettingStartup.Visibility = state.HasValue ? Visibility.Visible : Visibility.Collapsed;
+            TxtStartupDisabled.Visibility = state == StartupState.DisabledByWindows
+                ? Visibility.Visible : Visibility.Collapsed;
+            UpdateSettingToggle(BadgeSettingStartup, DotSettingStartup, state == StartupState.On);
+        }
+
+        private void OnStartWithWindowsClick(object sender, MouseButtonEventArgs e)
+        {
+            ToggleStartWithWindows();
+        }
+
+        private void ToggleStartWithWindows()
+        {
+            var startup = StartWithWindows.Current;
+            if (startup == null) return;
+            if (!startup.Set(startup.Read() != StartupState.On))
+                MessageBox.Show(this, LocalizationManager.Get("Loc_Startup_Failed"), "ApexSenseBridge",
+                    MessageBoxButton.OK, MessageBoxImage.Warning);
+            UpdateStartupRow();
+        }
+
+        private void OnBlockedGamesClick(object sender, MouseButtonEventArgs e)
+        {
+            OpenBlockedGames();
+        }
+
+        private void OpenBlockedGames()
+        {
+            if (settings == null) return;
+            var model = new ControllerSetup.GameSettingsModel(settings, Profiles, Playnite, gameListService)
+            {
+                Recheck = () => monitorService?.ForceCheck()
+            };
+            var list = new BlockList(settings, () => gameListService.GetAllGames());
+            new ControllerSetup.BlockedGamesWindow(model, list) { Owner = this }.ShowDialog();
         }
 
         private void OnDashboardFeaturedGameClicked(object sender, MouseButtonEventArgs e)
@@ -3289,6 +3338,8 @@ namespace ApexSenseBridgeTray
             UpdateSettingToggle(BadgeSettingNotifications, DotSettingNotifications, settings.EnableNotifications);
             UpdateSettingToggle(BadgeSettingRecentGames, DotSettingRecentGames, !settings.HideRecentGames);
             UpdateSettingToggle(BadgeSettingKeepController, DotSettingKeepController, settings.KeepControllerConnected);
+            UpdateSettingToggle(BadgeSettingKeepReady, DotSettingKeepReady, settings.KeepsControllerReady);
+            UpdateStartupRow();
             UpdateSettingToggle(BadgeSettingVersionStats, DotSettingVersionStats, settings.SendVersionStats);
             UpdateSettingToggle(BadgeSettingSyncLightbar, DotSettingSyncLightbar, displayed.SyncLightbar);
             UpdateSettingToggle(BadgeSettingZoneEmulation, DotSettingZoneEmulation, settings.ZoneEmulation);
@@ -3723,7 +3774,7 @@ namespace ApexSenseBridgeTray
             }
             else if (sessionManager != null && sessionManager.IsSessionActive && settings.ForcedProfile == "none")
             {
-                sessionManager.StopSession("Auto-detect disabled");
+                sessionManager.EndGameSession("Auto-detect disabled", settings);
             }
             UpdateDashboardStatus();
         }

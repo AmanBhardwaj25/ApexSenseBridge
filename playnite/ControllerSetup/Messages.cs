@@ -20,6 +20,12 @@ namespace ApexSense.ControllerSetup
             return new Dictionary<string, object> { { "type", type }, { "id", id.ToString() } };
         }
 
+        // Asks the Tray to say when the bridge is ready for the game.
+        public static object StartingWithReply(Guid id)
+        {
+            return new Dictionary<string, object> { { "type", "starting" }, { "id", id.ToString() }, { "reply", true } };
+        }
+
         public static object Started(Guid id, int processId)
         {
             return new Dictionary<string, object>

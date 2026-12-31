@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
 using System.Runtime.InteropServices;
+using System.Threading;
 using System.Windows;
 using System.Windows.Interop;
 using System.Windows.Threading;
@@ -18,6 +19,7 @@ namespace ApexSense.ControllerSetup
         internal const string NotificationId = "apexsense-controller-setup-tray";
         private const int SettleMs = 100;
         private const int SettleLimitMs = 2000;
+        private const int LaunchHoldMs = 5000;
 
         private readonly IPlayniteAPI api;
         private readonly Func<ControllerInput> holdButton;
@@ -32,6 +34,11 @@ namespace ApexSense.ControllerSetup
         private DispatcherTimer opening;
         private volatile bool panelOpen;
         private bool disposed;
+        // Set while a launch is held for the Tray's answer.
+        private readonly ManualResetEventSlim trayReady = new ManualResetEventSlim();
+        private volatile bool trayAnswers;
+        private volatile string awaitedId;
+        internal int LaunchHold = LaunchHoldMs;
 
         // Replaced by tests, which have no WPF application.
         internal Func<bool> IsPlayniteActive = AnyWindowActive;
@@ -45,7 +52,12 @@ namespace ApexSense.ControllerSetup
             snapshot = dataFolder == null ? null : new LibrarySnapshot(api, dataFolder, debounceMs);
             pipe = new PipeClient(pipeName, retryMs);
             pipe.Connected = OnConnected;
-            pipe.Disconnected = () => panelOpen = false;
+            pipe.Disconnected = () =>
+            {
+                panelOpen = false;
+                trayAnswers = false;
+                trayReady.Set();
+            };
             pipe.MessageReceived = OnMessage;
             pipe.OpenFailed = OnOpenFailed;
             shortcut = new HoldShortcut(holdMs, action => ui.BeginInvoke(action), OnHeld);
@@ -94,10 +106,27 @@ namespace ApexSense.ControllerSetup
             pipe.Select(id);
         }
 
+        // Playnite launches the game when this returns. The wait lets the Tray get the
+        // controller ready, or take it away for a blocked game; it never cancels a launch.
         public void Starting(Guid id)
         {
             SetRunning(id, null);
-            pipe.Send(Messages.Game("starting", id));
+            // An older Tray does not answer, and without a Tray there is nothing to wait for.
+            if (!trayAnswers || !pipe.IsConnected)
+            {
+                pipe.Send(Messages.Game("starting", id));
+                return;
+            }
+
+            awaitedId = id.ToString();
+            trayReady.Reset();
+            pipe.Send(Messages.StartingWithReply(id));
+            if (pipe.IsConnected)
+            {
+                trayReady.Wait(LaunchHold);
+            }
+
+            awaitedId = null;
         }
 
         public void Started(Guid id, int processId)
@@ -233,7 +262,21 @@ namespace ApexSense.ControllerSetup
         {
             object type;
             message.TryGetValue("type", out type);
-            if (Equals(type, "panel"))
+            if (Equals(type, "hello"))
+            {
+                object ready;
+                trayAnswers = message.TryGetValue("ready", out ready) && Equals(ready, true);
+            }
+            else if (Equals(type, "ready"))
+            {
+                object id;
+                if (message.TryGetValue("id", out id) &&
+                    string.Equals(id as string, awaitedId, StringComparison.OrdinalIgnoreCase))
+                {
+                    trayReady.Set();
+                }
+            }
+            else if (Equals(type, "panel"))
             {
                 object open;
                 panelOpen = message.TryGetValue("open", out open) && Equals(open, true);

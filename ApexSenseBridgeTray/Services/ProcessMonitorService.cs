@@ -16,7 +16,7 @@ namespace ApexSenseBridgeTray.Services
 
     internal delegate ProcessLivenessState ProcessLivenessProbe(uint processId, long expectedCreationUtcTicks, out long creationUtcTicks);
 
-    public class ProcessMonitorService : IDisposable
+    public partial class ProcessMonitorService : IDisposable
     {
         private readonly CloudGameListService gameListService;
         private readonly EngineSessionManager sessionManager;
@@ -166,6 +166,7 @@ namespace ApexSenseBridgeTray.Services
             this.settings = settings;
             this.monitoringEnabled = monitoringEnabled;
             sessionManager.SessionStarted += OnSessionStarted;
+            sessionManager.Blocked = () => HasBlockers;
 
             if (monitoringEnabled)
             {
@@ -282,6 +283,7 @@ namespace ApexSenseBridgeTray.Services
             {
                 evaluatedProcesses.Clear();
             }
+            lock (blockLock) blockSeen.Clear();
             nextProcessSweepUtc = DateTime.MinValue;
             if (!monitoringEnabled) return;
             ThreadPool.QueueUserWorkItem(_ => OnPollTick(null));
@@ -300,6 +302,7 @@ namespace ApexSenseBridgeTray.Services
             {
                 PruneExitedTrackedProcesses();
                 PruneStartRetries();
+                UpdateBlockers();
 
                 if (!IsManualBridgeMode()) CancelPreparedLaunch();
                 else if (DateTime.UtcNow >= nextPreparedLaunchCheckUtc)
@@ -314,6 +317,9 @@ namespace ApexSenseBridgeTray.Services
                         sessionManager.StopSession("Automatic detection disabled during recovery");
                     ResetTrackedSessionOnly();
                     ResetPendingLearning();
+                    // A blocked game still counts.
+                    ScanForBlocked();
+                    firstSweepDone = true;
                     return;
                 }
 
@@ -332,6 +338,11 @@ namespace ApexSenseBridgeTray.Services
                 {
                     nextProcessSweepUtc = DateTime.UtcNow.AddMilliseconds(250);
                     ScanRunningProcesses(passiveLearning);
+                    firstSweepDone = true;
+                }
+                else if (HasTrackedSession())
+                {
+                    ScanForBlocked();
                 }
 
                 if (!passiveLearning && TryStopExpiredSession())
@@ -520,9 +531,11 @@ namespace ApexSenseBridgeTray.Services
             }
             // Switched off: the entry claims its executables and nothing happens.
             var customMatch = matchedGame as CustomGame;
-            if (customMatch != null && !customMatch.StartBridge) return;
+            if (customMatch != null && !customMatch.StartBridge &&
+                !IsBlocked(customMatch, exeTitle, folderName, fileName)) return;
             if (matchedGame != null)
             {
+                BlockIfNeeded(matchedGame, pid, exeTitle, folderName, fileName);
                 if (sessionManager.AutomaticActivationBlocked)
                 {
                     var recovery = sessionManager.Recovery;
@@ -707,11 +720,18 @@ namespace ApexSenseBridgeTray.Services
         // its session at once; detection then attaches the processes to it.
         internal void LibraryGameRunning(string libraryId, SupportedGame game, string installFolder, uint processId)
         {
-            if (isDisposed || game == null || settings == null || !settings.AutoDetectGames || IsManualBridgeMode()) return;
-            var custom = game as CustomGame;
-            if (custom != null && !custom.StartBridge) return;
+            if (isDisposed || game == null || settings == null) return;
             var folderName = installFolder != null
                 ? Path.GetFileName(installFolder.TrimEnd(Path.DirectorySeparatorChar)) : null;
+            // Before the game starts, whatever detection is set to.
+            if (IsBlocked(game, null, folderName, null))
+            {
+                Block(new Blocker { Game = game, FolderName = folderName }, 0, libraryId);
+                if (processId != 0) BlockIfNeeded(game, processId, null, folderName, null);
+            }
+            if (!settings.AutoDetectGames || IsManualBridgeMode()) return;
+            var custom = game as CustomGame;
+            if (custom != null && !custom.StartBridge) return;
             if (sessionManager.AutomaticActivationBlocked) return;
             if (GameActivationPolicy.IsBlockedByManualFix(game, settings, null, folderName, null))
             {
@@ -719,6 +739,7 @@ namespace ApexSenseBridgeTray.Services
                 return;
             }
             if (!GameActivationPolicy.ShouldActivate(game, settings, null, folderName, null)) return;
+            if (HasBlockers || sessionManager.HeldByEmergencyStop) return;
 
             bool started = false;
             try
@@ -737,7 +758,7 @@ namespace ApexSenseBridgeTray.Services
                             return;
                         }
                         processSession.Clear();
-                        sessionManager.StopSession("Another game is starting");
+                        sessionManager.EndGameSession("Another game is starting", settings);
                     }
                     if (processSession.HasSession) processSession.Hold();
                     else
@@ -783,6 +804,7 @@ namespace ApexSenseBridgeTray.Services
         // id null: the library went away, whatever it was running.
         internal void LibraryGameStopped(string libraryId)
         {
+            UnblockLibrary(libraryId);
             lock (sessionStateLock)
             {
                 if (libraryRunningId == null || (libraryId != null &&
@@ -843,7 +865,7 @@ namespace ApexSenseBridgeTray.Services
             string detectionSource,
             bool learnExecutable = true)
         {
-            if (game == null) return;
+            if (game == null || HasBlockers || sessionManager.HeldByEmergencyStop) return;
 
             try
             {
@@ -1114,7 +1136,8 @@ namespace ApexSenseBridgeTray.Services
                 "The game started with the bridge ('{0}') has no process left after {1:F0} s; leaving forced activation.",
                 LogSafePath(path), PreparedLaunchTracker.ExitGracePeriod.TotalSeconds));
             if (settings != null) settings.ForcedProfile = "none";
-            if (sessionManager.IsSessionActive) sessionManager.StopSession("The game started with the bridge has exited");
+            if (sessionManager.IsSessionActive)
+                sessionManager.EndGameSession("The game started with the bridge has exited", settings);
             var handler = GameExited;
             if (handler != null) handler(path);
             ForceCheck();
@@ -1241,7 +1264,7 @@ namespace ApexSenseBridgeTray.Services
 
             try
             {
-                sessionManager.StopSession("No game process remained after the PID replacement grace period");
+                sessionManager.EndGameSession("No game process remained after the PID replacement grace period", settings);
 
                 if (!string.IsNullOrWhiteSpace(oldPath))
                 {

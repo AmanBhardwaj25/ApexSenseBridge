@@ -60,8 +60,11 @@ namespace ApexSenseBridgeTray.Services
 
         public int CandidateCount { get { return Volatile.Read(ref candidateCount); } }
 
-        public ControllerDetectionService() : this(ReadCandidate, index => DetectModel(index),
-            () => BridgeSession.ReadActiveSession(), EngineSessionManager.IsExternalSessionActive, true) { }
+        public ControllerDetectionService() : this(true) { }
+
+        // false: the caller scans when it wants to know.
+        internal ControllerDetectionService(bool startTimer) : this(ReadCandidate, index => DetectModel(index),
+            () => BridgeSession.ReadActiveSession(), EngineSessionManager.IsExternalSessionActive, startTimer) { }
 
         internal ControllerDetectionService(CandidateReader candidateReader, Func<string> modelReader,
             Func<BridgeSession.SessionInfo> activeSessionReader, Func<bool> ownerProbe, bool startTimer)

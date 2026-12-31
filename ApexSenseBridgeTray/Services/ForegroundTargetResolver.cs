@@ -11,6 +11,15 @@ namespace ApexSenseBridgeTray.Services
         internal string Id { get; private set; }
         internal string Title { get; private set; }
         internal bool IsCustom { get; private set; }
+        // Not the window's own: the default entry standing in.
+        internal bool Fallback { get; private set; }
+
+        internal static ForegroundTarget Default(SupportedGame game)
+        {
+            var target = From(game);
+            if (target != null) target.Fallback = true;
+            return target;
+        }
 
         internal static ForegroundTarget From(SupportedGame game)
         {
@@ -21,7 +30,7 @@ namespace ApexSenseBridgeTray.Services
         internal static bool Same(ForegroundTarget left, ForegroundTarget right)
         {
             if (left == null || right == null) return left == null && right == null;
-            return left.IsCustom == right.IsCustom && string.Equals(left.Id, right.Id, StringComparison.OrdinalIgnoreCase);
+            return left.IsCustom == right.IsCustom && left.Fallback == right.Fallback && string.Equals(left.Id, right.Id, StringComparison.OrdinalIgnoreCase);
         }
     }
 
@@ -64,7 +73,8 @@ namespace ApexSenseBridgeTray.Services
             if (!string.IsNullOrWhiteSpace(executablePath) && findOwner != null &&
                 !CustomAppRules.IsShellProcess(FileName(executablePath)))
                 owner = findOwner(executablePath);
-            return ForegroundTarget.From(owner ?? (defaultEntry != null ? defaultEntry() : null));
+            return owner != null ? ForegroundTarget.From(owner)
+                : ForegroundTarget.Default(defaultEntry != null ? defaultEntry() : null);
         }
 
         private static string FileName(string path)

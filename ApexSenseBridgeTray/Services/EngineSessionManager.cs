@@ -110,7 +110,7 @@ namespace ApexSenseBridgeTray.Services
             StateChanged?.Invoke();
             bool success = false;
             int exitCode;
-            try { success = StartSessionCore(game, SettingsKeyFor(game), profile, settings, slot, true, null, out error, out exitCode); return success; }
+            try { success = StartSessionCore(game, SettingsKeyFor(game), profile, settings, slot, true, null, false, out error, out exitCode); return success; }
             finally { lock (syncLock) { if (recovery.Resuming) recovery.Complete(success); } StateChanged?.Invoke(); }
         }
 
@@ -216,9 +216,18 @@ namespace ApexSenseBridgeTray.Services
             if (string.IsNullOrWhiteSpace(lastReason) || status.Phase == SessionPhase.Ready || status.Phase == SessionPhase.Stopping)
                 lastReason = "Loc_ErrEngineUnexpectedExit";
             exitReason = lastReason;
-            unexpectedExit = true;
-            unexpectedExitCode = status.ExitCode;
-            if (!recovery.Offer(activeGameTitle, activeProfileName, activeApexSlot, status.Interruption, status.Stages)) recovery.Clear();
+            if (ready)
+            {
+                // No game to recover: the keeper starts it again.
+                ready = false;
+                readyExit = Tuple.Create(status.ExitCode, lastReason);
+            }
+            else
+            {
+                unexpectedExit = true;
+                unexpectedExitCode = status.ExitCode;
+                if (!recovery.Offer(activeGameTitle, activeProfileName, activeApexSlot, status.Interruption, status.Stages)) recovery.Clear();
+            }
             activeSession.Dispose();
             activeSession = null;
             return true;
@@ -412,14 +421,14 @@ namespace ApexSenseBridgeTray.Services
                                  int apexProfileSlot, Func<int, string, bool> isAlreadyAnnounced,
                                  out string error, out int exitCode)
         {
-            return StartSessionCore(gameTitle, null, profileName, settings, apexProfileSlot, false, isAlreadyAnnounced, out error, out exitCode);
+            return StartSessionCore(gameTitle, null, profileName, settings, apexProfileSlot, false, isAlreadyAnnounced, false, out error, out exitCode);
         }
 
         internal bool StartSessionForKey(string key, string gameTitle, string profileName, TraySettings settings,
                                  int apexProfileSlot, Func<int, string, bool> isAlreadyAnnounced,
                                  out string error, out int exitCode)
         {
-            return StartSessionCore(gameTitle, key, profileName, settings, apexProfileSlot, false, isAlreadyAnnounced, out error, out exitCode);
+            return StartSessionCore(gameTitle, key, profileName, settings, apexProfileSlot, false, isAlreadyAnnounced, false, out error, out exitCode);
         }
 
         // The key the session's per-game settings are stored under.
@@ -434,12 +443,20 @@ namespace ApexSenseBridgeTray.Services
 
         private bool StartSessionCore(string gameTitle, string key, string profileName, TraySettings settings,
                                  int apexProfileSlot, bool resuming, Func<int, string, bool> isAlreadyAnnounced,
-                                 out string error, out int exitCode)
+                                 bool forReady, out string error, out int exitCode)
         {
             error = null;
             exitCode = 0;
             int engineExitCode = 0;
             string launchError = null;
+
+            var blocked = Blocked;
+            if (blocked != null && blocked()) { error = "Loc_ErrGameBlocked"; return false; }
+            if (!forReady && !resuming)
+            {
+                WaitForReadyWork();
+                if (!HeldByEmergencyStop && TryAdopt(gameTitle, key, profileName, settings, apexProfileSlot)) return true;
+            }
 
             lock (syncLock)
             {
@@ -450,8 +467,12 @@ namespace ApexSenseBridgeTray.Services
                 }
                 if (!resuming && recovery.BlocksAutomaticActivation)
                 { error = "Loc_RecoveryBusy"; return false; }
-                if (!resuming) recovery.Clear();
+                if (heldByStop) { error = "Loc_RemapStopped"; return false; }
+                if (!resuming && !forReady) recovery.Clear();
                 isStarting = true;
+                startingReady = forReady;
+                ready = false;
+                readyExit = null;
                 stopAfterStart = false;
                 activeGameTitle = gameTitle;
                 settingsKeyTitle = gameTitle;
@@ -473,7 +494,7 @@ namespace ApexSenseBridgeTray.Services
                 {
                     error = "Loc_ErrExternalSessionActive";
                     RaiseLogMessage(error);
-                    RaiseSessionError(error);
+                    RaiseSessionError(error, !forReady);
                     return false;
                 }
 
@@ -481,7 +502,7 @@ namespace ApexSenseBridgeTray.Services
                 if (string.IsNullOrWhiteSpace(enginePath))
                 {
                     error = "Loc_ErrEngineMissing";
-                    RaiseSessionError(error);
+                    RaiseSessionError(error, !forReady);
                     return false;
                 }
 
@@ -535,7 +556,7 @@ namespace ApexSenseBridgeTray.Services
                 {
                     exitCode = engineExitCode;
                     RaiseSessionError(error ?? "Loc_ErrBridgeStartFailed",
-                        isAlreadyAnnounced == null || !isAlreadyAnnounced(exitCode, error));
+                        !forReady && (isAlreadyAnnounced == null || !isAlreadyAnnounced(exitCode, error)));
                     return false;
                 }
 
@@ -546,6 +567,8 @@ namespace ApexSenseBridgeTray.Services
                     if (!cancelled)
                     {
                         activeSession = session;
+                        ready = forReady;
+                        launchShape = Shape(settings);
                         activeModeButton = modeButton == ControllerTypes.ModeButtonOff ? null : modeButton;
                         activeGameTitle = gameTitle;
                         activeProfile = profileName + (apexProfileSlot > 0 ? " / APEX " + apexProfileSlot : "");
@@ -569,7 +592,7 @@ namespace ApexSenseBridgeTray.Services
                 if (settings != null && settings.EffectiveControllerType(typeKey) != configuredType)
                     ApplyLiveControllerType(settings, typeKey, null);
                 var notified = ControllerTypeNotified;
-                if (typeUnsupported && notified != null)
+                if (typeUnsupported && !forReady && notified != null)
                     notified(new ControllerTypeNotice
                     {
                         Kind = ControllerTypeNoticeKind.Unsupported,
@@ -578,7 +601,7 @@ namespace ApexSenseBridgeTray.Services
 
                 try
                 {
-                    if (session.ProcessId != 0)
+                    if (session.ProcessId != 0 && !forReady)
                     {
                         var engineStartTicks = ProcessLiveness.TryGetCreationTimeUtcTicks((uint)session.ProcessId);
                         if (engineStartTicks > 0 &&
@@ -603,6 +626,7 @@ namespace ApexSenseBridgeTray.Services
                 lock (syncLock)
                 {
                     isStarting = false;
+                    startingReady = false;
                 }
                 StateChanged?.Invoke();
             }
@@ -621,6 +645,8 @@ namespace ApexSenseBridgeTray.Services
                 sessionToStop = activeSession;
                 activeSession = null;
                 isStopping = true;
+                stoppingReady = ready;
+                ready = false;
                 activeGameTitle = null;
                 activeProfile = null;
                 failed = false;
@@ -639,6 +665,7 @@ namespace ApexSenseBridgeTray.Services
                 lock (syncLock)
                 {
                     isStopping = false;
+                    stoppingReady = false;
                     if (!clean || final.Phase == SessionPhase.Failed)
                     {
                         failed = true;

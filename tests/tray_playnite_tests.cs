@@ -8,6 +8,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.IO.Pipes;
 using System.Linq;
+using System.Threading;
 using System.Reflection;
 using System.Text;
 using System.Web.Script.Serialization;
@@ -272,7 +273,8 @@ internal static partial class TrayLearningTests
                 WriteLine(client, "not json");
                 WriteLine(client, new string('x', PlayniteServer.MaximumLineBytes + 10));
                 WriteLine(client, "{\"type\":\"hello\",\"version\":\"1\",\"mode\":\"fullscreen\"}");
-                Assert(ReadLine(client).Contains("\"hello\""), "No hello.");
+                var greeting = ReadLine(client);
+                Assert(greeting.Contains("\"hello\"") && greeting.Contains("\"ready\":true"), "No hello.");
                 Assert(ReadLine(client).Contains("\"panel\""), "No panel state.");
                 WriteLine(client, "{\"type\":\"selected\",\"id\":\"" + SteamGame + "\"}");
                 WriteLine(client, "{\"type\":\"starting\",\"id\":\"nonsense\"}");
@@ -285,8 +287,17 @@ internal static partial class TrayLearningTests
                     "started " + SteamGame + " 42", "open " + TitleGame, "stopped " + SteamGame }),
                     string.Join(", ", events.ToArray()));
                 Assert(server.SelectedId == SteamGame, "Selection.");
+                // The older add-on above asked for nothing, so the next line is the panel's.
                 server.SetPanelOpen(true);
-                Assert(ReadLine(client).Contains("true"), "Panel open.");
+                var panelLine = ReadLine(client);
+                Assert(panelLine.Contains("\"panel\"") && panelLine.Contains("true"), "Panel open.");
+                var handled = new ManualResetEventSlim();
+                server.GameStarting += id => { Thread.Sleep(200); handled.Set(); };
+                WriteLine(client, "{\"type\":\"starting\",\"id\":\"" + SteamGame + "\",\"reply\":true}");
+                var answer = ReadLine(client);
+                Assert(answer.Contains("\"ready\"") && answer.Contains(SteamGame) && handled.IsSet,
+                    "No answer once the start was handled: " + answer);
+                lock (events) events.RemoveAt(events.Count - 1);
                 server.Focus();
                 Assert(ReadLine(client).Contains("\"focus\""), "No focus.");
                 Assert(allowed == System.Diagnostics.Process.GetCurrentProcess().Id,

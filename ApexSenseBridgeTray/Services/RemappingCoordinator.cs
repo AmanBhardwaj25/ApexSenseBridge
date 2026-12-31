@@ -15,6 +15,8 @@ namespace ApexSenseBridgeTray.Services
         internal string AppKey;
         // The mode button the engine was started with, or null.
         internal string ModeButton;
+        // No game: only an app's own profile goes before the global one.
+        internal bool Ready;
     }
 
     // How the controller is kept from the game while the Tray reads it: by the engine,
@@ -67,6 +69,8 @@ namespace ApexSenseBridgeTray.Services
         private MappingChannel channel;
         private SessionEndpoint session;
         private string foregroundKey;
+        // The key is the default entry's, for want of anything about the app in front.
+        private bool foregroundFallback;
         private string wanted;
         private string loadedProfileId;
         private uint revision;
@@ -100,6 +104,8 @@ namespace ApexSenseBridgeTray.Services
         internal event Action<MappingInput> InputReceived;
 
         internal bool IsStopped { get { lock (sync) return stopped; } }
+        // True: an emergency stop outlives its session and lasts until Resume.
+        internal Func<bool> KeepStop = () => false;
         internal bool SessionActive { get { lock (sync) return session != null; } }
         internal bool ChannelReady { get { lock (sync) return channel != null && channel.IsReady; } }
         internal uint LoadedRevision { get { lock (sync) return loadedRevision; } }
@@ -310,7 +316,9 @@ namespace ApexSenseBridgeTray.Services
                 var now = probe();
                 if (now != null && session != null && now.ProcessId == session.ProcessId && now.Token == session.Token)
                 {
+                    // A handover: the same engine now serves a game, or no longer does.
                     session = now;
+                    Update();
                     return;
                 }
                 if (session != null)
@@ -321,8 +329,11 @@ namespace ApexSenseBridgeTray.Services
                     captureLost = capture != HeldBack.None;
                     EndCapture();
                     Forget();
-                    cleared = stopped;
-                    stopped = false;
+                    if (!KeepStop())
+                    {
+                        cleared = stopped;
+                        stopped = false;
+                    }
                     closed = CloseMenu();
                     active = false;
                 }
@@ -428,6 +439,7 @@ namespace ApexSenseBridgeTray.Services
             lock (sync)
             {
                 foregroundKey = target != null ? RemapProfile.AppKey(target.Id) : null;
+                foregroundFallback = target != null && target.Fallback;
                 Update();
             }
         }
@@ -448,6 +460,8 @@ namespace ApexSenseBridgeTray.Services
         {
             var sessionKey = session != null ? session.AppKey : null;
             var key = foregroundKey;
+            if (session != null && session.Ready)
+                return key != null && !foregroundFallback && toolset.HasProfile(key) ? key : RemapProfile.GlobalKey;
             if (key == null) return sessionKey;
             if (key == sessionKey || toolset.HasProfile(key)) return key;
             var fallback = RemapProfile.AppKey(settings.DefaultCustomAppId);
@@ -538,10 +552,14 @@ namespace ApexSenseBridgeTray.Services
             MappingChannel target;
             lock (sync)
             {
-                if (!stopped || channel == null || !channel.Resume()) return;
+                if (!stopped) return;
                 target = channel;
+                if (target == null) stopped = false;
+                else if (!target.Resume()) return;
             }
-            OnStopped(target, false);
+            // Between two sessions there is nothing to tell.
+            if (target == null) Raise(StoppedChanged, false);
+            else OnStopped(target, false);
         }
 
         private void OnRun(MappingChannel source, string id, uint rev)

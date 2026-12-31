@@ -55,6 +55,8 @@ namespace ApexSenseBridgeTray.Services
         private string temporaryType;
         private string temporaryTypeKey;
         private string manualSessionTitle;
+        // A type asked for at a handover: its switch is not news. Guarded by watchLock.
+        private uint silentType;
 
         // Set by the Tray: saves the type for the focused app.
         internal Func<string, string, string, ControllerTypeSaveOutcome> SaveControllerTypeHandler { get; set; }
@@ -199,7 +201,9 @@ namespace ApexSenseBridgeTray.Services
             {
                 seenSwitchCounter = state.ControllerSwitchCounter;
                 var result = state.ControllerSwitchResult;
-                if (result >= 1 && result <= 4 && (running || result == 4))
+                var expected = result == 1 && silentType == state.ControllerType;
+                silentType = 0;
+                if (!expected && result >= 1 && result <= 4 && (running || result == 4))
                 {
                     var kind = result == 1 ? ControllerTypeNoticeKind.Switched
                         : result == 2 ? ControllerTypeNoticeKind.Reverted

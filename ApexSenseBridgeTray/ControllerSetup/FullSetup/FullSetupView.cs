@@ -422,6 +422,21 @@ namespace ApexSenseBridgeTray.ControllerSetup
                 right.Children.Add(toggle);
                 if (reachable) Add(new Item { Id = "global", X = 1500, Y = -100, Press = ToggleGlobal }, toggle);
             }
+            if (card != null && card.Key != null)
+            {
+                var never = model.Blocked(card);
+                var chip = Chip(Get("Loc_Block_Chip") + ": " + Get(never ? "Loc_Game_On" : "Loc_Game_Off"), never);
+                right.Children.Add(chip);
+                if (reachable)
+                    Add(new Item
+                    {
+                        Id = "block", X = 1200, Y = -100, Press = () =>
+                        {
+                            model.SetBlocked(card, !never);
+                            Render();
+                        }
+                    }, chip);
+            }
             var type = global ? model.Settings.GetDefaultControllerType() : model.Settings.EffectiveControllerType(Key);
             var shown = Get("Loc_ControllerType") + ": " + ControllerTypes.DisplayName(type);
             if (global) right.Children.Add(Line(shown, SmallText, "#C7D0E6"));

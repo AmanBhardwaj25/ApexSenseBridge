@@ -47,7 +47,7 @@ namespace ApexSenseBridgeTray
                 stopHotkey.SetRegistered(active)));
             remapping.StoppedChanged += stopped => Dispatcher.BeginInvoke(new Action(() =>
             {
-                if (resumeMenuItem != null) resumeMenuItem.Visible = stopped;
+                RefreshResumeMenu();
             }));
             remapping.Notice += (kind, detail) => Dispatcher.BeginInvoke(new Action(() =>
                 ShowRemapBalloon(kind == RemapNoticeKind.Stopped ? LocalizationManager.Get("Loc_RemapStopped")
@@ -106,7 +106,7 @@ namespace ApexSenseBridgeTray
         private ToolStripMenuItem BuildResumeMenuItem()
         {
             resumeMenuItem = new ToolStripMenuItem(LocalizationManager.Get("Loc_TrayResumeRemapping"), null,
-                (s, e) => ThreadPool.QueueUserWorkItem(_ => remapping.Resume()));
+                (s, e) => ThreadPool.QueueUserWorkItem(_ => ResumeAfterStop()));
             resumeMenuItem.Padding = new System.Windows.Forms.Padding(8, 7, 8, 7);
             resumeMenuItem.Visible = remapping != null && remapping.IsStopped;
             return resumeMenuItem;

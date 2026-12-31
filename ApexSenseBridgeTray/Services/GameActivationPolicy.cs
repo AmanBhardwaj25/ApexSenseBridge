@@ -30,6 +30,21 @@ namespace ApexSenseBridgeTray.Services
                     (fixApplied || !game.HapticFeedbackManualFix));
         }
 
+        // No session may run while this game does: the user excluded it, or it needs a
+        // manual fix that is not marked as applied.
+        public static bool BlocksBridge(
+            SupportedGame game,
+            TraySettings settings,
+            string executableTitle,
+            string folderName,
+            string fileName)
+        {
+            if (game == null || settings == null) return false;
+            if (game is CustomGame) return settings.IsGameExcluded(game.Normalized);
+            return IsExcluded(game, settings, executableTitle, folderName, fileName) ||
+                   IsBlockedByManualFix(game, settings, executableTitle, folderName, fileName);
+        }
+
         public static bool CanToggleManualFix(SupportedGame game, bool isExcluded)
         {
             return game != null && game.RequiresManualFix && !isExcluded;

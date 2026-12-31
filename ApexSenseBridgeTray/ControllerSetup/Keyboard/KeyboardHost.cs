@@ -50,6 +50,7 @@ namespace ApexSenseBridgeTray.ControllerSetup
         internal Func<bool> ControllerAbsent = () => false;
         // For what cannot be said on the strip.
         internal Action<string> Notify = message => { };
+        internal Func<uint, bool> GameProcess = processId => false;
 
         internal KeyboardHost(RemappingCoordinator remapping, PlayniteServer server, Func<string, string> text,
             string dataFolder)
@@ -70,6 +71,8 @@ namespace ApexSenseBridgeTray.ControllerSetup
         internal bool IsOpen { get { return slot.IsOpen; } }
 
         internal void Toggle() { slot.Toggle(); }
+
+        internal void Close() { slot.End(); }
 
         internal bool CloseThen(Action then) { return slot.CloseThen(then); }
 
@@ -94,6 +97,7 @@ namespace ApexSenseBridgeTray.ControllerSetup
             var view = new KeyboardView(model, text);
             var window = new KeyboardStripWindow(view);
             var target = front;
+            var targetProcess = processId;
             var elevated = false;
             var blocked = false;
             string note = null;
@@ -112,13 +116,17 @@ namespace ApexSenseBridgeTray.ControllerSetup
                 uint id;
                 var owner = GetWindowThreadProcessId(target, out id);
                 app = NameOf(id);
+                targetProcess = id;
                 elevated = IgnoresUs(id);
                 var layout = GetKeyboardLayout(owner);
                 if (layout != IntPtr.Zero && layout != ((WindowsKeyLayout)model.Layout).Handle)
                     model.Layout = new WindowsKeyLayout(layout);
                 model.Timing = settings.TimingFor(app);
             };
-            model.InGame = () => (remapping != null && remapping.ChannelReady) || CoversMonitor(target);
+            // A session alone says nothing: one runs on the desktop too. The shell covers
+            // the monitor without being a game.
+            model.InGame = () => !CustomAppRules.IsShellProcess(app) &&
+                                 (GameProcess(targetProcess) || CoversMonitor(target));
             controller.BeforeType = () =>
             {
                 note = null;

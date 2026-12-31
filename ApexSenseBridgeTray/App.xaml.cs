@@ -130,6 +130,12 @@ namespace ApexSenseBridgeTray
                 settings.CustomAppsChanged += foregroundTracker.Refresh;
                 InitializeRemapping();
                 InitializePlaynite();
+                // The argument used to force a manual session; it now keeps the controller ready.
+                if (startupOptions.ForceAlwaysOn)
+                {
+                    settings.ForcedProfile = "none";
+                    settings.ReadyForThisRun = true;
+                }
                 foregroundTracker.Start();
                 updateChecker = new UpdateCheckerService(settings);
                 bool updateAttemptPending = !string.IsNullOrEmpty(settings.UpdateAttemptVersion);
@@ -380,7 +386,7 @@ namespace ApexSenseBridgeTray
                 });
                 if (startupOptions.ShowDashboard) ShowMainWindow();
                 StartupDiagnostics.Complete();
-                if (startupOptions.ForceAlwaysOn) StartForcedAlwaysOnSession();
+                InitializeReady();
             }
             catch (Exception ex)
             {
@@ -466,33 +472,6 @@ namespace ApexSenseBridgeTray
             uint applied = controllerTypeMenu.Enabled ? sessionManager.AppliedControllerType : 0;
             foreach (ToolStripMenuItem item in controllerTypeMenu.DropDownItems)
                 item.Checked = (uint)item.Tag == applied;
-        }
-
-        private void StartForcedAlwaysOnSession()
-        {
-            var sessionTitle = LocalizationManager.Get("Loc_ManualBridgeGameTitle");
-            ThreadPool.QueueUserWorkItem(_ =>
-            {
-                try
-                {
-                    if (sessionManager.AutomaticActivationBlocked)
-                        sessionManager.StopSession("Fresh manual activation requested");
-                    string error;
-                    if (!sessionManager.StartManualSession(sessionTitle, settings, out error))
-                    {
-                        settings.ForcedProfile = "none";
-                        AppLog.WriteLine("tray_detection.log",
-                            "--force-always-on could not start the bridge (" + error +
-                            "). Automatic detection resumes.");
-                        monitorService.ForceCheck();
-                    }
-                }
-                catch (Exception ex)
-                {
-                    settings.ForcedProfile = "none";
-                    AppLog.WriteLine("tray_crash.log", "[ForceAlwaysOn] " + ex);
-                }
-            });
         }
 
         private void InitializeNotifyIcon()
@@ -611,7 +590,8 @@ namespace ApexSenseBridgeTray
                 }
                 else if (sessionManager.IsSessionActive && settings.ForcedProfile == "none")
                 {
-                    sessionManager.StopSession("Auto-detect disabled from tray");
+                    ThreadPool.QueueUserWorkItem(_ =>
+                        sessionManager.EndGameSession("Auto-detect disabled from tray", settings));
                 }
             });
             autoDetectMenuItem.Checked = settings != null && settings.AutoDetectGames;
@@ -733,7 +713,7 @@ namespace ApexSenseBridgeTray
                 bool dashboardWasOpen = false;
                 try { dashboardWasOpen = dashboardWindow != null && dashboardWindow.IsVisible; } catch { }
                 if (dashboardWasOpen) arguments += " --show";
-                if (sessionManager != null && sessionManager.IsSessionActive && settings.ForcedProfile == "standard") arguments += " --force-always-on";
+                if (settings != null && settings.ReadyForThisRun) arguments += " --force-always-on";
 
                 Process.Start(new ProcessStartInfo(exe, arguments)
                 {
@@ -939,6 +919,7 @@ namespace ApexSenseBridgeTray
 
         private void ExitApplication()
         {
+            DisposeReady();
             if (widgetServer != null) widgetServer.Dispose();
             if (foregroundTracker != null) foregroundTracker.Dispose();
             if (monitorService != null) monitorService.Dispose();
@@ -964,6 +945,7 @@ namespace ApexSenseBridgeTray
         {
             if (showDashboardWait != null) showDashboardWait.Unregister(null);
             if (showDashboardEvent != null) showDashboardEvent.Dispose();
+            DisposeReady();
             if (widgetServer != null) widgetServer.Dispose();
             if (foregroundTracker != null) foregroundTracker.Dispose();
             if (monitorService != null) monitorService.Dispose();

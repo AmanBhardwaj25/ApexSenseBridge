@@ -1,5 +1,6 @@
 using ApexSenseBridgeTray.Common;
 using ApexSenseBridgeTray.ControllerSetup;
+using ApexSenseBridgeTray.Models;
 using System;
 using System.Runtime.InteropServices;
 
@@ -27,14 +28,25 @@ namespace ApexSenseBridgeTray
             return keyboard != null && keyboard.CloseThen(then);
         }
 
+        private bool IsGameProcess(uint processId)
+        {
+            var path = NativeMethods.GetProcessPath(processId);
+            var owner = string.IsNullOrEmpty(path) ? null : monitorService.FindExecutableOwner(path);
+            var custom = owner as CustomGame;
+            return owner != null && (custom == null ||
+                   custom.StartBridge && custom.Normalized != settings.DefaultCustomAppId);
+        }
+
         private void ToggleKeyboard()
         {
+            if (monitorService.HasBlockers) return;
             if (keyboard == null)
                 keyboard = new KeyboardHost(remapping, playniteServer, LocalizationManager.Get, DataFolder.Root)
                 {
                     Busy = () => quickPanel != null && quickPanel.IsOpen,
                     ControllerAbsent = () => sessionManager.ControllerLost,
-                    Notify = ShowRemapBalloon
+                    Notify = ShowRemapBalloon,
+                    GameProcess = IsGameProcess
                 };
             keyboard.Toggle();
         }

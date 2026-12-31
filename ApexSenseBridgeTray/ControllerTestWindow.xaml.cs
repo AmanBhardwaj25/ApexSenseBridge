@@ -73,6 +73,7 @@ namespace ApexSenseBridgeTray
 
         private void OnWindowClosed(object sender, EventArgs e)
         {
+            ResumeKeptSession();
             GamepadNavigationService.IsNavigationSuspended = false;
             pollTimer.Stop();
             CancelLatencyTest();
@@ -85,8 +86,24 @@ namespace ApexSenseBridgeTray
             GamepadNavigationService.IsNavigationSuspended = true;
         }
 
+        // The tests talk to the real controller, which a session hides.
+        private KeptSessionPause keptSessionPause;
+
+        private void PauseKeptSession()
+        {
+            if (keptSessionPause == null) keptSessionPause = KeptSession.Pause();
+        }
+
+        private void ResumeKeptSession()
+        {
+            if (keptSessionPause != null) keptSessionPause.Dispose();
+            keptSessionPause = null;
+        }
+
         private void OnWindowVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)
         {
+            if (IsVisible) PauseKeptSession();
+            else ResumeKeptSession();
             if (!IsVisible)
             {
                 GamepadNavigationService.IsNavigationSuspended = false;

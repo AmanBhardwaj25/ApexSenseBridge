@@ -197,6 +197,11 @@ namespace ApexSenseBridgeTray.ControllerSetup
 
         internal bool IsOpen { get { return session != null; } }
 
+        internal void Close()
+        {
+            if (session != null) session.End();
+        }
+
         internal static bool IsPlaynite(string executablePath)
         {
             if (string.IsNullOrEmpty(executablePath)) return false;

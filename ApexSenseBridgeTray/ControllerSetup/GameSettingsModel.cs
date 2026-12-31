@@ -125,6 +125,28 @@ namespace ApexSenseBridgeTray.ControllerSetup
                    !Settings.IsGameExcluded(card.Target.Title);
         }
 
+        // ── Never use the bridge ──
+
+        internal bool Blocked(GameCard card)
+        {
+            var target = card.Target;
+            if (target == null) return false;
+            return Settings.IsGameExcluded(target.Normalized) ||
+                   (card.Certified && Settings.IsGameExcluded(target.Title));
+        }
+
+        internal bool SetBlocked(GameCard card, bool blocked)
+        {
+            if (card.Target == null && !blocked) return true;
+            if (!Ensure(card)) return false;
+            Settings.SetGameExcludedAliases(card.Target.Normalized, card.SettingsTitle, blocked);
+            Persist();
+            // Detection starts or stops sessions to match.
+            if (Recheck != null) Recheck();
+            Done();
+            return true;
+        }
+
         internal bool NeedsManualFix(GameCard card)
         {
             return card.Certified && card.Target.RequiresManualFix &&
@@ -164,7 +186,8 @@ namespace ApexSenseBridgeTray.ControllerSetup
         // What "Turn on for all" would change.
         internal IList<GameCard> OffCards(IEnumerable<GameCard> cards)
         {
-            return cards.Where(card => !BridgeOn(card)).ToList();
+            // A blocked game is only unblocked on purpose, one at a time.
+            return cards.Where(card => !BridgeOn(card) && !Blocked(card)).ToList();
         }
 
         internal int TurnOn(IEnumerable<GameCard> cards)

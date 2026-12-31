@@ -248,6 +248,15 @@ namespace ApexSenseBridgeTray.ControllerSetup
                 Press = () => Do(model.SetBridge(card, !on)),
                 Step = by => { if (by > 0 != on) Do(model.SetBridge(card, by > 0)); }
             });
+            var blocked = model.Blocked(card);
+            Add(new Row
+            {
+                Id = "block", Section = 0, Label = Get("Loc_Block_Never"),
+                Value = Get(blocked ? "Loc_Game_On" : "Loc_Game_Off"),
+                Press = () => Do(model.SetBlocked(card, !blocked)),
+                Step = by => { if (by > 0 != blocked) Do(model.SetBlocked(card, by > 0)); }
+            });
+            list.Children.Add(Block(Get("Loc_Block_Hint")));
             if (model.NeedsManualFix(card))
             {
                 list.Children.Add(Block(Get("Loc_ManualFixHint")));

@@ -46,6 +46,7 @@ namespace ApexSenseBridgeTray
 
         private void OpenQuickPanel(string playniteId)
         {
+            if (monitorService.HasBlockers) return;
             if (CloseKeyboardThen(() => OpenQuickPanel(playniteId))) return;
             try
             {

@@ -183,7 +183,8 @@ namespace ApexSenseBridgeTray.Services
             {
                 case "hello":
                     mode = message.TryGetValue("mode", out value) && "fullscreen".Equals(value) ? "fullscreen" : "desktop";
-                    Send(new Dictionary<string, object> { { "type", "hello" }, { "version", 1 } });
+                    // ready: a "starting" that asks is answered, so the add-on may hold the launch.
+                    Send(new Dictionary<string, object> { { "type", "hello" }, { "version", 1 }, { "ready", true } });
                     bool open;
                     lock (sync) open = panelOpen;
                     Send(new Dictionary<string, object> { { "type", "panel" }, { "open", open } });
@@ -193,7 +194,16 @@ namespace ApexSenseBridgeTray.Services
                     selectedId = id;
                     break;
                 case "starting":
-                    if (id != null) Raise(() => { var handler = GameStarting; if (handler != null) handler(id); });
+                    var reply = message.TryGetValue("reply", out value) && value is bool && (bool)value;
+                    if (id != null) Raise(() =>
+                    {
+                        // The handler returns once the bridge is what the game should find.
+                        try { var handler = GameStarting; if (handler != null) handler(id); }
+                        finally
+                        {
+                            if (reply) Send(new Dictionary<string, object> { { "type", "ready" }, { "id", id } });
+                        }
+                    });
                     break;
                 case "started":
                     var processId = message.TryGetValue("processId", out value) && value is int && (int)value > 0
@@ -272,13 +282,19 @@ namespace ApexSenseBridgeTray.Services
     {
         private readonly PlayniteLibrary library;
         private readonly ProcessMonitorService monitor;
+        // Just under what the add-on waits.
+        private const int BlockStopWaitMilliseconds = 4500;
 
         internal PlayniteCoordinator(PlayniteServer server, PlayniteLibrary library, ProcessMonitorService monitor)
         {
             this.library = library;
             this.monitor = monitor;
             monitor.libraryFolderOwner = library.FindFolderOwner;
-            server.GameStarting += id => Running(id, 0);
+            server.GameStarting += id =>
+            {
+                Running(id, 0);
+                monitor.WaitForBlockStop(BlockStopWaitMilliseconds);
+            };
             server.GameStarted += Running;
             server.GameStopped += monitor.LibraryGameStopped;
             server.ConnectionChanged += () =>

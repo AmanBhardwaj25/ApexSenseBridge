@@ -70,6 +70,12 @@ namespace ApexSenseBridgeTray.Models
         public bool Apex6Rate2kHz { get; set; }
         // The engine waits for a controller that is asleep or off, so the game keeps its virtual one.
         public bool KeepControllerConnected { get; set; }
+        // A session runs for as long as the Tray does, so the controller works without a game.
+        public bool KeepControllerReady { get; set; }
+        // --force-always-on: ready for this run even with the setting off.
+        [ScriptIgnore]
+        public bool ReadyForThisRun { get; set; }
+        internal bool KeepsControllerReady { get { return KeepControllerReady || ReadyForThisRun; } }
         public int HapticThresholdPercent { get; set; }
         public int TriggerStrengthPercent { get; set; }
         public int VibrationStrengthPercent { get; set; }
@@ -212,6 +218,7 @@ namespace ApexSenseBridgeTray.Models
             ZoneEmulation = true;
             Apex6Rate2kHz = true;
             KeepControllerConnected = true;
+            KeepControllerReady = true;
             HapticThresholdPercent = 12;
             TriggerStrengthPercent = 100;
             VibrationStrengthPercent = 100;

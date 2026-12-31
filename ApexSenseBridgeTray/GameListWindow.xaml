@@ -374,9 +374,13 @@
                                         <Ellipse x:Name="DotManualBridgeToggle" Width="18" Height="18" HorizontalAlignment="Left" Margin="4,0,0,0"
                                                  Fill="{DynamicResource TextMuted}"/>
                                     </Border>
-                                    <TextBlock Text="{DynamicResource Loc_ManualBridge}" FontSize="14" Foreground="White"
-                                               TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,12,0"
-                                               ToolTip="{DynamicResource Loc_ManualBridgeHint}"/>
+                                    <StackPanel VerticalAlignment="Center" Margin="0,0,12,0" ToolTip="{DynamicResource Loc_Ready_Hint}">
+                                        <TextBlock Text="{DynamicResource Loc_Ready_Switch}" FontSize="13" Foreground="White"
+                                                   TextWrapping="Wrap"/>
+                                        <TextBlock x:Name="TxtReadyOff" Text="{DynamicResource Loc_Ready_Off}" FontSize="10.5"
+                                                   Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap"
+                                                   Visibility="Collapsed"/>
+                                    </StackPanel>
                                 </DockPanel>
                             </Border>
 
@@ -1126,6 +1130,48 @@
                                                 <Path DockPanel.Dock="Left" Data="M2,4 H9 V20 H2 Z M14,4 H21 V20 H14 Z"
                                                       Style="{StaticResource IconPath}" Width="16" Height="16" Margin="0,0,12,0"/>
                                                 <TextBlock Text="{DynamicResource Loc_ShowRecentGames}" Style="{StaticResource RowLabel}"/>
+                                            </DockPanel>
+                                        </Border>
+
+                                        <Border x:Name="TileSettingKeepReady" Style="{StaticResource SettingRow}" Cursor="Hand"
+                                                MouseLeftButtonDown="OnToggleManualBridgeClick" ToolTip="{DynamicResource Loc_Ready_Hint}">
+                                            <DockPanel>
+                                                <Border x:Name="BadgeSettingKeepReady" DockPanel.Dock="Right" CornerRadius="12" Width="44" Height="24"
+                                                        Background="{DynamicResource ControlBackground}" VerticalAlignment="Center">
+                                                    <Ellipse x:Name="DotSettingKeepReady" Width="16" Height="16" HorizontalAlignment="Left" Margin="4,0,0,0"
+                                                             Fill="{DynamicResource TextMuted}"/>
+                                                </Border>
+                                                <Path DockPanel.Dock="Left" Data="M 13,2 L 4,14 L 11,14 L 10,22 L 20,9 L 13,9 Z"
+                                                      Style="{StaticResource IconPath}" Width="16" Height="16" Margin="0,0,12,0"/>
+                                                <TextBlock Text="{DynamicResource Loc_Ready_Switch}" Style="{StaticResource RowLabel}" TextWrapping="Wrap"/>
+                                            </DockPanel>
+                                        </Border>
+
+                                        <Border x:Name="TileSettingStartup" Style="{StaticResource SettingRow}" Cursor="Hand"
+                                                MouseLeftButtonDown="OnStartWithWindowsClick" Visibility="Collapsed">
+                                            <DockPanel>
+                                                <Border x:Name="BadgeSettingStartup" DockPanel.Dock="Right" CornerRadius="12" Width="44" Height="24"
+                                                        Background="{DynamicResource ControlBackground}" VerticalAlignment="Center">
+                                                    <Ellipse x:Name="DotSettingStartup" Width="16" Height="16" HorizontalAlignment="Left" Margin="4,0,0,0"
+                                                             Fill="{DynamicResource TextMuted}"/>
+                                                </Border>
+                                                <Path DockPanel.Dock="Left" Data="M 3,5 H 11 V 11 H 3 Z M 13,5 H 21 V 11 H 13 Z M 3,13 H 11 V 19 H 3 Z M 13,13 H 21 V 19 H 13 Z"
+                                                      Style="{StaticResource IconPath}" Width="16" Height="16" Margin="0,0,12,0"/>
+                                                <StackPanel VerticalAlignment="Center">
+                                                    <TextBlock Text="{DynamicResource Loc_Startup_Switch}" Style="{StaticResource RowLabel}" TextWrapping="Wrap"/>
+                                                    <TextBlock x:Name="TxtStartupDisabled" Text="{DynamicResource Loc_Startup_Disabled}" FontSize="10.5"
+                                                               Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" Margin="0,0,8,0"
+                                                               Visibility="Collapsed"/>
+                                                </StackPanel>
+                                            </DockPanel>
+                                        </Border>
+
+                                        <Border x:Name="TileSettingBlocked" Style="{StaticResource SettingRow}" Cursor="Hand"
+                                                MouseLeftButtonDown="OnBlockedGamesClick" ToolTip="{DynamicResource Loc_Block_Hint}">
+                                            <DockPanel>
+                                                <Path DockPanel.Dock="Left" Data="M 12,3 A 9,9 0 1 0 12.001,3 Z M 5.6,5.6 L 18.4,18.4"
+                                                      Style="{StaticResource IconPath}" Width="16" Height="16" Margin="0,0,12,0"/>
+                                                <TextBlock Text="{DynamicResource Loc_Block_List}" Style="{StaticResource RowLabel}" TextWrapping="Wrap"/>
                                             </DockPanel>
                                         </Border>
 
