@@ -272,7 +272,7 @@ namespace ApexSenseBridgeTray
         {
             bool connected = gamepadNav != null && gamepadNav.IsControllerConnected;
             Visibility common = connected ? Visibility.Visible : Visibility.Collapsed;
-            Visibility listOnly = connected && (currentTabIndex == 1 || currentTabIndex == 2)
+            Visibility listOnly = connected && (currentTabIndex == 1 || currentTabIndex == 2 || currentTabIndex == InstalledTab)
                 ? Visibility.Visible : Visibility.Collapsed;
             Visibility scrollable = connected ? Visibility.Visible : Visibility.Collapsed;
 
@@ -297,7 +297,8 @@ namespace ApexSenseBridgeTray
             if (TxtHudActionX != null)
             {
                 TxtHudActionX.Text = LocalizationManager.Get(
-                    currentTabIndex == 2 ? "Loc_BtnDeleteLearned" : "Loc_Gamepad_ToggleExclude");
+                    currentTabIndex == 2 ? "Loc_BtnDeleteLearned"
+                        : currentTabIndex == InstalledTab ? "Loc_Lib_BridgeBadge" : "Loc_Gamepad_ToggleExclude");
             }
         }
 
@@ -335,6 +336,7 @@ namespace ApexSenseBridgeTray
             }
             else if (currentTabIndex == 3) SetSettingsNav(settingsCol, settingsCol == 0 ? settingsRow0 : settingsRow1);
             else if (currentTabIndex == SetupTab) FocusControllerSetup();
+            else if (currentTabIndex == InstalledTab) ShowInstalledCursor(true);
         }
 
         private void OnGamepadTabCycle(int delta)
@@ -511,7 +513,7 @@ namespace ApexSenseBridgeTray
             var items = new FrameworkElement[]
             {
                 TileSettingAutoDetect, TileSettingAdaptive, TileSettingHaptic,
-                TileSettingNotifications, TileSettingRecentGames, TileSettingKeepController, TileSettingVersionStats, TileSettingLanguage,
+                TileSettingNotifications, TileSettingRecentGames, TileSettingKeepController, TileSettingLearned, TileSettingVersionStats, TileSettingLanguage,
                 TileSettingControllerType, TileSettingModeButton,
                 BtnOpenControllerTest, BtnPreparedLaunch, BtnReportBug, BtnCheckUpdates
             }.Where(item => item != null);
@@ -715,6 +717,7 @@ namespace ApexSenseBridgeTray
             ClearLearnedCardHighlights();
             LeaveBackButtonNavigation(true);
             LeaveAddCustomFocus();
+            ShowInstalledCursor(false);
         }
 
         private void ScrollElementIntoView(ScrollViewer scroll, FrameworkElement element)
@@ -741,6 +744,7 @@ namespace ApexSenseBridgeTray
         private void OnGamepadUp()
         {
                 if (TryMoveSetupFocus(FocusNavigationDirection.Up)) return;
+                if (TryInstalled(ControllerSetup.PadCommand.Up)) return;
                 if (TryMoveBackButtonFocus(-1)) return;
                 if (TryMoveAddCustomFocus(-1)) return;
                 if (currentTabIndex == 0)
@@ -775,6 +779,7 @@ namespace ApexSenseBridgeTray
         private void OnGamepadDown()
         {
                 if (TryMoveSetupFocus(FocusNavigationDirection.Down)) return;
+                if (TryInstalled(ControllerSetup.PadCommand.Down)) return;
                 if (TryMoveBackButtonFocus(1)) return;
                 if (TryMoveAddCustomFocus(1)) return;
                 if (currentTabIndex == 0)
@@ -813,6 +818,7 @@ namespace ApexSenseBridgeTray
         private void OnGamepadLeft()
         {
                 if (TryMoveSetupFocus(FocusNavigationDirection.Left)) return;
+                if (TryInstalled(ControllerSetup.PadCommand.Left)) return;
                 LeaveAddCustomFocus();
                 if (TryBackButtonLeft()) return;
                 if (currentTabIndex == 0)
@@ -855,6 +861,7 @@ namespace ApexSenseBridgeTray
         private void OnGamepadRight()
         {
                 if (TryMoveSetupFocus(FocusNavigationDirection.Right)) return;
+                if (TryInstalled(ControllerSetup.PadCommand.Right)) return;
                 LeaveAddCustomFocus();
                 if (TryBackButtonRight()) return;
                 if (currentTabIndex == 0)
@@ -897,6 +904,7 @@ namespace ApexSenseBridgeTray
         private void OnGamepadAction(GamepadButtonAction action)
         {
                 if (TrySetupAction(action)) return;
+                if (TryInstalledAction(action)) return;
                 switch (action)
                 {
                     case GamepadButtonAction.Back:
@@ -982,6 +990,7 @@ namespace ApexSenseBridgeTray
             bool inTextBox = Keyboard.FocusedElement is TextBox;
             // The setup screen uses ordinary keyboard focus.
             if (HandleSetupKey(e, key, ctrl, shift)) return;
+            if (HandleInstalledKey(e, key, ctrl)) return;
             // A back-button control focused with the mouse or Tab keeps its own keys.
             if (BackButtonControlOwnsKey(key)) return;
 
@@ -1174,6 +1183,11 @@ namespace ApexSenseBridgeTray
                 SetupView.Scroll(deltaY);
                 return;
             }
+            if (currentTabIndex == InstalledTab)
+            {
+                InstalledView.Scroll(deltaY);
+                return;
+            }
             if (currentTabIndex == 0)
             {
                 if (dashboardFeaturedGames.Count > 0 && ScrollDashboardShelf != null)
@@ -1212,16 +1226,18 @@ namespace ApexSenseBridgeTray
             if (NavTabLearned != null) NavTabLearned.IsChecked = (index == 2);
             if (NavTabSettings != null) NavTabSettings.IsChecked = (index == 3);
             if (NavTabSetup != null) NavTabSetup.IsChecked = (index == SetupTab);
+            if (NavTabInstalled != null) NavTabInstalled.IsChecked = (index == InstalledTab);
 
             if (PanelDashboard != null) PanelDashboard.Visibility = (index == 0) ? Visibility.Visible : Visibility.Collapsed;
             if (PanelCertifiedGames != null) PanelCertifiedGames.Visibility = (index == 1) ? Visibility.Visible : Visibility.Collapsed;
             if (PanelLearnedExecutables != null) PanelLearnedExecutables.Visibility = (index == 2) ? Visibility.Visible : Visibility.Collapsed;
             if (ScrollSettings != null) ScrollSettings.Visibility = (index == 3) ? Visibility.Visible : Visibility.Collapsed;
             UpdateControllerSetupTab(changed);
+            UpdateInstalledTab(changed);
             UpdateContextualGamepadHints();
             if (changed)
             {
-                FrameworkElement[] panels = { PanelDashboard, PanelCertifiedGames, PanelLearnedExecutables, ScrollSettings, PanelControllerSetup };
+                FrameworkElement[] panels = { PanelDashboard, PanelCertifiedGames, PanelLearnedExecutables, ScrollSettings, PanelControllerSetup, PanelInstalled };
                 AnimatePanelIn(panels[index]);
             }
 
@@ -1276,6 +1292,7 @@ namespace ApexSenseBridgeTray
             else if (NavTabLearned != null && NavTabLearned.IsChecked == true) SetCurrentTab(2);
             else if (NavTabSettings != null && NavTabSettings.IsChecked == true) SetCurrentTab(3);
             else if (NavTabSetup != null && NavTabSetup.IsChecked == true) SetCurrentTab(SetupTab);
+            else if (NavTabInstalled != null && NavTabInstalled.IsChecked == true) SetCurrentTab(InstalledTab);
         }
 
         private void OnJumpToGamesClick(object sender, MouseButtonEventArgs e)
@@ -4044,6 +4061,7 @@ namespace ApexSenseBridgeTray
         {
             if (TxtNavCertifiedCount != null) TxtNavCertifiedCount.Text = CatalogueGameCount().ToString();
             if (TxtNavLearnedCount != null) TxtNavLearnedCount.Text = allLearnedViewModels.Count.ToString();
+            if (TxtSettingLearnedCount != null) TxtSettingLearnedCount.Text = allLearnedViewModels.Count.ToString();
             if (TxtDashCountGames != null) TxtDashCountGames.Text = CatalogueGameCount().ToString();
             if (TxtDashCountLearned != null) TxtDashCountLearned.Text = allLearnedViewModels.Count.ToString();
             UpdateShelfTitle();
@@ -4129,6 +4147,7 @@ namespace ApexSenseBridgeTray
             CoverCacheService.ClearMemoryCache();
             gamepadNav?.Dispose();
             CloseControllerSetup();
+            CloseInstalled();
             base.OnClosed(e);
         }
 

@@ -141,7 +141,27 @@ namespace ApexSenseBridgeTray.Services
 
         private RemapProfile Global()
         {
-            return store.All().FirstOrDefault(p => p.Id == RemapProfile.GlobalKey) ?? Defaults(Localize);
+            var stored = store.All().FirstOrDefault(p => p.Id == RemapProfile.GlobalKey);
+            return stored == null || IsOriginalGlobal(stored) ? Defaults(Localize) : stored;
+        }
+
+        // Saved, but never changed from an earlier built-in version.
+        private bool IsOriginalGlobal(RemapProfile stored)
+        {
+            var text = Comparable(stored);
+            return text == Comparable(GlobalDefaults.Original(Localize)) ||
+                   text == Comparable(GlobalDefaults.Original(GlobalDefaults.English));
+        }
+
+        private static string Comparable(RemapProfile profile)
+        {
+            var copy = profile.Clone();
+            copy.Id = copy.Name = string.Empty;
+            copy.Slot = 1;
+            copy.Apps.Clear();
+            copy.Executables.Clear();
+            copy.Own = null;
+            return copy.ToJson();
         }
 
         // What is kept for a key: the global profile, or an app's own parts.

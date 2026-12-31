@@ -11,6 +11,9 @@ using System.Threading;
 
 namespace ApexSenseBridgeTray.Services
 {
+    // The library game whose install folder holds an executable, and how long that folder is.
+    internal delegate SupportedGame FolderOwnerLookup(string executablePath, out int folderLength);
+
     internal delegate ProcessLivenessState ProcessLivenessProbe(uint processId, long expectedCreationUtcTicks, out long creationUtcTicks);
 
     public class ProcessMonitorService : IDisposable
@@ -33,6 +36,8 @@ namespace ApexSenseBridgeTray.Services
         internal Func<uint, string> processPathSource = NativeMethods.GetProcessPath;
         internal Func<DateTime> retryClock = () => DateTime.UtcNow;
         internal ProcessLivenessProbe livenessSource = ProcessLiveness.Check;
+        internal FolderOwnerLookup libraryFolderOwner;
+        private string libraryRunningId;
         private readonly Dictionary<uint, long> trackedCreationTicks = new Dictionary<uint, long>();
         private readonly HashSet<uint> unclassifiedTrackedProcesses = new HashSet<uint>();
 
@@ -76,8 +81,10 @@ namespace ApexSenseBridgeTray.Services
         private string LogSafePath(string path)
         {
             CustomGame custom;
-            return settings != null && settings.TryGetCustomGame(path, out custom)
-                ? CustomAppPrivacy.LogPath(custom, path) : path;
+            if (settings != null && settings.TryGetCustomGame(path, out custom)) return CustomAppPrivacy.LogPath(custom, path);
+            int length;
+            custom = settings != null ? settings.FindCustomGameByFolder(path, out length) : null;
+            return custom != null ? CustomAppPrivacy.LogPath(custom, path) : path;
         }
 
         // What detection would attribute this executable to, without acting on it.
@@ -115,8 +122,12 @@ namespace ApexSenseBridgeTray.Services
             ForceCheck();
         }
 
+        // The model last seen ("apex4"), or null before any was.
+        internal string ControllerStatus { get; private set; }
+
         public void ReportControllerStatus(string status)
         {
+            ControllerStatus = status;
             bool sessionInProgress = SessionOwnedElsewhere();
             bool changed;
             lock (retryCooldowns) changed = startRetries.ObserveController(status, sessionInProgress);
@@ -616,22 +627,26 @@ namespace ApexSenseBridgeTray.Services
                 matchedBy = "custom entry executable";
                 return true;
             }
-            if (gameListService == null) return false;
 
+            // An exact executable beats any folder.
             string configuredGame;
-            if (settings != null && settings.TryGetGameForExecutable(exePath, out configuredGame) &&
+            if (gameListService != null && settings != null &&
+                settings.TryGetGameForExecutable(exePath, out configuredGame) &&
                 gameListService.TryFindExactGame(configuredGame, out game))
             {
                 matchedBy = "configured exact path '" + exePath + "'";
                 return true;
             }
 
-            if (learningService != null &&
+            if (gameListService != null && learningService != null &&
                 learningService.TryResolve(exePath, gameListService, out game))
             {
                 matchedBy = "learned exact path '" + exePath + "'";
                 return true;
             }
+
+            if (TryMatchOwnedFolder(exePath, out game, out matchedBy)) return true;
+            if (gameListService == null) return false;
 
             if (gameListService.TryFindByExecutable(exePath, out game))
             {
@@ -674,6 +689,108 @@ namespace ApexSenseBridgeTray.Services
             }
 
             return false;
+        }
+
+        // The longest install folder wins; the user's own entry wins a tie.
+        private bool TryMatchOwnedFolder(string exePath, out SupportedGame game, out string matchedBy)
+        {
+            int ownLength = 0, libraryLength = 0;
+            SupportedGame own = settings != null ? settings.FindCustomGameByFolder(exePath, out ownLength) : null;
+            var lookup = libraryFolderOwner;
+            var library = lookup != null ? lookup(exePath, out libraryLength) : null;
+            game = own != null && (library == null || ownLength >= libraryLength) ? own : library;
+            matchedBy = game != null ? "install folder of a library game" : null;
+            return game != null;
+        }
+
+        // The library (Playnite) says this game is starting or running. A known game gets
+        // its session at once; detection then attaches the processes to it.
+        internal void LibraryGameRunning(string libraryId, SupportedGame game, string installFolder, uint processId)
+        {
+            if (isDisposed || game == null || settings == null || !settings.AutoDetectGames || IsManualBridgeMode()) return;
+            var custom = game as CustomGame;
+            if (custom != null && !custom.StartBridge) return;
+            var folderName = installFolder != null
+                ? Path.GetFileName(installFolder.TrimEnd(Path.DirectorySeparatorChar)) : null;
+            if (sessionManager.AutomaticActivationBlocked) return;
+            if (GameActivationPolicy.IsBlockedByManualFix(game, settings, null, folderName, null))
+            {
+                sessionManager.ReportActivationRefused(game.Title, "Loc_RefusedManualFix");
+                return;
+            }
+            if (!GameActivationPolicy.ShouldActivate(game, settings, null, folderName, null)) return;
+
+            bool started = false;
+            try
+            {
+                lock (sessionStateLock)
+                {
+                    if (isStoppingDetectedSession) return;
+                    ReleaseEndedSession();
+                    // A game that is only waiting out its grace period makes way.
+                    if (processSession.HasSession && !processSession.IsSameGame(game))
+                    {
+                        if (processSession.IsHeld || !processSession.IsAwaitingReplacement)
+                        {
+                            LogDetection(string.Format("Ignored the start of '{0}' while '{1}' is active.",
+                                CustomAppPrivacy.LogName(game), CustomAppPrivacy.LogName(processSession.ActiveGame)));
+                            return;
+                        }
+                        processSession.Clear();
+                        sessionManager.StopSession("Another game is starting");
+                    }
+                    if (processSession.HasSession) processSession.Hold();
+                    else
+                    {
+                        string error;
+                        int exitCode;
+                        // A failure is retried by process detection.
+                        if (!sessionManager.StartSessionForKey(custom != null ? game.Normalized : null,
+                                game.Title, game.Profile, settings, settings.GetApexProfileSlot(game.Normalized),
+                                (code, reason) => IsFailureAnnounced(game, code, reason), out error, out exitCode))
+                            return;
+                        processSession.StartHeld(game, installFolder, DateTime.UtcNow);
+                        started = true;
+                    }
+                    libraryRunningId = libraryId;
+                }
+
+                if (processId != 0) AttachLibraryProcess(game, processId);
+                if (!started) return;
+                LogDetection("Started '" + CustomAppPrivacy.LogName(game) + "' as the game library reported it.");
+                var handler = GameDetected;
+                if (handler != null) handler(game, installFolder ?? string.Empty);
+                ForceCheck();
+            }
+            catch (Exception ex)
+            {
+                LogEvent("[LibraryGameRunning] " + ex.Message);
+            }
+        }
+
+        private void AttachLibraryProcess(SupportedGame game, uint processId)
+        {
+            var path = processPathSource(processId);
+            // A launcher's ID is skipped: the game's own process is found by detection.
+            if (string.IsNullOrWhiteSpace(path) || IsSystemOrIgnoredProcess(Path.GetFileName(path))) return;
+            lock (sessionStateLock)
+            {
+                if (processSession.HasSession && processSession.IsSameGame(game))
+                    processSession.TryAttach(processSession.ActiveGame, processId, path);
+            }
+        }
+
+        // id null: the library went away, whatever it was running.
+        internal void LibraryGameStopped(string libraryId)
+        {
+            lock (sessionStateLock)
+            {
+                if (libraryRunningId == null || (libraryId != null &&
+                        !string.Equals(libraryRunningId, libraryId, StringComparison.OrdinalIgnoreCase))) return;
+                libraryRunningId = null;
+                processSession.Release(DateTime.UtcNow);
+            }
+            ForceCheck();
         }
 
         private static void AddExecutableMetadataCandidates(

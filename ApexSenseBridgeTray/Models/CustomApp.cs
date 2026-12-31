@@ -16,6 +16,10 @@ namespace ApexSenseBridgeTray.Models
         public string Name { get; set; }
         public List<string> Executables { get; set; }
         public bool StartBridge { get; set; }
+        // Set for an entry made from the Playnite library.
+        public string PlayniteId { get; set; }
+        // Every executable below it belongs to the entry (see InstallFolders).
+        public string InstallFolder { get; set; }
 
         public CustomApp()
         {
@@ -41,9 +45,19 @@ namespace ApexSenseBridgeTray.Models
             catch { return null; }
         }
 
+        internal static string NormalizePlayniteId(string id)
+        {
+            Guid parsed;
+            return Guid.TryParse(id, out parsed) && parsed != Guid.Empty ? parsed.ToString("D") : null;
+        }
+
         internal CustomApp Clone()
         {
-            return new CustomApp { Name = Name, StartBridge = StartBridge, Executables = new List<string>(Executables) };
+            return new CustomApp
+            {
+                Name = Name, StartBridge = StartBridge, Executables = new List<string>(Executables),
+                PlayniteId = PlayniteId, InstallFolder = InstallFolder
+            };
         }
 
         // Reads whatever the settings file held: anything unusable is dropped
@@ -62,9 +76,11 @@ namespace ApexSenseBridgeTray.Models
                 if (app == null) continue;
                 app.Executables = app.Executables.Select(NormalizePath)
                     .Where(path => path != null && taken.Add(path)).ToList();
-                if (app.Executables.Count == 0) continue;
-                app.Name = string.IsNullOrWhiteSpace(app.Name)
-                    ? Path.GetFileNameWithoutExtension(app.Executables[0]) : app.Name.Trim();
+                app.PlayniteId = NormalizePlayniteId(app.PlayniteId);
+                app.InstallFolder = InstallFolders.Normalize(app.InstallFolder);
+                if (app.Executables.Count == 0 && app.PlayniteId == null) continue;
+                app.Name = !string.IsNullOrWhiteSpace(app.Name) ? app.Name.Trim()
+                    : app.Executables.Count > 0 ? Path.GetFileNameWithoutExtension(app.Executables[0]) : app.PlayniteId;
                 result[id] = app;
             }
             return result;
@@ -83,7 +99,9 @@ namespace ApexSenseBridgeTray.Models
             var app = new CustomApp
             {
                 Name = fields["Name"] as string,
-                StartBridge = fields["StartBridge"] is bool && (bool)fields["StartBridge"]
+                StartBridge = fields["StartBridge"] is bool && (bool)fields["StartBridge"],
+                PlayniteId = fields["PlayniteId"] as string,
+                InstallFolder = fields["InstallFolder"] as string
             };
             var paths = fields["Executables"] as IEnumerable;
             if (paths != null && !(paths is string)) app.Executables = paths.OfType<string>().ToList();
@@ -95,6 +113,8 @@ namespace ApexSenseBridgeTray.Models
     public sealed class CustomGame : SupportedGame
     {
         public bool StartBridge { get; private set; }
+        public string PlayniteId { get; private set; }
+        public string InstallFolder { get; private set; }
 
         internal CustomGame(string id, CustomApp app)
         {
@@ -102,6 +122,8 @@ namespace ApexSenseBridgeTray.Models
             Normalized = id;
             StartBridge = app.StartBridge && !CustomAppRules.IsLauncher(app.Executables);
             Executables = app.Executables.ToArray();
+            PlayniteId = app.PlayniteId;
+            InstallFolder = app.InstallFolder;
         }
     }
 
@@ -186,6 +208,33 @@ namespace ApexSenseBridgeTray.Models
             return false;
         }
 
+        // The entry whose install folder holds the executable; the longest folder wins.
+        internal CustomGame FindCustomGameByFolder(string executablePath, out int folderLength)
+        {
+            folderLength = 0;
+            var path = CustomApp.NormalizePath(executablePath);
+            if (path == null) return null;
+            CustomGame best = null;
+            foreach (var item in CustomAppTable())
+            {
+                var folder = item.Value.InstallFolder;
+                if (folder == null || folder.Length <= folderLength || !InstallFolders.Owns(folder, path)) continue;
+                best = new CustomGame(item.Key, item.Value);
+                folderLength = folder.Length;
+            }
+            return best;
+        }
+
+        internal CustomGame FindCustomGameByPlayniteId(string playniteId)
+        {
+            var wanted = CustomApp.NormalizePlayniteId(playniteId);
+            if (wanted == null) return null;
+            foreach (var item in CustomAppTable())
+                if (string.Equals(item.Value.PlayniteId, wanted, StringComparison.OrdinalIgnoreCase))
+                    return new CustomGame(item.Key, item.Value);
+            return null;
+        }
+
         // Who already owns the executable: a custom entry's name, or the game
         // the user associated it with. Null when it is free.
         internal string FindExecutableOwner(string executablePath, string exceptCustomId)
@@ -229,7 +278,9 @@ namespace ApexSenseBridgeTray.Models
                 paths.Add(path);
             }
             detail = null;
-            if (paths.Count == 0) return "Loc_CustomErrorNoExecutable";
+            var playniteId = CustomApp.NormalizePlayniteId(app.PlayniteId);
+            // A library entry can own its install folder alone.
+            if (paths.Count == 0 && playniteId == null) return "Loc_CustomErrorNoExecutable";
             if (id == null) id = CustomApp.NewId();
             lock (this)
             {
@@ -238,7 +289,9 @@ namespace ApexSenseBridgeTray.Models
                 {
                     Name = app.Name.Trim(),
                     StartBridge = app.StartBridge && !CustomAppRules.IsLauncher(paths),
-                    Executables = paths
+                    Executables = paths,
+                    PlayniteId = playniteId,
+                    InstallFolder = InstallFolders.Normalize(app.InstallFolder)
                 };
                 CustomApps = next;
             }

@@ -41,7 +41,8 @@ namespace ApexSenseBridgeTray.InteropTests
                 { "switcher", () => FeatureTests.Switcher(args[0]) },
                 { "shortcuts", () => FeatureTests.Shortcuts(args[0]) },
                 { "table", () => FeatureTests.Table(args[0]) },
-                { "capture", () => CaptureTests.Run(args[0]) }
+                { "capture", () => CaptureTests.Run(args[0]) },
+                { "panel", () => CaptureTests.Panel(args[0]) }
             };
             if (args.Length == 3)
             {

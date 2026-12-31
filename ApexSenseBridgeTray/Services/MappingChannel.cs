@@ -128,6 +128,7 @@ namespace ApexSenseBridgeTray.Services
         private bool inputStreaming;
         private bool hasMenu;
         private bool hasSwitcher;
+        private bool hasCapture;
         private bool overlay;
 
         // The handshake finished; sent again after every reconnect.
@@ -144,11 +145,22 @@ namespace ApexSenseBridgeTray.Services
         internal event Action<MappingInput> InputReceived;
         internal event Action<string> ErrorReported;
         internal event Action<MenuLine> MenuReported;
+        // True: the engine started capturing; false: it ended or refused it.
+        internal event Action<bool> CaptureReported;
 
         // The connected engine knows radial menus.
         internal bool HasMenu { get { lock (sync) return ready && hasMenu; } }
         // It can switch windows, and takes the mode button in shortcuts.
         internal bool HasSwitcher { get { lock (sync) return ready && hasSwitcher; } }
+
+        // It can keep the controller from the game while the Tray reads it.
+        internal bool HasCapture { get { lock (sync) return ready && hasCapture; } }
+
+        // On is repeated while wanted: the engine drops it when the repeats stop.
+        internal bool SetCapture(bool on)
+        {
+            lock (sync) return hasCapture && Send(on ? "CAPTURE ON\n" : "CAPTURE OFF\n");
+        }
 
         // Whether menus can be drawn. Off at every new connection, so it is sent
         // again after each handshake; never to an engine without menus.
@@ -358,6 +370,7 @@ namespace ApexSenseBridgeTray.Services
                             input = inputStreaming;
                             hasMenu = parts[2].Split(',').Contains("menu");
                             hasSwitcher = parts[2].Split(',').Contains("switcher");
+                            hasCapture = parts[2].Split(',').Contains("capture");
                             if (hasMenu && overlay) Send("OVERLAY ON\n");
                         }
                         if (input) Send("INPUT ON\n");
@@ -395,6 +408,11 @@ namespace ApexSenseBridgeTray.Services
                     case "RESUMED":
                         var stopped = StoppedChanged;
                         if (stopped != null) stopped(parts[0] == "STOPPED");
+                        break;
+                    case "CAPTURE":
+                        var captured = CaptureReported;
+                        if (captured != null && parts.Length == 2 && (parts[1] == "ON" || parts[1] == "OFF"))
+                            captured(parts[1] == "ON");
                         break;
                     case "MENU":
                         var menu = MenuReported;

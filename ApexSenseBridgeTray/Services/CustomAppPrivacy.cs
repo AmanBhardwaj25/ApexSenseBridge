@@ -35,6 +35,11 @@ namespace ApexSenseBridgeTray.Services
             foreach (var game in settings.GetCustomGames())
             {
                 secrets.Add(game.Title);
+                if (game.InstallFolder != null)
+                {
+                    secrets.Add(game.InstallFolder.TrimEnd('\\'));
+                    secrets.Add(Path.GetFileName(game.InstallFolder.TrimEnd('\\')));
+                }
                 foreach (var path in game.Executables)
                 {
                     secrets.Add(path);

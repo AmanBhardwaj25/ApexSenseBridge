@@ -17,6 +17,12 @@ namespace ApexSenseBridgeTray.Services
         internal string ModeButton;
     }
 
+    // How the controller is kept from the game while the Tray reads it: by the engine,
+    // or on an engine without that by a profile that mutes everything.
+    internal enum HeldBack { None, Engine, Muted }
+
+    internal enum CaptureChange { Started, Ended, Stopped, Ready }
+
     internal enum RemapNoticeKind { ProfileRejected, ActionFailed, Stopped, MenusUnsupported }
 
     // The radial menu the engine has open. Never changed once handed out.
@@ -72,6 +78,16 @@ namespace ApexSenseBridgeTray.Services
         private bool menusWarned;
         private int menusOpened;
         private volatile MenuState menu;
+        private const int CaptureRepeatMs = 2000;
+        private HeldBack capture;
+        private Timer captureTimer;
+        // CAPTURE OFF answers still to come for our own CAPTURE OFF.
+        private int ownCaptureOffs;
+
+        // Ended: the engine dropped or refused it. Stopped: emergency stop or session end.
+        // Ready: a channel that can capture just connected.
+        internal event Action<CaptureChange> CaptureChanged;
+        internal HeldBack Capture { get { lock (sync) return capture; } }
 
         // Read CurrentMenu: the lines may have moved on since the event.
         internal event Action MenuChanged;
@@ -202,6 +218,83 @@ namespace ApexSenseBridgeTray.Services
             }
         }
 
+        // Keeps the controller from the game until called with false. None: not possible now.
+        internal HeldBack SetCapture(bool on)
+        {
+            lock (sync)
+            {
+                if (!on)
+                {
+                    var was = capture;
+                    EndCapture();
+                    if (was == HeldBack.Engine && channel != null && channel.SetCapture(false)) ownCaptureOffs++;
+                    else if (was == HeldBack.Muted) Update();
+                    return HeldBack.None;
+                }
+                if (disposed || stopped || channel == null || !channel.IsReady) return HeldBack.None;
+                if (channel.HasCapture)
+                {
+                    if (!channel.SetCapture(true)) return HeldBack.None;
+                    capture = HeldBack.Engine;
+                    if (captureTimer == null)
+                        captureTimer = new Timer(_ => RepeatCapture(), null, CaptureRepeatMs, CaptureRepeatMs);
+                }
+                else
+                {
+                    capture = HeldBack.Muted;
+                    Update();
+                }
+                return capture;
+            }
+        }
+
+        private void RepeatCapture()
+        {
+            lock (sync)
+                if (capture == HeldBack.Engine && channel != null) channel.SetCapture(true);
+        }
+
+        // Call with the lock held.
+        private void EndCapture()
+        {
+            capture = HeldBack.None;
+            if (captureTimer != null) captureTimer.Dispose();
+            captureTimer = null;
+        }
+
+        private void RaiseCapture(CaptureChange change)
+        {
+            var handler = CaptureChanged;
+            if (handler != null) handler(change);
+        }
+
+        private void OnCapture(MappingChannel source, bool on)
+        {
+            lock (sync)
+            {
+                if (source != channel) return;
+                if (!on)
+                {
+                    if (ownCaptureOffs > 0) { ownCaptureOffs--; return; }
+                    if (capture != HeldBack.Engine) return;
+                    EndCapture();
+                }
+            }
+            RaiseCapture(on ? CaptureChange.Started : CaptureChange.Ended);
+        }
+
+        // Nothing gets through: every button does nothing, sticks and triggers stay near rest.
+        private static RemapProfile MutedProfile()
+        {
+            var muted = new RemapProfile { Id = "@capture", Name = "capture", GyroSensitivity = 25 };
+            foreach (var source in ProfileText.Sources) muted.Mappings.Add(RemapMapping.Single(source, "none"));
+            muted.LeftStick = new StickTuning { Inner = 90, Sensitivity = 10 };
+            muted.RightStick = new StickTuning { Inner = 90, Sensitivity = 10 };
+            muted.LeftTrigger = new TriggerTuning { Start = 90 };
+            muted.RightTrigger = new TriggerTuning { Start = 90 };
+            return muted;
+        }
+
         // Call after a session started or stopped. Waits for an old channel, so
         // not on the UI thread.
         internal void SessionChanged()
@@ -210,6 +303,7 @@ namespace ApexSenseBridgeTray.Services
             bool? active = null;
             bool cleared = false;
             bool closed = false;
+            bool captureLost = false;
             lock (sync)
             {
                 if (disposed) return;
@@ -224,6 +318,8 @@ namespace ApexSenseBridgeTray.Services
                     old = channel;
                     channel = null;
                     session = null;
+                    captureLost = capture != HeldBack.None;
+                    EndCapture();
                     Forget();
                     cleared = stopped;
                     stopped = false;
@@ -243,6 +339,7 @@ namespace ApexSenseBridgeTray.Services
             if (old != null) old.Dispose();
             if (added != null) added.Start();
             if (closed) RaiseMenu();
+            if (captureLost) RaiseCapture(CaptureChange.Stopped);
             if (cleared) Raise(StoppedChanged, false);
             if (active.HasValue) Raise(SessionActiveChanged, active.Value);
         }
@@ -250,7 +347,16 @@ namespace ApexSenseBridgeTray.Services
         private void Attach(MappingChannel target)
         {
             // Events of a replaced channel are ignored.
-            target.Ready += () => { lock (sync) { if (target == channel) OnReady(); } };
+            target.Ready += () =>
+            {
+                lock (sync)
+                {
+                    if (target != channel) return;
+                    OnReady();
+                }
+                RaiseCapture(CaptureChange.Ready);
+            };
+            target.CaptureReported += on => OnCapture(target, on);
             target.ProfileAccepted += rev =>
             {
                 lock (sync)
@@ -300,6 +406,7 @@ namespace ApexSenseBridgeTray.Services
             menusWarned = false;
             loadedRevision = 0;
             sent.Clear();
+            ownCaptureOffs = 0;
         }
 
         // The engine keeps its profile over a reconnect, but it is sent again:
@@ -307,6 +414,8 @@ namespace ApexSenseBridgeTray.Services
         private void OnReady()
         {
             wanted = null;
+            ownCaptureOffs = 0;
+            if (capture == HeldBack.Engine) channel.SetCapture(true);
             // A new profile would end an emergency stop.
             if (stopped) channel.Stop();
             else Update();
@@ -350,7 +459,8 @@ namespace ApexSenseBridgeTray.Services
         {
             if (disposed || stopped || channel == null || !channel.IsReady) return;
             // An app nothing is known about still gets the global profile.
-            var profile = toolset.Read(SelectKey() ?? RemapProfile.GlobalKey);
+            var profile = capture == HeldBack.Muted ? MutedProfile()
+                : toolset.Read(SelectKey() ?? RemapProfile.GlobalKey);
             if (profile == null)
             {
                 if (wanted == "CLEAR") return;
@@ -397,14 +507,21 @@ namespace ApexSenseBridgeTray.Services
         private void OnStopped(MappingChannel source, bool value)
         {
             bool closed = false;
+            bool captureLost = false;
             lock (sync)
             {
                 if (source != channel || stopped == value) return;
                 stopped = value;
-                if (!value) Update();
-                else closed = CloseMenu();
+                if (value)
+                {
+                    closed = CloseMenu();
+                    captureLost = capture != HeldBack.None;
+                    EndCapture();
+                }
+                else Update();
             }
             if (closed) RaiseMenu();
+            if (captureLost) RaiseCapture(CaptureChange.Stopped);
             Raise(StoppedChanged, value);
             if (value) Raise(RemapNoticeKind.Stopped, null);
         }
@@ -475,6 +592,7 @@ namespace ApexSenseBridgeTray.Services
                 channel = null;
                 session = null;
                 menu = null;
+                EndCapture();
             }
             RaiseMenu();
             toolset.ProfileChanged -= OnProfileChanged;

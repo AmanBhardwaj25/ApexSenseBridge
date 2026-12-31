@@ -19,7 +19,8 @@ namespace ApexSenseBridgeTray
 
         private void AddCustomViewModels()
         {
-            var custom = settings.GetCustomGames();
+            // An entry made for a library game, with no executable of its own, lives on the Installed tab only.
+            var custom = settings.GetCustomGames().Where(g => g.Executables.Length > 0).ToList();
             foreach (var game in custom)
             {
                 allGameViewModels.Add(new GameItemViewModel

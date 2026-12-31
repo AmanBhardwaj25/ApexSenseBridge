@@ -42,6 +42,8 @@ namespace ApexSenseBridgeTray.Services
         private readonly Func<TrayAction, bool> confirm;
         private readonly object sync = new object();
         private bool confirming;
+        // Opens the quick settings panel; null when the Tray cannot.
+        internal Action OpenControllerSettings;
 
         internal ActionRunner(IActionPlatform platform, Func<TrayAction, bool> confirm)
         {
@@ -192,6 +194,9 @@ namespace ApexSenseBridgeTray.Services
                 case "screenshot": platform.TapKeys(windows, 0x2C); break;
                 case "closeApp": platform.CloseForegroundWindow(); break;
                 case "taskManager": platform.TapKeys(control, shift, escape); break;
+                case "controllerSettings":
+                    if (OpenControllerSettings != null) OpenControllerSettings();
+                    break;
             }
         }
     }

@@ -19,6 +19,7 @@ namespace ApexSenseBridgeTray
         private EmergencyStopHotkey stopHotkey;
         private ToolStripMenuItem resumeMenuItem;
         private RadialPresenter radialMenus;
+        private ActionRunner actionRunner;
 
         private void InitializeRemapping()
         {
@@ -31,7 +32,7 @@ namespace ApexSenseBridgeTray
             remapping = new RemappingCoordinator(profiles, settings,
                 () => sessionManager.ReadSessionEndpoint(settings),
                 endpoint => CreateMappingChannel(endpoint, platform),
-                new ActionRunner(platform, ConfirmAction));
+                actionRunner = new ActionRunner(platform, ConfirmAction));
             try
             {
                 radialMenus = new RadialPresenter(remapping, settings, () => sessionManager.AppliedControllerType,

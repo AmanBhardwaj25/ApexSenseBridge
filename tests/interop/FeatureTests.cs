@@ -206,7 +206,7 @@ namespace ApexSenseBridgeTray.InteropTests
                 int m = host.Mark(), menu = rig.MenuMark;
                 host.Press("M4");
                 rig.Menu(menu, "OPEN general " + rig.Coordinator.LoadedRevision);
-                rig.Aim(true, 1, 6);
+                rig.Aim(true, 1, 7);
                 rig.Menu(menu, "AT 1 0");
                 host.Release("M4");
                 rig.Menu(menu, "FIRED 1 0");
@@ -217,7 +217,7 @@ namespace ApexSenseBridgeTray.InteropTests
                 menu = rig.MenuMark;
                 host.Press("M4");
                 rig.Menu(menu, "OPEN general " + rig.Coordinator.LoadedRevision);
-                rig.Aim(true, 2, 6);
+                rig.Aim(true, 2, 7);
                 rig.Menu(menu, "AT 2 0");
                 host.Release("M4");
                 rig.That(Check.Wait(() => rig.Runs.Contains("general-screenshot " + rig.Coordinator.LoadedRevision)),
@@ -227,13 +227,23 @@ namespace ApexSenseBridgeTray.InteropTests
                 menu = rig.MenuMark;
                 m = host.Mark();
                 host.Press("M4");
-                rig.Aim(true, 6, 6);
+                rig.Aim(true, 6, 7);
                 rig.Menu(menu, "SUB 6");
                 // The stick still points into the first third, which therefore does not count yet.
                 rig.Aim(true, 2, 3);
                 rig.Menu(menu, "AT 6 2");
                 host.Release("M4");
                 rig.That(Check.Wait(() => host.Since(m, "TYPE ").Count == 1), "type: entry reaches the switcher");
+                rig.Centre();
+
+                menu = rig.MenuMark;
+                host.Press("M4");
+                rig.Menu(menu, "OPEN general " + rig.Coordinator.LoadedRevision);
+                rig.Aim(true, 7, 7);
+                rig.Menu(menu, "AT 7 0");
+                host.Release("M4");
+                rig.That(Check.Wait(() => rig.Runs.Contains("general-controllerSettings " + rig.Coordinator.LoadedRevision)),
+                    "controller settings RUN", string.Join(";", rig.Runs.ToArray()));
                 rig.Centre();
 
                 m = host.Mark();

@@ -142,6 +142,7 @@ internal static partial class TrayLearningTests
             TestInstallerIdentityIgnoresVersionResourcePadding(testRoot);
             TestStartupDiagnosticsReport();
             RunRemappingTests(testRoot);
+            RunPlayniteTests(testRoot);
             assertions += UpdatePackageTests.Run(testRoot);
             Console.WriteLine("Tray executable learning tests passed ({0} assertions).", assertions);
             return 0;

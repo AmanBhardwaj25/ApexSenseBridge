@@ -18,7 +18,7 @@ namespace ApexSenseBridgeTray
     {
         private const int SetupTab = 4;
         // Tab numbers in the order they are shown.
-        private static readonly int[] TabOrder = { 0, 1, 2, SetupTab, 3 };
+        private static readonly int[] TabOrder = { 0, 1, InstalledTab, SetupTab, 3 };
         private ControllerSetupView setupView;
         private int tabBeforeSetup = 1;
         private int previousTab;

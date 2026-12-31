@@ -422,6 +422,8 @@ internal static partial class TrayLearningTests
         internal volatile bool Stopped;
         internal volatile bool Menus;
         internal volatile bool Switcher;
+        internal volatile bool Captures;
+        internal volatile bool RefuseCapture;
         private readonly object sync = new object();
         private NamedPipeServerStream server;
         private volatile bool disposed;
@@ -458,10 +460,12 @@ internal static partial class TrayLearningTests
                             // The capability alone, so that it is what counts.
                             if (text == "HELLO 1") Say("HELLO 1 map,tune,keys,input" + (Menus ? ",menu" : "") +
                                                       (Switcher ? ",switcher" : "") +
+                                                      (Captures ? ",capture" : "") +
                                                       (Stopped ? ",stopped" : ""));
                             else if (text.StartsWith("PROFILE END "))
                                 Say(RejectProfiles ? "PROFILE ERROR " + text.Substring(12) + " 1 no"
                                     : "PROFILE OK " + text.Substring(12));
+                            else if (text == "CAPTURE ON") Say(RefuseCapture ? "CAPTURE OFF" : "CAPTURE ON");
                             else if (text == "STOP") { Stopped = true; Say("STOPPED"); }
                             else if (text == "RESUME") { Stopped = false; Say("RESUMED"); }
                         }

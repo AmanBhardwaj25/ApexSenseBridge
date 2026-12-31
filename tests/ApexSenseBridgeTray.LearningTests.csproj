@@ -34,6 +34,7 @@
     <Compile Include="tray_setup_tests.cs" />
     <Compile Include="tray_radial_tests.cs" />
     <Compile Include="tray_global_tests.cs" />
+    <Compile Include="tray_playnite_tests.cs" />
     <Compile Include="..\ApexSenseBridgeTray\ControllerSetup\Radial\RadialModel.cs" />
     <Compile Include="..\ApexSenseBridgeTray\ControllerSetup\Radial\RadialIcons.cs" />
     <Compile Include="update_package_tests.cs" />
@@ -54,6 +55,18 @@
     <Compile Include="..\ApexSenseBridgeTray\Services\AudioDeviceService.cs" />
     <Compile Include="..\ApexSenseBridgeTray\Services\ControllerSelection.cs" />
     <Compile Include="..\ApexSenseBridgeTray\Services\ProcessMonitorService.cs" />
+    <Compile Include="..\ApexSenseBridgeTray\Services\PlayniteLibrary.cs">
+      <Link>Production\PlayniteLibrary.cs</Link>
+    </Compile>
+    <Compile Include="..\ApexSenseBridgeTray\Services\PlayniteServer.cs">
+      <Link>Production\PlayniteServer.cs</Link>
+    </Compile>
+    <Compile Include="..\ApexSenseBridgeTray\ControllerSetup\GameSettingsModel.cs">
+      <Link>Production\GameSettingsModel.cs</Link>
+    </Compile>
+    <Compile Include="..\ApexSenseBridgeTray\ControllerSetup\QuickPanelSession.cs">
+      <Link>Production\QuickPanelSession.cs</Link>
+    </Compile>
     <Compile Include="..\shared\UpdatePackage.cs">
       <Link>Production\UpdatePackage.cs</Link>
     </Compile>

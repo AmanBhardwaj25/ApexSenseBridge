@@ -548,6 +548,18 @@ namespace ApexSenseBridgeTray.Models
     internal static class GlobalDefaults
     {
         internal const string MenuId = "general";
+        private const string PanelCommand = "controllerSettings";
+
+        // The global profile as it came before "Controller settings" was added. A saved
+        // profile that still is exactly this was never edited.
+        internal static RemapProfile Original(Func<string, string> get)
+        {
+            var profile = Profile(get);
+            var menu = profile.Menus[0];
+            menu.Items.RemoveAll(item => item.Action == "run:general-" + PanelCommand);
+            profile.Actions.Remove("general-" + PanelCommand);
+            return profile;
+        }
 
         // The words a new profile needs, when nothing translates them.
         internal static string English(string key)
@@ -565,6 +577,7 @@ namespace ApexSenseBridgeTray.Models
                 case "Loc_Setup_Media_volumeDown": return "Volume down";
                 case "Loc_Setup_Media_mute": return "Mute";
                 case "Loc_Setup_Media_playPause": return "Play or pause";
+                case "Loc_Setup_System_controllerSettings": return "Controller settings";
                 default: return key;
             }
         }
@@ -576,6 +589,12 @@ namespace ApexSenseBridgeTray.Models
             profile.Menus.Add(menu);
             // Fixed IDs: the defaults are made again on every read.
             AddGeneral(profile, menu, get, command => "general-" + command);
+            var panelId = "general-" + PanelCommand;
+            profile.Actions[panelId] = new TrayAction { Type = "system", Command = PanelCommand };
+            menu.Items.Add(new RadialItem
+            {
+                Label = get("Loc_Setup_System_controllerSettings"), Icon = "settings", Action = "run:" + panelId
+            });
             // Top left holds the menu, bottom left switches windows.
             profile.Mappings.Add(RemapMapping.Single("M4", "menu:" + MenuId));
             profile.Mappings.Add(RemapMapping.Single("M2", "switcher"));

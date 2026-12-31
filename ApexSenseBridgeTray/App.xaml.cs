@@ -129,6 +129,7 @@ namespace ApexSenseBridgeTray
                 gameListService.GamesUpdated += foregroundTracker.Refresh;
                 settings.CustomAppsChanged += foregroundTracker.Refresh;
                 InitializeRemapping();
+                InitializePlaynite();
                 foregroundTracker.Start();
                 updateChecker = new UpdateCheckerService(settings);
                 bool updateAttemptPending = !string.IsNullOrEmpty(settings.UpdateAttemptVersion);
@@ -840,6 +841,7 @@ namespace ApexSenseBridgeTray
                             dashboardWindow.Profiles = profiles;
                             dashboardWindow.Remapping = remapping;
                             dashboardWindow.RadialMenus = radialMenus;
+                            dashboardWindow.Playnite = playniteLibrary;
 
                             dashboardWindow.Closed += (s, e) =>
                             {
@@ -942,6 +944,7 @@ namespace ApexSenseBridgeTray
             if (monitorService != null) monitorService.Dispose();
             if (learningService != null) learningService.Dispose();
             if (sessionManager != null) sessionManager.StopSession("Tray exiting");
+            DisposePlaynite();
             DisposeRemapping();
 
             if (notifyIcon != null)
@@ -966,6 +969,7 @@ namespace ApexSenseBridgeTray
             if (monitorService != null) monitorService.Dispose();
             if (learningService != null) learningService.Dispose();
             if (sessionManager != null) sessionManager.StopSession("Tray app closing");
+            DisposePlaynite();
             DisposeRemapping();
             if (sessionManager != null) sessionManager.Dispose();
 

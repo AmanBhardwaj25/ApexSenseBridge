@@ -94,7 +94,7 @@ namespace ApexSenseBridgeTray.ControllerSetup
                     if (tray.Type == "media") return tray.Command;
                     return tray.Command == "taskManager" ? "task" : tray.Command == "minimiseAll" ? "minimise"
                         : tray.Command == "closeApp" ? "close" : tray.Command == "shutDown" ? "power"
-                        : tray.Command == "hibernate" ? "sleep" : tray.Command;
+                        : tray.Command == "hibernate" ? "sleep" : tray.Command == "controllerSettings" ? "settings" : tray.Command;
                 default: return "nothing";
             }
         }

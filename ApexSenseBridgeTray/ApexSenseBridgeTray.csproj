@@ -159,6 +159,12 @@
     <Compile Include="App.Remapping.cs">
       <DependentUpon>App.xaml</DependentUpon>
     </Compile>
+    <Compile Include="GameListWindow.Installed.cs">
+      <DependentUpon>GameListWindow.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="App.Playnite.cs">
+      <DependentUpon>App.xaml</DependentUpon>
+    </Compile>
     <Compile Include="Services\EngineSessionManager.ControllerType.cs" />
     <Compile Include="GameListWindow.ControllerType.cs">
       <DependentUpon>GameListWindow.xaml</DependentUpon>
@@ -170,6 +176,12 @@
     <Compile Include="ControllerSetup\SetupLogic.cs" />
     <Compile Include="ControllerSetup\KeyboardLayout.cs" />
     <Compile Include="ControllerSetup\SetupUi.cs" />
+    <Compile Include="ControllerSetup\GameSettingsModel.cs" />
+    <Compile Include="ControllerSetup\GameSettingsView.cs" />
+    <Compile Include="ControllerSetup\QuickPanel.cs" />
+    <Compile Include="ControllerSetup\QuickPanelSession.cs" />
+    <Compile Include="ControllerSetup\InstalledGamesView.cs" />
+    <Compile Include="ControllerSetup\CoverLoader.cs" />
     <Compile Include="ControllerSetup\PadDrawing.cs" />
     <Compile Include="ControllerSetup\PadStage.cs" />
     <Compile Include="ControllerSetup\InputChooser.cs" />
@@ -212,6 +224,8 @@
     <Compile Include="Services\PlatformClientProcessFilter.cs" />
     <Compile Include="Services\ReportRelayClient.cs" />
     <Compile Include="Services\ProcessMonitorService.cs" />
+    <Compile Include="Services\PlayniteLibrary.cs" />
+    <Compile Include="Services\PlayniteServer.cs" />
     <Compile Include="Services\EngineSessionManager.cs" />
     <Compile Include="Services\WidgetControlServer.cs" />
     <Compile Include="Services\WidgetControlService.cs" />

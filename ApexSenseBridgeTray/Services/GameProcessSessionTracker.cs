@@ -19,6 +19,9 @@ namespace ApexSenseBridgeTray.Services
         public DateTime StartedUtc { get; private set; }
         public string InstallFolder { get; private set; }
 
+        // The library reports the game as running: losing every process does not end the session.
+        public bool IsHeld { get; private set; }
+
         public bool HasSession
         {
             get { return ActiveGame != null; }
@@ -31,7 +34,7 @@ namespace ApexSenseBridgeTray.Services
 
         public bool IsAwaitingReplacement
         {
-            get { return HasSession && processes.Count == 0 && ExitDeadlineUtc.HasValue; }
+            get { return HasSession && processes.Count == 0 && (ExitDeadlineUtc.HasValue || IsHeld); }
         }
 
         public int ProcessCount
@@ -55,7 +58,36 @@ namespace ApexSenseBridgeTray.Services
             ExitDeadlineUtc = null;
             StartedUtc = startedUtc;
             InstallFolder = GetInstallFolder(executablePath);
+            IsHeld = false;
             processes[processId] = executablePath ?? string.Empty;
+        }
+
+        // A session known to be running before any of its processes was seen.
+        public void StartHeld(SupportedGame game, string installFolder, DateTime startedUtc)
+        {
+            if (game == null) throw new ArgumentNullException("game");
+            processes.Clear();
+            ActiveGame = game;
+            LastKnownPath = null;
+            ExitDeadlineUtc = null;
+            StartedUtc = startedUtc;
+            InstallFolder = installFolder;
+            IsHeld = true;
+        }
+
+        public void Hold()
+        {
+            if (!HasSession) return;
+            IsHeld = true;
+            ExitDeadlineUtc = null;
+        }
+
+        // The usual rules apply again; with no process left the grace period starts now.
+        public void Release(DateTime nowUtc)
+        {
+            if (!IsHeld) return;
+            IsHeld = false;
+            if (processes.Count == 0) ExitDeadlineUtc = nowUtc.Add(GetExitGracePeriod(nowUtc));
         }
 
         public bool IsInInstallFolder(string executablePath)
@@ -94,7 +126,7 @@ namespace ApexSenseBridgeTray.Services
         {
             if (!processes.Remove(processId)) return false;
 
-            if (processes.Count == 0 && HasSession && !ExitDeadlineUtc.HasValue)
+            if (processes.Count == 0 && HasSession && !IsHeld && !ExitDeadlineUtc.HasValue)
             {
                 ExitDeadlineUtc = nowUtc.Add(exitGracePeriod);
             }
@@ -135,7 +167,7 @@ namespace ApexSenseBridgeTray.Services
 
         public bool ShouldStop(DateTime nowUtc)
         {
-            return IsAwaitingReplacement && nowUtc >= ExitDeadlineUtc.Value;
+            return IsAwaitingReplacement && !IsHeld && nowUtc >= ExitDeadlineUtc.Value;
         }
 
         public uint[] GetProcessIds()
@@ -152,6 +184,7 @@ namespace ApexSenseBridgeTray.Services
             LastKnownPath = null;
             ExitDeadlineUtc = null;
             InstallFolder = null;
+            IsHeld = false;
         }
 
         internal static string GetInstallFolder(string executablePath)

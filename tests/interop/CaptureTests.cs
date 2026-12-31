@@ -1,3 +1,6 @@
+using ApexSenseBridgeTray.ControllerSetup;
+using ApexSenseBridgeTray.Models;
+using ApexSenseBridgeTray.Services;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -97,6 +100,73 @@ namespace ApexSenseBridgeTray.InteropTests
         private static List<string> Buttons(Raw client, int mark)
         {
             return client.Since(mark, "INPUT ").Select(l => l.Split(' ')[1]).ToList();
+        }
+
+        // Capture as the quick panel uses it: the coordinator and the channel of the Tray.
+        internal static void Panel(string hostPath)
+        {
+            using (var rig = new Rig(hostPath, "panel"))
+            {
+                var host = rig.Host;
+                var app = rig.Toolset.Read(Rig.App);
+                app.Mappings.Add(new RemapMapping
+                    { Sources = new List<string> { "M1" }, Activator = "single", Action = "key:41" });
+                rig.Apply(Rig.App, app, false);
+                rig.Connect();
+                var coordinator = rig.Coordinator;
+                var commands = new List<PadCommand>();
+                Func<List<PadCommand>> seen = () => { lock (commands) return commands.ToList(); };
+                var closed = false;
+                var blocked = false;
+                var panel = new QuickPanelSession(c => { lock (commands) commands.Add(c); }, coordinator, true, work => work());
+                panel.Closed = () => closed = true;
+                panel.BlockedChanged = value => blocked = value;
+                panel.Start();
+                rig.That(coordinator.Capture == HeldBack.Engine && !blocked, "the engine holds the input back");
+                rig.That(Check.Wait(() => Neutral(host.Latest())), "neutral controller");
+
+                int sent = host.Mark();
+                Thread.Sleep(100);
+                host.Tap("Cross");
+                rig.That(Check.Wait(() => seen().Contains(PadCommand.Select)), "a tap reaches the panel",
+                    string.Join(",", seen().Select(c => c.ToString()).ToArray()));
+                host.Press("M1");
+                Thread.Sleep(150);
+                rig.That(host.Since(sent, "SEND ").Count == 0 && Neutral(host.Latest()), "nothing reaches the game");
+                host.Release("M1");
+
+                // Longer than the engine's timeout: the keep-alive holds it.
+                Thread.Sleep(7000);
+                host.Press("Triangle");
+                Thread.Sleep(100);
+                rig.That(coordinator.Capture == HeldBack.Engine && Neutral(host.Latest()), "kept alive");
+                host.Release("Triangle");
+
+                Thread.Sleep(100);
+                host.Press("Circle");
+                rig.That(Check.Wait(() => seen().Contains(PadCommand.Back)), "B reaches the panel");
+                panel.RequestClose();
+                rig.That(!closed, "stays open until the button is up");
+                host.Release("Circle");
+                rig.That(Check.Wait(() => { panel.Tick(DateTime.UtcNow); return closed; }), "closes on release");
+                rig.That(coordinator.Capture == HeldBack.None, "capture released");
+                // A button pressed before the engine has read the line stays hidden.
+                Thread.Sleep(150);
+                host.Press("Triangle");
+                rig.That(Check.Wait(() => host.Latest().Buttons == 0x80), "the game has the controller again");
+                host.Release("Triangle");
+
+                // A type switch keeps the panel; the emergency stop closes it.
+                closed = false;
+                var again = new QuickPanelSession(c => { }, coordinator, true, work => work());
+                again.Closed = () => closed = true;
+                again.Start();
+                rig.That(Check.Wait(() => Neutral(host.Latest())), "captured again");
+                host.Press("Create Options L1 R1");
+                rig.That(Check.Wait(() => closed, 6000), "closed by the emergency stop");
+                host.Release("Create Options L1 R1");
+                rig.NoRejections();
+            }
         }
 
         internal static void Run(string hostPath)
