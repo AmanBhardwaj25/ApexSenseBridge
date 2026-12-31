@@ -169,6 +169,22 @@ inline constexpr std::wstring_view kDeferredApexRestoreRegistryKey =
     const std::vector<std::wstring>& current,
     const std::vector<std::wstring>& required);
 
+struct ApexIsolationSelection {
+    std::vector<std::wstring> paths;
+    // False when a required node is missing; the session must not start.
+    bool complete = false;
+};
+
+// Picks the nodes to hide from the instance ids of the selected APEX's device
+// container. APEX 4: the MI_00 gamepad, the MI_01 mouse and the MI_02 vendor
+// interface (SDL's Flydigi driver reads it as a second controller), each as HID
+// collection and USB parent. MI_03 stays visible. APEX 5/6: the XInput (IG_)
+// HID collections and the MI_00 USB parent.
+[[nodiscard]] ApexIsolationSelection selectApexIsolationTargets(
+    const std::vector<std::wstring>& containerInstanceIds,
+    std::uint16_t vendorId,
+    std::uint16_t productId);
+
 // HidHide's control device accepts one client at a time, so another
 // application that configures HidHide (DSX, DS4Windows, the HidHide
 // Configuration Client...) makes every open fail with ERROR_ACCESS_DENIED.

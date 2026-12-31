@@ -393,5 +393,43 @@ int main() {
     assert(!mergeMissingIsolationTargets(hidden, {}));
     assert(!mergeMissingIsolationTargets({}, {}));
     assert(!mergeMissingIsolationTargets(hidden, {L""}));
+
+    using asb::platform::detail::selectApexIsolationTargets;
+    const Targets apex4{
+        L"USB\\VID_04B4&PID_2412\\6&11111111&0&2",
+        L"USB\\VID_04B4&PID_2412&MI_00\\7&22222222&0&0000",
+        L"HID\\VID_04B4&PID_2412&MI_00\\8&33333333&0&0000",
+        L"USB\\VID_04B4&PID_2412&MI_01\\7&22222222&0&0001",
+        L"HID\\VID_04B4&PID_2412&MI_01\\8&44444444&0&0000",
+        L"USB\\VID_04B4&PID_2412&MI_02\\7&22222222&0&0002",
+        L"HID\\VID_04B4&PID_2412&MI_02\\8&55555555&0&0000",
+        L"USB\\VID_04B4&PID_2412&MI_03\\7&22222222&0&0003",
+        L"HID\\VID_04B4&PID_2412&MI_03\\8&66666666&0&0000"};
+    const auto selected = selectApexIsolationTargets(apex4, 0x04B4, 0x2412);
+    assert(selected.complete);
+    // Not the composite parent, and nothing of MI_03.
+    assert((selected.paths == Targets{apex4[1], apex4[2], apex4[3],
+                                      apex4[4], apex4[5], apex4[6]}));
+    for (std::size_t missing = 1; missing <= 6; ++missing) {
+        auto withoutNode = apex4;
+        withoutNode.erase(withoutNode.begin() + static_cast<std::ptrdiff_t>(missing));
+        assert(!selectApexIsolationTargets(withoutNode, 0x04B4, 0x2412).complete);
+    }
+    // Refreshing a session isolated by an older version adds only MI_02.
+    const Targets older{apex4[1], apex4[2], apex4[3], apex4[4]};
+    const auto upgraded = mergeMissingIsolationTargets(older, selected.paths);
+    assert(upgraded);
+    assert((*upgraded == selected.paths));
+
+    const Targets apex5{
+        L"USB\\VID_37D7&PID_2501\\6&11111111&0&2",
+        L"USB\\VID_37D7&PID_2501&MI_00\\7&22222222&0&0000",
+        L"HID\\VID_37D7&PID_2501&IG_00\\8&33333333&0&0000",
+        L"USB\\VID_37D7&PID_2501&MI_01\\7&22222222&0&0001",
+        L"HID\\VID_37D7&PID_2501&MI_02\\8&55555555&0&0000",
+        L"USB\\VID_37D7&PID_2501&MI_02\\7&22222222&0&0002"};
+    const auto apex5Selected = selectApexIsolationTargets(apex5, 0x37D7, 0x2501);
+    assert(apex5Selected.complete);
+    assert((apex5Selected.paths == Targets{apex5[1], apex5[2]}));
     return 0;
 }

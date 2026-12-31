@@ -1326,18 +1326,7 @@ bool apexGameDevicePaths(const HidDeviceInfo& apexInterface,
         return false;
     }
 
-    std::wostringstream id;
-    id << L"VID_" << std::hex << std::uppercase << std::setw(4)
-       << std::setfill(L'0') << apexInterface.vendorId << L"&PID_"
-       << std::setw(4) << apexInterface.productId;
-    const auto expectedId = id.str();
-    const bool apex4DInput = flydigi::isApex4Product(
-        apexInterface.vendorId, apexInterface.productId);
-    bool foundHidGamepad = false;
-    bool foundUsbGameInterface = false;
-    bool foundHidAuxiliaryInput = !apex4DInput;
-    bool foundUsbAuxiliaryInput = !apex4DInput;
-
+    std::vector<std::wstring> containerInstances;
     for (DWORD index = 0;; ++index) {
         SP_DEVINFO_DATA info{};
         info.cbSize = sizeof(info);
@@ -1347,43 +1336,19 @@ bool apexGameDevicePaths(const HidDeviceInfo& apexInterface,
             !IsEqualGUID(container, selectedContainer)) {
             continue;
         }
-        const auto instance = deviceInstanceId(devices.get(), info);
-        const auto normalized = upper(instance);
-        if (normalized.find(expectedId) == std::wstring::npos) continue;
-        const bool apex4Gamepad = apex4DInput &&
-                                  normalized.find(L"&MI_00") != std::wstring::npos;
-        // APEX 4 DInput also exposes MI_01 as a standard HID mouse. Leaving
-        // that collection visible lets mapped trigger/mouse input reach a game
-        // beside the virtual DualSense, producing mixed input and sticky aim.
-        // MI_02/MI_03 remain visible so the bridge can keep using the vendor
-        // input, FORCEADAPT and rumble transports.
-        const bool apex4AuxiliaryInput = apex4DInput &&
-                                         normalized.find(L"&MI_01") != std::wstring::npos;
-        const bool hidGamepad = normalized.starts_with(L"HID\\") &&
-            (apex4DInput
-                 ? apex4Gamepad || apex4AuxiliaryInput
-                 : normalized.find(L"&IG_") != std::wstring::npos);
-        const bool usbGameInterface = normalized.starts_with(L"USB\\") &&
-            (normalized.find(L"&MI_00") != std::wstring::npos ||
-             apex4AuxiliaryInput);
-        if (hidGamepad || usbGameInterface) {
-            if (!containsCaseInsensitive(paths, instance)) paths.push_back(instance);
-            foundHidGamepad = foundHidGamepad ||
-                              (hidGamepad && (!apex4DInput || apex4Gamepad));
-            foundUsbGameInterface = foundUsbGameInterface ||
-                                    (usbGameInterface &&
-                                     (!apex4DInput || apex4Gamepad));
-            foundHidAuxiliaryInput = foundHidAuxiliaryInput ||
-                                     (hidGamepad && apex4AuxiliaryInput);
-            foundUsbAuxiliaryInput = foundUsbAuxiliaryInput ||
-                                     (usbGameInterface && apex4AuxiliaryInput);
-        }
+        containerInstances.push_back(deviceInstanceId(devices.get(), info));
     }
-    if (!foundHidGamepad || !foundUsbGameInterface ||
-        !foundHidAuxiliaryInput || !foundUsbAuxiliaryInput) {
-        error = apex4DInput
-            ? "Could not identify the complete APEX 4 MI_00 gamepad and MI_01 "
-              "auxiliary-input HID/USB set; refusing to start with partial isolation."
+
+    const auto selection = detail::selectApexIsolationTargets(
+        containerInstances, apexInterface.vendorId, apexInterface.productId);
+    for (const auto& instance : selection.paths) {
+        if (!containsCaseInsensitive(paths, instance)) paths.push_back(instance);
+    }
+    if (!selection.complete) {
+        error = flydigi::isApex4Product(apexInterface.vendorId, apexInterface.productId)
+            ? "Could not identify the complete APEX 4 MI_00 gamepad, MI_01 "
+              "auxiliary-input and MI_02 vendor HID/USB set; refusing to start "
+              "with partial isolation."
             : "Could not identify both HID and USB game interfaces of the selected "
               "APEX; refusing to hide a broader device group.";
         return false;
@@ -2378,6 +2343,52 @@ bool deferredApexRestoreBlocksSession(
     const ApexSettingsRestore& deferred,
     const HidDeviceInfo& sessionInterface) noexcept {
     return matchesApexRestoreTarget(deferred, sessionInterface);
+}
+
+ApexIsolationSelection selectApexIsolationTargets(
+    const std::vector<std::wstring>& containerInstanceIds,
+    std::uint16_t vendorId,
+    std::uint16_t productId) {
+    std::wostringstream id;
+    id << L"VID_" << std::hex << std::uppercase << std::setw(4)
+       << std::setfill(L'0') << vendorId << L"&PID_" << std::setw(4) << productId;
+    const auto expectedId = id.str();
+    const bool apex4DInput = flydigi::isApex4Product(vendorId, productId);
+
+    // One bit per required node.
+    constexpr unsigned kHidGamepad = 1, kUsbGamepad = 2, kHidMouse = 4,
+                       kUsbMouse = 8, kHidVendor = 16, kUsbVendor = 32;
+    const unsigned required = apex4DInput ? 63U : kHidGamepad | kUsbGamepad;
+
+    ApexIsolationSelection selection;
+    unsigned found = 0;
+    for (const auto& instance : containerInstanceIds) {
+        const auto normalized = upper(instance);
+        if (normalized.find(expectedId) == std::wstring::npos) continue;
+        const bool hid = normalized.starts_with(L"HID\\");
+        const bool usb = normalized.starts_with(L"USB\\");
+        if (!hid && !usb) continue;
+        const bool mi00 = normalized.find(L"&MI_00") != std::wstring::npos;
+
+        unsigned node = 0;
+        if (!apex4DInput) {
+            if (hid && normalized.find(L"&IG_") != std::wstring::npos) node = kHidGamepad;
+            if (usb && mi00) node = kUsbGamepad;
+        } else if (mi00) {
+            node = hid ? kHidGamepad : kUsbGamepad;
+        } else if (normalized.find(L"&MI_01") != std::wstring::npos) {
+            node = hid ? kHidMouse : kUsbMouse;
+        } else if (normalized.find(L"&MI_02") != std::wstring::npos) {
+            node = hid ? kHidVendor : kUsbVendor;
+        }
+        if (node == 0) continue;
+        found |= node;
+        if (!containsCaseInsensitive(selection.paths, instance)) {
+            selection.paths.push_back(instance);
+        }
+    }
+    selection.complete = (found & required) == required;
+    return selection;
 }
 
 std::optional<std::vector<std::wstring>> mergeMissingIsolationTargets(
