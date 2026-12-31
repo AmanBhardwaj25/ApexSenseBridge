@@ -48,6 +48,8 @@ public:
     void handle(const DualSenseFeedback& feedback);
     void poll();
     void setStrengthPercent(unsigned percent);
+    // Temporary engine pulse on top of the game's rumble, at a fixed strength.
+    void setOverlay(RumbleLevels levels);
     [[nodiscard]] bool failed() const noexcept;
     [[nodiscard]] std::string error() const;
     [[nodiscard]] RumbleBridgeStats stats() const noexcept;
@@ -67,6 +69,7 @@ private:
     unsigned strengthPercent_ = 100;
     RumbleLevels standard_{};
     RumbleLevels audio_{};
+    RumbleLevels overlay_{};
     std::optional<RumbleLevels> previous_{RumbleLevels{}};
     Clock::time_point lastWriteAt_{Clock::now()};
     Clock::time_point lastAudioAt_{};

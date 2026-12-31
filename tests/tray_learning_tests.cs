@@ -70,6 +70,7 @@ internal static class TrayLearningTests
             TestInstallerStatisticsChoice();
             TestExtendedVibrationLocalization();
             TestSessionTuningClientProtocol();
+            TestSessionTuningControllerWords();
             TestAudioRoutingSettings();
             TestStickTouchpadSettings();
             TestBackButtonMappings();
@@ -2637,6 +2638,45 @@ internal static class TrayLearningTests
         var project = File.ReadAllText(Path.Combine(root, "ApexSenseBridgeTray", "ApexSenseBridgeTray.csproj"), Encoding.UTF8);
         Assert(project.Contains("ExtendedVibrationWindow.xaml\"") && project.Contains("ExtendedVibrationWindow.xaml.cs\""),
             "The confirmation window is not part of the Tray project.");
+    }
+
+    private static void TestSessionTuningControllerWords()
+    {
+        var token = Guid.NewGuid().ToString("N");
+        using (var mapping = System.IO.MemoryMappedFiles.MemoryMappedFile.CreateNew(
+            SessionTuningClient.MappingName(token), 128))
+        using (var view = mapping.CreateViewAccessor(0, 128))
+        {
+            view.Write(0, 0x54425341u);
+            view.Write(4, 1u);
+            using (var client = SessionTuningClient.Open(token))
+            {
+                Assert(client.Submit(new SessionTuningChange { TriggerStrengthPercent = 10 }),
+                    "A tuning request was not written.");
+                for (var offset = 88; offset < 128; offset += 4)
+                    Assert(view.ReadUInt32(offset) == 0u, "A request without a controller type wrote one.");
+                Assert(client.Submit(new SessionTuningChange { ControllerType = 3u }) &&
+                    view.ReadUInt32(88) == 3u && view.ReadUInt32(12) == 10u,
+                    "The controller request was not written, or it dropped pending fields.");
+                Assert(client.Submit(new SessionTuningChange { ControllerType = 0u }) &&
+                    client.Submit(new SessionTuningChange { GripMute = false }) && view.ReadUInt32(88) == 3u,
+                    "An untaken controller request was lost.");
+                view.Write(92, 2u);
+                view.Write(96, 4u);
+                view.Write(100, 1u);
+                view.Write(104, 6u);
+                client.AcknowledgeSave(0u);
+                Assert(view.ReadUInt32(108) == 0u, "An empty save acknowledgement was written.");
+                client.AcknowledgeSave(6u);
+                Assert(view.ReadUInt32(108) == 6u, "The save acknowledgement was not written.");
+                view.Write(40, 2u);
+                var applied = client.ReadApplied();
+                Assert(applied != null && applied.ControllerType == 2u &&
+                    applied.ControllerSwitchCounter == 4u && applied.ControllerSwitchResult == 1u &&
+                    applied.SaveRequestCounter == 6u && applied.SaveAcknowledged == 6u,
+                    "The controller words were not read back.");
+            }
+        }
     }
 
     private static void TestSessionTuningClientProtocol()

@@ -37,6 +37,16 @@ struct PhysicalInputSourceStats {
     PhysicalTriggerSourceStats triggerSources{};
 };
 
+// Buttons before the rear mapping, for engine shortcuts.
+struct PhysicalRawButtons {
+    // rear::kRearButtonMasks bits that are held.
+    std::uint8_t rear = 0;
+    // Standard buttons as the controller reports them.
+    std::uint16_t physical = 0;
+    // Standard buttons added by the rear mapping.
+    std::uint16_t mapped = 0;
+};
+
 // Reads the complete physical APEX game state for the mandatory
 // APEX -> bridge -> virtual DualSense path. A game must never consume this
 // physical source directly while a DualSense bridge session is active.
@@ -65,6 +75,7 @@ public:
         (void)deviceType;
         (void)firmwareMain;
     }
+    [[nodiscard]] virtual PhysicalRawButtons rawButtons() const noexcept { return {}; }
     virtual bool setRearButtonBindings(const rear::RearButtonBindings& bindings) noexcept {
         (void)bindings;
         return false;

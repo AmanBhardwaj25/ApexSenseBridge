@@ -70,6 +70,7 @@ if(WIN32)
         src/platform/windows/WindowsRunningProcesses.cpp
         src/platform/windows/WindowsSessionControl.cpp
         src/platform/windows/WindowsSessionTuning.cpp
+        src/platform/windows/WindowsViiperGamepad.cpp
     )
     target_link_libraries(asb_core PRIVATE setupapi hid cfgmgr32 ws2_32 xinput ole32)
 else()
@@ -84,6 +85,7 @@ else()
         src/platform/UnsupportedRunningProcesses.cpp
         src/platform/UnsupportedSessionControl.cpp
         src/platform/UnsupportedSessionTuning.cpp
+        src/platform/UnsupportedViiperGamepad.cpp
     )
 endif()
 
@@ -485,6 +487,19 @@ if(BUILD_TESTING)
         target_compile_options(ApexSenseBridgeTouchpadStickMapperTests PRIVATE -Wall -Wextra -Wpedantic)
     endif()
     add_test(NAME touchpad_stick_mapper COMMAND ApexSenseBridgeTouchpadStickMapperTests)
+
+    foreach(name IN ITEMS controller_conversion controller_switch mode_button)
+        add_executable(ApexSenseBridge_${name}_tests tests/test_${name}.cpp)
+        target_include_directories(ApexSenseBridge_${name}_tests PRIVATE src)
+        if(MSVC)
+            target_compile_options(ApexSenseBridge_${name}_tests PRIVATE /W4 /permissive- /EHsc)
+        else()
+            target_compile_options(ApexSenseBridge_${name}_tests PRIVATE -Wall -Wextra -Wpedantic)
+            find_package(Threads REQUIRED)
+            target_link_libraries(ApexSenseBridge_${name}_tests PRIVATE Threads::Threads)
+        endif()
+        add_test(NAME ${name} COMMAND ApexSenseBridge_${name}_tests)
+    endforeach()
 
     add_executable(ApexSenseBridgeBridgeOptionsTests
         tests/test_bridge_options.cpp

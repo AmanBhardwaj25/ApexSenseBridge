@@ -12,6 +12,10 @@
 #include "cli/PhysicalReattach.h"
 #include "dualsense/DualSenseFirmware.h"
 #include "dualsense/FeedbackRouter.h"
+#include "controller/ControllerSwitch.h"
+#include "controller/VirtualController.h"
+#include "mapping/FeedbackPulse.h"
+#include "mapping/ModeButtonFilter.h"
 #include "dualsense/VirtualDualSense.h"
 #include "dualsense/VirtualDualSenseStartup.h"
 #include "dualsense/AdaptiveTriggerBridge.h"
@@ -217,6 +221,14 @@ int commandBridgeTriggers(int argc, char** argv) {
         options.apex6SampleRateHz = 1000;
         options.apex6SampleRateExplicit = false;
     }
+    const bool startsAsDualSense =
+        options.controllerType == asb::controller::ControllerType::DualSense;
+    if ((!startsAsDualSense || options.modeButton) && !apex4) {
+        constexpr std::string_view message =
+            "--controller-type ds4|xbox and --mode-button require a Flydigi APEX 4.";
+        std::cerr << message << '\n';
+        return failSession(2, message);
+    }
     const auto apex4TriggerCapability =
         asb::flydigi::classifyApex4TriggerInterface(device->info());
     if (apex4) {
@@ -389,8 +401,26 @@ int commandBridgeTriggers(int argc, char** argv) {
                                           device->identity()->apex6Firmware().main);
         }
     }
+    // The mode button's own action is emitted by the engine, not the source.
+    const auto sourceRearBindings = [&options]() {
+        auto bindings = options.rearButtonBindings;
+        if (options.modeButton) bindings[*options.modeButton] = {};
+        return bindings;
+    };
+    // Only the APEX 4 DInput stream reports M1-M4, and an XInput fallback
+    // could read the virtual Xbox pad back.
+    const auto canSwitchWith = [apex4](std::string_view backend) {
+        return apex4 && backend == "apex4-v1-hid-event";
+    };
+    if ((!startsAsDualSense || options.modeButton) && !canSwitchWith(inputBackend)) {
+        const std::string message =
+            "--controller-type ds4|xbox and --mode-button need the APEX 4 DInput input "
+            "stream, but " + inputBackend + " is in use.";
+        std::cerr << message << '\n';
+        return failSession(8, message);
+    }
     const bool rearMapAccepted =
-        inputSource->setRearButtonBindings(options.rearButtonBindings);
+        inputSource->setRearButtonBindings(sourceRearBindings());
     if (asb::platform::rear::hasBindings(options.rearButtonBindings)) {
         if (rearMapAccepted) {
             std::cout << "Rear-button map: "
@@ -428,7 +458,7 @@ int commandBridgeTriggers(int argc, char** argv) {
     std::vector<asb::dualsense::VirtualDualSenseProbeReport> virtualProbeReports;
     asb::platform::VirtualDualSenseAudioEndpointProtection audioProtection;
     std::string audioProtectionError;
-    if (!audioProtection.capture(audioProtectionError)) {
+    if (startsAsDualSense && !audioProtection.capture(audioProtectionError)) {
         std::cerr << "Warning: Windows default-audio protection is unavailable: "
                   << audioProtectionError << '\n';
     }
@@ -454,7 +484,7 @@ int commandBridgeTriggers(int argc, char** argv) {
         return std::make_unique<asb::dualsense::RumbleBridge>(
             *device, hapticConfig, effectiveVibrationStrength());
     };
-    auto adaptiveBridge = !apex6Pro
+    auto adaptiveBridge = !apex6Pro && startsAsDualSense
         ? makeAdaptiveBridge()
         : std::unique_ptr<asb::dualsense::AdaptiveTriggerBridge>{};
     const auto makeApex6Bridge = [&]() {
@@ -525,6 +555,21 @@ int commandBridgeTriggers(int argc, char** argv) {
         apex6Pro && options.routeRumble && options.apex6SampleRateHz == 2000;
     auto virtualDualSense = asb::dualsense::createVirtualDualSense(std::move(backendOptions));
     std::unique_ptr<asb::platform::VirtualDualSenseAudioRouter> audioRouter;
+    asb::controller::DualSenseController dualSenseController(*virtualDualSense);
+    const auto gamepad = asb::controller::createViiperGamepad();
+    const auto controllerFor =
+        [&dualSenseController, &gamepad](asb::controller::ControllerType type)
+            -> asb::controller::VirtualController* {
+        if (type == asb::controller::ControllerType::DualSense) return &dualSenseController;
+        return gamepad.get();
+    };
+    auto* activeController = controllerFor(options.controllerType);
+    if (!activeController) {
+        constexpr std::string_view message = "DS4 and Xbox controllers need Windows.";
+        std::cerr << message << '\n';
+        return failSession(6, message);
+    }
+    std::optional<asb::HidDeviceInfo> virtualDualSenseInterface;
     asb::dualsense::FeedbackRouter feedbackRouter;
     const auto makeFeedbackSink = [&]() -> asb::dualsense::FeedbackRouter::Sink {
         return [apex6 = apex6Bridge.get(),
@@ -599,7 +644,18 @@ int commandBridgeTriggers(int argc, char** argv) {
     if (stopRequested()) return cancelStartup();
     startup.enter("virtual-dualsense");
     asb::dualsense::VirtualDualSenseStartupResult startupResult{};
-    if (!asb::dualsense::startVerifiedVirtualDualSense(
+    if (!startsAsDualSense) {
+        if (!gamepad->open(options.controllerType, feedbackHandler, stopRequested, error) ||
+            !gamepad->updateInput(initialInput, error)) {
+            gamepad->close();
+            if (stopRequested()) return cancelStartup();
+            std::cerr << error << '\n';
+            return failSession(6, error);
+        }
+        startupResult.attempts = 1;
+        startupResult.inputReadyAt = std::chrono::steady_clock::now();
+        startupResult.verifiedAt = startupResult.inputReadyAt;
+    } else if (!asb::dualsense::startVerifiedVirtualDualSense(
             *virtualDualSense, initialInput, feedbackHandler, probeFirmware,
             waitForRemoval, 2, startupResult, error, startupHooks)) {
         if (audioProtectionFuture.valid()) {
@@ -619,6 +675,7 @@ int commandBridgeTriggers(int argc, char** argv) {
                       : 9;
         return failSession(exitCode, error);
     }
+    virtualDualSenseInterface = startupResult.deviceInfo;
     const auto virtualInputReadyAt = startupResult.inputReadyAt;
     const auto firmwareCheckedAt = startupResult.verifiedAt;
     const auto virtualFirmware = startupResult.firmware;
@@ -636,7 +693,7 @@ int commandBridgeTriggers(int argc, char** argv) {
             asb::platform::createHidTransport(*startupResult.deviceInfo, openError));
         if (!virtualInputMonitor) error = std::move(openError);
     }
-    if (options.verifyVirtualInput && !virtualInputMonitor) {
+    if (options.verifyVirtualInput && startsAsDualSense && !virtualInputMonitor) {
         const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(3);
         while (std::chrono::steady_clock::now() < deadline && !virtualInputMonitor) {
             std::string enumerateError;
@@ -663,7 +720,7 @@ int commandBridgeTriggers(int argc, char** argv) {
     }
 
     if (stopRequested()) {
-        virtualDualSense->close();
+        activeController->close();
         return cancelStartup();
     }
     startup.enter("isolation");
@@ -675,7 +732,7 @@ int commandBridgeTriggers(int argc, char** argv) {
                 ? std::optional<std::uint8_t>(originalProfile->slot)
                 : std::nullopt,
             error, stopRequested)) {
-        virtualDualSense->close();
+        activeController->close();
         if (stopRequested()) return cancelStartup();
         std::cerr << "Temporary APEX isolation failed: " << error << '\n';
         return failSession(11, "Temporary APEX isolation failed: " + error);
@@ -695,10 +752,10 @@ int commandBridgeTriggers(int argc, char** argv) {
             return true;
         };
     const auto rollbackFailedProfileStartup =
-        [&virtualDualSense, &profileRestoreOnExit, &physicalIsolation,
+        [&activeController, &profileRestoreOnExit, &physicalIsolation,
          &restoreTemporaryApexProfile, &failSession](int exitCode,
                                                      std::string message) {
-            virtualDualSense->close();
+            activeController->close();
             std::string profileRollbackError;
             bool profileRolledBack =
                 restoreTemporaryApexProfile(profileRollbackError);
@@ -833,7 +890,7 @@ int commandBridgeTriggers(int argc, char** argv) {
                                               device->identity()->apex6Firmware().main);
             }
         }
-        inputSource->setRearButtonBindings(options.rearButtonBindings);
+        inputSource->setRearButtonBindings(sourceRearBindings());
 
         constexpr unsigned int kRequiredFreshReports = 3;
         unsigned int freshReports = 0;
@@ -891,7 +948,7 @@ int commandBridgeTriggers(int argc, char** argv) {
                                                   device->identity()->apex6Firmware().main);
                 }
             }
-            inputSource->setRearButtonBindings(options.rearButtonBindings);
+            inputSource->setRearButtonBindings(sourceRearBindings());
             // Never disable controllerData or switch onboard profiles here.
             if (!device->setInputTransport(true, false, restartError) ||
                 !device->setInputTransport(true, true, restartError)) return false;
@@ -939,7 +996,7 @@ int commandBridgeTriggers(int argc, char** argv) {
 
     startup.enter("feedback-start");
     if (!device->startAsyncWrites(error)) {
-        virtualDualSense->close();
+        activeController->close();
         return failSession(11, "Could not start the APEX feedback writer: " + error);
     }
     if (apex6Bridge && !apex6Bridge->start(error)) {
@@ -1000,53 +1057,56 @@ int commandBridgeTriggers(int argc, char** argv) {
                       << options.apex6TriggerCeilingPercent << "% of full scale.\n";
         }
     }
-    if (options.speakerAudioRouting || options.microphoneAudioRouting) {
-        if (options.speakerAudioRouting && audioProtectionFuture.valid()) {
-            audioProtectionOk = audioProtectionFuture.get();
-            if (!audioProtectionOk) {
-                std::cerr << "Warning: Windows default-audio protection failed: "
-                          << audioProtectionError << '\n';
+    const auto startAudioRouting = [&]() {
+        if (options.speakerAudioRouting || options.microphoneAudioRouting) {
+            if (options.speakerAudioRouting && audioProtectionFuture.valid()) {
+                audioProtectionOk = audioProtectionFuture.get();
+                if (!audioProtectionOk) {
+                    std::cerr << "Warning: Windows default-audio protection failed: "
+                              << audioProtectionError << '\n';
+                }
+            }
+            asb::platform::AudioRoutingConfig audioConfig;
+            audioConfig.speakerEnabled = options.speakerAudioRouting;
+            audioConfig.speakerOutputDeviceId = resolvedSpeakerAudioOutputDeviceId;
+            audioConfig.speakerGainPercent = options.speakerAudioGainPercent;
+            audioConfig.microphoneEnabled =
+                options.microphoneAudioRouting && virtualDualSense->supportsMicrophoneAudio();
+            audioConfig.microphoneDeviceId = resolvedMicrophoneAudioDeviceId;
+            if (options.microphoneAudioRouting && !virtualDualSense->supportsMicrophoneAudio()) {
+                std::cerr << "Warning: the virtual DualSense backend does not support "
+                             "microphone routing; use the integrated libVIIPER backend.\n";
+            }
+            if (audioConfig.speakerEnabled || audioConfig.microphoneEnabled) {
+                auto logMutex = std::make_shared<std::mutex>();
+                const auto audioLog = [logMutex](std::string_view message) {
+                    std::lock_guard lock(*logMutex);
+                    std::cerr << "[audio-routing] " << std::string(message) << '\n';
+                };
+                auto candidate = std::make_unique<asb::platform::VirtualDualSenseAudioRouter>();
+                const auto virtualSpeakerEndpointId = audioProtection.virtualRenderEndpointId();
+                if (!candidate->start(
+                        audioConfig, virtualSpeakerEndpointId,
+                        [target = virtualDualSense.get()](
+                            std::span<const std::int16_t> samples) {
+                            return target->submitMicrophoneAudio(samples);
+                        },
+                        [target = virtualDualSense.get()]() {
+                            return target->microphoneStreaming();
+                        },
+                        audioLog, error)) {
+                    std::cerr << "Warning: audio routing did not start: " << error << '\n';
+                } else {
+                    audioRouter = std::move(candidate);
+                    std::cout << "Audio routing requested: speaker="
+                              << (audioConfig.speakerEnabled ? "on" : "off")
+                              << ", microphone="
+                              << (audioConfig.microphoneEnabled ? "on" : "off") << '\n';
+                }
             }
         }
-        asb::platform::AudioRoutingConfig audioConfig;
-        audioConfig.speakerEnabled = options.speakerAudioRouting;
-        audioConfig.speakerOutputDeviceId = resolvedSpeakerAudioOutputDeviceId;
-        audioConfig.speakerGainPercent = options.speakerAudioGainPercent;
-        audioConfig.microphoneEnabled =
-            options.microphoneAudioRouting && virtualDualSense->supportsMicrophoneAudio();
-        audioConfig.microphoneDeviceId = resolvedMicrophoneAudioDeviceId;
-        if (options.microphoneAudioRouting && !virtualDualSense->supportsMicrophoneAudio()) {
-            std::cerr << "Warning: the virtual DualSense backend does not support "
-                         "microphone routing; use the integrated libVIIPER backend.\n";
-        }
-        if (audioConfig.speakerEnabled || audioConfig.microphoneEnabled) {
-            auto logMutex = std::make_shared<std::mutex>();
-            const auto audioLog = [logMutex](std::string_view message) {
-                std::lock_guard lock(*logMutex);
-                std::cerr << "[audio-routing] " << std::string(message) << '\n';
-            };
-            auto candidate = std::make_unique<asb::platform::VirtualDualSenseAudioRouter>();
-            const auto virtualSpeakerEndpointId = audioProtection.virtualRenderEndpointId();
-            if (!candidate->start(
-                    audioConfig, virtualSpeakerEndpointId,
-                    [target = virtualDualSense.get()](
-                        std::span<const std::int16_t> samples) {
-                        return target->submitMicrophoneAudio(samples);
-                    },
-                    [target = virtualDualSense.get()]() {
-                        return target->microphoneStreaming();
-                    },
-                    audioLog, error)) {
-                std::cerr << "Warning: audio routing did not start: " << error << '\n';
-            } else {
-                audioRouter = std::move(candidate);
-                std::cout << "Audio routing requested: speaker="
-                          << (audioConfig.speakerEnabled ? "on" : "off")
-                          << ", microphone="
-                          << (audioConfig.microphoneEnabled ? "on" : "off") << '\n';
-            }
-        }
-    }
+    };
+    if (startsAsDualSense) startAudioRouting();
     if (sessionControl) {
         const bool readyPublished = sessionControl->publish(asb::platform::SessionPhase::Ready, 0,
                                      "ASB_READY|" + device->identity()->describe(), error);
@@ -1054,7 +1114,7 @@ int commandBridgeTriggers(int argc, char** argv) {
         if (!readyPublished ||
             !sessionControl->signalReady(error)) {
             if (audioRouter) audioRouter->stop();
-            virtualDualSense->close();
+            activeController->close();
             const std::string signalError = error;
             std::string profileRollbackError;
             bool profileRolledBack =
@@ -1105,9 +1165,13 @@ int commandBridgeTriggers(int argc, char** argv) {
               << ", connection: " << device->identity()->connectionName() << '\n'
               << (apex6Pro
                       ? "Apex 6 trigger-vibration routing enabled.\n"
-                      : "Adaptive-trigger routing enabled.\n")
+                      : startsAsDualSense
+                          ? "Adaptive-trigger routing enabled.\n"
+                          : "Adaptive triggers are not available with this controller type.\n")
               << (apex6Pro && options.routeRumble
                       ? "Apex 6 grip voice-coil and DualSense audio-haptics routing enabled.\n"
+                      : rumbleBridge && !startsAsDualSense
+                          ? "Grip-rumble routing enabled.\n"
                       : rumbleBridge
                           ? "Grip-rumble and DualSense audio-haptics routing enabled.\n"
                           : "Grip-rumble and audio haptics routing remain disabled.\n")
@@ -1120,9 +1184,13 @@ int commandBridgeTriggers(int argc, char** argv) {
                             std::to_string(lightbarBridge->maxBrightness()) + "%).\n"
                       : std::string{})
               << "All APEX controls are proxied through " << inputBackend
-              << " into the virtual DualSense.\n"
-              << "Virtual DualSense backend: "
-              << virtualDualSense->stats().backendVersion << ".\n"
+              << " into the virtual "
+              << (startsAsDualSense ? "DualSense"
+                                    : asb::controller::controllerTypeName(options.controllerType))
+              << ".\n"
+              << (startsAsDualSense ? "Virtual DualSense backend: " : "Virtual controller backend: ")
+              << (startsAsDualSense ? virtualDualSense->stats().backendVersion
+                                    : gamepad->backendVersion()) << ".\n"
               << (virtualFirmware
                       ? "Virtual DualSense firmware " +
                             hex16(virtualFirmware->updateVersion) +
@@ -1244,6 +1312,189 @@ int commandBridgeTriggers(int argc, char** argv) {
     unsigned int physicalReattaches = 0;
     std::chrono::milliseconds physicalLostTotal{0};
     bool physicalAbsent = false;
+
+    // Controller type switching. The worker thread only touches the virtual
+    // devices; everything else stays on this thread.
+    using asb::controller::ControllerType;
+    asb::controller::SwitchHooks switchHooks{};
+    switchHooks.stopRequested = stopRequested;
+    switchHooks.remove = [&](ControllerType type, std::string& removeError) {
+        if (type != ControllerType::DualSense) return gamepad->closeAndConfirm(removeError);
+        if (virtualDualSenseInterface) {
+            // Wait for our own interface only.
+            auto others = snapshotDualSensePaths();
+            std::erase(others, virtualDualSenseInterface->path);
+            dualSenseBaseline.reset(std::move(others));
+        }
+        virtualDualSense->close();
+        if (!asb::dualsense::waitForVirtualDualSenseRemoval(
+                dualSenseBaseline, dualSenseProbeEnvironment, std::chrono::seconds(5),
+                std::chrono::milliseconds(150), removeError)) {
+            return false;
+        }
+        virtualDualSenseInterface.reset();
+        return true;
+    };
+    switchHooks.create = [&](ControllerType type, std::string& createError) {
+        if (type != ControllerType::DualSense) {
+            return gamepad->open(type, feedbackHandler, stopRequested, createError);
+        }
+        if (!audioProtection.captured()) {
+            std::string captureError;
+            if (!audioProtection.capture(captureError)) {
+                std::cerr << "Warning: Windows default-audio protection is unavailable: "
+                          << captureError << '\n';
+            }
+        }
+        asb::dualsense::VirtualDualSenseStartupResult result{};
+        if (!asb::dualsense::startVerifiedVirtualDualSense(
+                *virtualDualSense, asb::dualsense::DualSenseInputState{}, feedbackHandler,
+                probeFirmware, waitForRemoval, 2, result, createError, startupHooks)) {
+            return false;
+        }
+        virtualDualSenseInterface = result.deviceInfo;
+        // Audio routing needs the new endpoint; wait for it off the input loop.
+        if ((options.speakerAudioRouting || options.microphoneAudioRouting) &&
+            audioProtectionFuture.valid()) {
+            audioProtectionOk = audioProtectionFuture.get();
+        }
+        return true;
+    };
+
+    asb::mapping::FeedbackPulse feedbackPulse;
+    bool pulseOn = false;
+    const auto setPulse = [&](bool on) {
+        pulseOn = on;
+        const asb::dualsense::RumbleLevels levels =
+            on ? asb::dualsense::RumbleLevels{150, 150} : asb::dualsense::RumbleLevels{};
+        if (rumbleBridge) {
+            rumbleBridge->setOverlay(levels);
+            return;
+        }
+        std::string pulseError;
+        if (!device->queueRumble(levels.lowFrequency, levels.highFrequency, pulseError)) {
+            std::cerr << "Warning: confirmation rumble failed: " << pulseError << '\n';
+        }
+    };
+
+    const auto neutralizeForSwitch = [&]() {
+        asb::dualsense::DualSenseInputState neutral{};
+        if (lastPhysicalInput) {
+            neutral.batteryPercent = lastPhysicalInput->batteryPercent;
+            neutral.chargeState = lastPhysicalInput->chargeState;
+        }
+        std::string switchError;
+        (void)activeController->updateInput(neutral, switchError);
+        std::this_thread::sleep_for(std::chrono::milliseconds(35));
+        lastForwardedInput = neutral;
+        touchpadStickMapper.reset();
+        feedbackRouter.detach();
+        if (audioRouter) {
+            audioRouter->stop();
+            audioRouter.reset();
+        }
+        virtualInputMonitor.reset();
+        adaptiveBridge.reset();
+        rumbleBridge.reset();
+        feedbackPulse.cancel();
+        pulseOn = false;
+        // No queued effect may overtake the reset.
+        device->stopAsyncWrites();
+        if (!device->clearAll(switchError)) {
+            std::cerr << "Warning: could not reset the triggers: " << switchError << '\n';
+        }
+        if (!device->stopRumble(switchError)) {
+            std::cerr << "Warning: could not stop grip rumble: " << switchError << '\n';
+        }
+        if (!device->startAsyncWrites(switchError)) {
+            std::cerr << "Warning: could not restart the feedback writer: " << switchError << '\n';
+        }
+        std::cout << "Changing the virtual controller type..." << std::endl;
+    };
+    asb::controller::ControllerSwitcher controllerSwitcher(
+        options.controllerType, switchHooks, neutralizeForSwitch);
+
+    asb::platform::SessionTuningController controllerState;
+    std::uint32_t controllerSwitchFailures = 0;
+    std::uint32_t pulsedSaveAcknowledgement = 0;
+    const auto publishController = [&]() {
+        controllerState.appliedType =
+            static_cast<std::uint32_t>(controllerSwitcher.current());
+        if (sessionTuning) sessionTuning->publishController(controllerState);
+    };
+    const auto reportSwitch = [&](std::uint32_t result) {
+        controllerState.switchResult = result;
+        ++controllerState.switchCounter;
+        if (result != asb::platform::kControllerSwitched) ++controllerSwitchFailures;
+        publishController();
+    };
+    const auto requestController = [&](std::optional<ControllerType> type) {
+        if (type && canSwitchWith(inputBackend)) {
+            controllerSwitcher.request(*type);
+            return;
+        }
+        if (type && *type == controllerSwitcher.current()) return;
+        std::cerr << "Warning: the requested controller type change is not possible "
+                     "in this session.\n";
+        reportSwitch(asb::platform::kControllerSwitchRejected);
+    };
+    // Returns false when the session has to end.
+    const auto applySwitch = [&](const asb::controller::SwitchReport& report) {
+        using asb::controller::SwitchOutcome;
+        if (report.outcome == SwitchOutcome::Cancelled) return false;
+        if (report.outcome == SwitchOutcome::Failed) {
+            inputProxyFailed = true;
+            inputProxyError = "Controller type change failed: " + report.message;
+            if (sessionControl) sessionControl->markInterrupted(
+                asb::platform::SessionInterruption::VirtualDisconnected);
+            reportSwitch(asb::platform::kControllerSwitchFailed);
+            return false;
+        }
+        const bool dualSense = report.active == ControllerType::DualSense;
+        activeController = controllerFor(report.active);
+        if (dualSense) {
+            adaptiveBridge = makeAdaptiveBridge();
+            if (lastPhysicalInput) {
+                adaptiveBridge->updateTriggerPositions(lastPhysicalInput->l2,
+                                                       lastPhysicalInput->r2);
+            }
+        }
+        if (options.routeRumble) rumbleBridge = makeRumbleBridge();
+        feedbackRouter.attach(makeFeedbackSink(), false);
+        if (dualSense) startAudioRouting();
+        // Forward the current state to the new device at once.
+        lastForwardedInput.reset();
+        const bool switched = report.outcome == SwitchOutcome::Switched;
+        if (switched) {
+            std::cout << "Virtual controller is now "
+                      << asb::controller::controllerTypeName(report.active) << '.' << std::endl;
+            feedbackPulse.start(1, std::chrono::steady_clock::now());
+        } else {
+            std::cerr << "Warning: controller type change failed, restored "
+                      << asb::controller::controllerTypeName(report.active) << ": "
+                      << report.message << '\n';
+        }
+        reportSwitch(switched ? asb::platform::kControllerSwitched
+                              : asb::platform::kControllerSwitchReverted);
+        return true;
+    };
+
+    asb::mapping::ModeButtonFilter modeButtonFilter(
+        options.modeButton ? asb::platform::rear::kRearButtonMasks[*options.modeButton]
+                           : std::uint8_t{0});
+    const auto applyModeButton = [&](asb::dualsense::DualSenseInputState& state,
+                                     std::chrono::steady_clock::time_point now) {
+        if (!options.modeButton) return;
+        const auto events = modeButtonFilter.apply(
+            state, inputSource->rawButtons(),
+            options.rearButtonBindings[*options.modeButton], now);
+        if (events.requested) requestController(events.requested);
+        if (events.saveRequested) {
+            ++controllerState.saveRequestCounter;
+            std::cout << "Save of the controller type requested." << std::endl;
+            publishController();
+        }
+    };
 
     const auto attachReturningController = [&](const asb::HidDeviceInfo& lostInterface,
                                                std::string& attachError) -> bool {
@@ -1384,7 +1635,12 @@ int commandBridgeTriggers(int argc, char** argv) {
                                            device->identity()->apex6Firmware().main);
             }
         }
-        reopened->setRearButtonBindings(options.rearButtonBindings);
+        reopened->setRearButtonBindings(sourceRearBindings());
+        if ((controllerSwitcher.current() != ControllerType::DualSense || options.modeButton) &&
+            !canSwitchWith(reopened->backendName())) {
+            bringUpError = "waiting for the APEX 4 DInput input stream";
+            return false;
+        }
         if (apex6Pro &&
             !asb::cli::compatibleApex6ReattachBackend(inputBackend, reopened->backendName())) {
             bringUpError = "waiting for the original Apex 6 input backend";
@@ -1466,6 +1722,14 @@ int commandBridgeTriggers(int argc, char** argv) {
         reattachBudget.record(lostAt);
         isolationRefreshGrace.reset();
         outputRestartBudget.reset();
+        // Let a running type change finish; the loss handling needs its device.
+        if (const auto report = controllerSwitcher.finish(); report && !applySwitch(*report)) {
+            failureMessage = inputProxyError;
+            return stopRequested() ? LossOutcome::Stopped : LossOutcome::GaveUp;
+        }
+        feedbackPulse.cancel();
+        pulseOn = false;
+        modeButtonFilter.reset();
         std::cout << "Physical APEX lost ("
                   << asb::cli::describePhysicalLossCause(cause)
                   << "); the virtual DualSense stays connected. Waiting up to "
@@ -1478,7 +1742,7 @@ int commandBridgeTriggers(int argc, char** argv) {
             neutral.chargeState = lastPhysicalInput->chargeState;
         }
         std::string neutralError;
-        (void)virtualDualSense->updateInput(neutral, neutralError);
+        (void)activeController->updateInput(neutral, neutralError);
         lastForwardedInput = neutral;
         touchpadStickMapper.reset();
 
@@ -1513,7 +1777,7 @@ int commandBridgeTriggers(int argc, char** argv) {
                                  std::to_string(options.reattachWindow.count()) + " seconds.";
                 return LossOutcome::GaveUp;
             }
-            if (!virtualDualSense->connected()) {
+            if (!activeController->connected()) {
                 disconnected = true;
                 if (sessionControl) sessionControl->markInterrupted(
                     asb::platform::SessionInterruption::VirtualDisconnected);
@@ -1522,7 +1786,7 @@ int commandBridgeTriggers(int argc, char** argv) {
             }
             if (now >= nextKeepalive) {
                 nextKeepalive = now + asb::cli::kReattachNeutralKeepalive;
-                (void)virtualDualSense->updateInput(neutral, neutralError);
+                (void)activeController->updateInput(neutral, neutralError);
             }
             if (now >= nextScan) {
                 std::string attachError;
@@ -1546,12 +1810,16 @@ int commandBridgeTriggers(int argc, char** argv) {
                     return LossOutcome::GaveUp;
                 }
                 if (attached) {
-                    adaptiveBridge = !apex6Pro ? makeAdaptiveBridge()
-                                               : std::unique_ptr<asb::dualsense::AdaptiveTriggerBridge>{};
+                    adaptiveBridge =
+                        !apex6Pro && controllerSwitcher.current() == ControllerType::DualSense
+                            ? makeAdaptiveBridge()
+                            : std::unique_ptr<asb::dualsense::AdaptiveTriggerBridge>{};
                     if (!apex6Pro && options.routeRumble) rumbleBridge = makeRumbleBridge();
                     if (lightbarBridge) (void)lightbarBridge->resume();
                     feedbackRouter.attach(makeFeedbackSink(), !apex6Pro);
-                    if (!virtualDualSense->updateInput(fresh, neutralError)) {
+                    auto resumed = fresh;
+                    applyModeButton(resumed, std::chrono::steady_clock::now());
+                    if (!activeController->updateInput(resumed, neutralError)) {
                         if (sessionControl) sessionControl->markInterrupted(
                             asb::platform::SessionInterruption::VirtualDisconnected);
                         failureMessage = "Virtual DualSense resynchronization failed: " + neutralError;
@@ -1559,7 +1827,7 @@ int commandBridgeTriggers(int argc, char** argv) {
                     }
                     const auto resumedAt = std::chrono::steady_clock::now();
                     lastPhysicalInput = fresh;
-                    lastForwardedInput = fresh;
+                    lastForwardedInput = resumed;
                     lastInputForwardedAt = resumedAt;
                     lastBatteryRefreshAt = resumedAt;
                     apex6BatteryRefresher.reset(resumedAt);
@@ -1671,11 +1939,12 @@ int commandBridgeTriggers(int argc, char** argv) {
             // Kept in the options so that a reopened input source gets it too.
             asb::platform::rear::replaceBackButtons(*change.rearButtonBindings,
                                                     options.rearButtonBindings);
-            inputSource->setRearButtonBindings(options.rearButtonBindings);
+            inputSource->setRearButtonBindings(sourceRearBindings());
         }
         publishTuning(request.sequence);
     };
     publishTuning(0);
+    publishController();
 
     while (!g_stopRequested.load(std::memory_order_relaxed) &&
            !globalSessionStop->stopRequested() &&
@@ -1683,6 +1952,20 @@ int commandBridgeTriggers(int argc, char** argv) {
         if (sessionTuning) {
             asb::platform::SessionTuningRequest tuningRequest;
             if (sessionTuning->poll(tuningRequest)) applyTuning(tuningRequest);
+            if (const auto requested = sessionTuning->takeControllerRequest(); requested != 0) {
+                requestController(asb::controller::controllerTypeFromValue(requested));
+            }
+            const auto acknowledged = sessionTuning->saveAcknowledged();
+            if (acknowledged != pulsedSaveAcknowledgement &&
+                acknowledged == controllerState.saveRequestCounter) {
+                pulsedSaveAcknowledgement = acknowledged;
+                feedbackPulse.start(2, std::chrono::steady_clock::now());
+            }
+        }
+        if (const auto report = controllerSwitcher.tick(); report && !applySwitch(*report)) break;
+        if (const bool pulse = feedbackPulse.on(std::chrono::steady_clock::now());
+            pulse != pulseOn && !controllerSwitcher.busy()) {
+            setPulse(pulse);
         }
         if (feedbackFailureSeen()) {
             if (reattachSupported &&
@@ -1804,6 +2087,7 @@ int commandBridgeTriggers(int argc, char** argv) {
                 ++buttonTransitions;
             }
             lastPhysicalInput = input;
+            applyModeButton(input, inputObservedAt);
             mappedTouchpadHold.observe(
                 (input.buttons & asb::dualsense::button::kTouchpadClick) != 0,
                 inputObservedAt);
@@ -1838,6 +2122,7 @@ int commandBridgeTriggers(int argc, char** argv) {
             if (lastPhysicalInput) {
                 input = silent ? asb::cli::holdDuringSilence(*lastPhysicalInput)
                                : *lastPhysicalInput;
+                applyModeButton(input, inputObservedAt);
                 if (options.touchpadProfile != asb::dualsense::TouchpadGestureProfile::None) {
                     touchpadGestureMapper.transform(input, inputObservedAt);
                 }
@@ -1866,8 +2151,8 @@ int commandBridgeTriggers(int argc, char** argv) {
             }
             break;
         }
-        if (forwardInput) {
-            if (!virtualDualSense->updateInput(input, inputProxyError)) {
+        if (forwardInput && !controllerSwitcher.busy()) {
+            if (!activeController->updateInput(input, inputProxyError)) {
                 inputProxyFailed = true;
                 if (sessionControl) sessionControl->markInterrupted(
                     asb::platform::SessionInterruption::VirtualDisconnected);
@@ -1953,7 +2238,7 @@ int commandBridgeTriggers(int argc, char** argv) {
                     (std::max)(virtualMaximumRightStickY, virtualInputBuffer[4]);
             }
         }
-        if (!virtualDualSense->connected()) {
+        if (!controllerSwitcher.busy() && !activeController->connected()) {
             disconnected = true;
             if (sessionControl) sessionControl->markInterrupted(asb::platform::SessionInterruption::VirtualDisconnected);
             break;
@@ -1987,6 +2272,11 @@ int commandBridgeTriggers(int argc, char** argv) {
                   << audioProtectionError << '\n';
     }
 
+    if (const auto report = controllerSwitcher.finish();
+        report && (report->outcome == asb::controller::SwitchOutcome::Switched ||
+                   report->outcome == asb::controller::SwitchOutcome::Reverted)) {
+        activeController = controllerFor(report->active);
+    }
     if (sessionControl) {
         std::string ignored;
         (void)sessionControl->publish(asb::platform::SessionPhase::Stopping, 0,
@@ -1996,7 +2286,7 @@ int commandBridgeTriggers(int argc, char** argv) {
     // last forwarded button state before detaching the virtual controller so a
     // held Cross/A press cannot become a new launch command in Playnite.
     std::string neutralizationError;
-    const bool virtualInputNeutralized = virtualDualSense->updateInput(
+    const bool virtualInputNeutralized = activeController->updateInput(
         asb::dualsense::DualSenseInputState{}, neutralizationError);
     if (virtualInputNeutralized) {
         std::this_thread::sleep_for(std::chrono::milliseconds(35));
@@ -2010,12 +2300,18 @@ int commandBridgeTriggers(int argc, char** argv) {
         audioRoutingStats = audioRouter->stats();
         audioRouter.reset();
     }
-    virtualDualSense->close(); // joins the feedback callback before touching the HID device
+    activeController->close(); // joins the feedback callback before touching the HID device
     if (adaptiveBridge) adaptiveBridge->quiesce();
     device->stopAsyncWrites(); // no queued effect may overtake the reset below
     std::string apex6ResetError;
     const bool apex6ResetOk = !apex6Bridge || apex6Bridge->stop(apex6ResetError);
-    const auto virtualStats = virtualDualSense->stats();
+    auto virtualStats = virtualDualSense->stats();
+    if (gamepad) {
+        virtualStats.inputUpdates += gamepad->inputUpdates();
+        if (virtualStats.backendVersion.empty()) {
+            virtualStats.backendVersion = gamepad->backendVersion();
+        }
+    }
     const auto touchpadGestureStats = touchpadGestureMapper.stats();
     const auto touchpadStickStats = touchpadStickMapper.stats();
     const auto bridgeStats = adaptiveBridge
@@ -2032,7 +2328,8 @@ int commandBridgeTriggers(int argc, char** argv) {
         ? lightbarBridge->stats()
         : asb::dualsense::LightbarBridgeStats{};
     std::string rumbleResetError;
-    const bool rumbleResetOk = !rumbleBridge || device->stopRumble(rumbleResetError);
+    const bool rumbleResetOk =
+        (!rumbleBridge && !pulseOn) || device->stopRumble(rumbleResetError);
     if (rumbleResetOk && rumbleResetOnExit) rumbleResetOnExit->dismiss();
     // Observe a stable release while the raw stream is still owned and live.
     const bool physicalControlsReleased = inputSource && waitForPhysicalControlsReleased(
@@ -2096,6 +2393,10 @@ int commandBridgeTriggers(int argc, char** argv) {
         telemetry.physicalStats = inputSourceStats;
         telemetry.processUsage = processUsageFinished;
         telemetry.inputBackend = inputBackend;
+        telemetry.controllerType =
+            asb::controller::controllerTypeName(controllerSwitcher.current());
+        telemetry.controllerSwitches = controllerState.switchCounter;
+        telemetry.controllerSwitchFailures = controllerSwitchFailures;
         telemetry.independentTriggerStartupRecoveries = independentTriggerStartupRecoveries;
         telemetry.independentTriggerRuntimeRecoveries = independentTriggerRuntimeRecoveries;
         telemetry.physicalReattaches = physicalReattaches;

@@ -400,6 +400,28 @@ bool parseBridgeOptions(int argc, char** argv, BridgeCommandOptions& options,
                 return false;
             }
             rearMapSeen = true;
+        } else if (value == "--controller-type") {
+            const auto type = ++i < argc
+                ? asb::controller::parseControllerType(argv[i])
+                : std::nullopt;
+            if (!type) {
+                error = "--controller-type requires dualsense, ds4 or xbox.";
+                return false;
+            }
+            options.controllerType = *type;
+        } else if (value == "--mode-button") {
+            const std::string_view name = ++i < argc ? std::string_view(argv[i]) : std::string_view{};
+            options.modeButton.reset();
+            for (std::size_t button = 0; button < 4; ++button) {
+                if (asb::platform::rear::equalsIgnoreCase(
+                        name, asb::platform::rear::kRearButtonNames[button])) {
+                    options.modeButton = button;
+                }
+            }
+            if (!options.modeButton) {
+                error = "--mode-button requires M1, M2, M3 or M4.";
+                return false;
+            }
         } else if (!value.empty() && value.front() != '-' && !options.deviceIndex) {
             try {
                 std::size_t parsedCharacters = 0;
@@ -421,6 +443,17 @@ bool parseBridgeOptions(int argc, char** argv, BridgeCommandOptions& options,
     }
     if (options.hapticThresholdExplicit && !options.routeRumble) {
         error = "--haptic-threshold requires --rumble.";
+        return false;
+    }
+    const bool otherControllerType =
+        options.controllerType != asb::controller::ControllerType::DualSense;
+    if ((otherControllerType || options.modeButton) && options.xinputIndex) {
+        error = "--xinput-index cannot be combined with --controller-type ds4|xbox or --mode-button.";
+        return false;
+    }
+    if (otherControllerType &&
+        options.virtualBackend == asb::dualsense::VirtualDualSenseBackend::Sidecar) {
+        error = "--controller-type ds4|xbox requires the integrated libVIIPER backend.";
         return false;
     }
     if (options.sessionOwnerProcessId && !options.sessionToken) {
@@ -477,6 +510,7 @@ std::string_view bridgeCommandUsage() noexcept {
            "[--touchpad-stick-buttons LIST|all|none] "
            "[--view-hold-swipe-up] [--apex-profile 1..4] "
            "[--rear-map M1=ACTION,M2=ACTION,...] "
+           "[--controller-type dualsense|ds4|xbox] [--mode-button M1|M2|M3|M4] "
            "[--session-token 32HEX] [--session-owner-pid PID]";
 }
 

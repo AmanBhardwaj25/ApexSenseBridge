@@ -15,6 +15,8 @@ namespace ApexSenseBridge.Common
         public uint? ApexProfileSlot { get; set; }
         // Present bit, then 5 bits per M1-M4; see src/platform/SessionTuning.h.
         public uint? BackButtonMap { get; set; }
+        // 1 DualSense, 2 DualShock 4, 3 Xbox 360; 0 or null leaves it alone.
+        public uint? ControllerType { get; set; }
     }
 
     internal sealed class SessionTuningState
@@ -29,6 +31,13 @@ namespace ApexSenseBridge.Common
         public uint SampleRateHz { get; set; }
         public uint ControllerModel { get; set; }
         public uint BackButtonMap { get; set; }
+        // 0 until the engine publishes it (and always 0 with an older engine).
+        public uint ControllerType { get; set; }
+        public uint ControllerSwitchCounter { get; set; }
+        // 1 switched, 2 reverted to the previous type, 3 rejected, 4 failed.
+        public uint ControllerSwitchResult { get; set; }
+        public uint SaveRequestCounter { get; set; }
+        public uint SaveAcknowledged { get; set; }
     }
 
     internal sealed class SessionTuningClient : IDisposable
@@ -40,6 +49,12 @@ namespace ApexSenseBridge.Common
         private const int BlockSize = 128;
         private const int RequestOffset = 8;
         private const int AppliedOffset = 40;
+        private const int RequestedTypeOffset = 88;
+        private const int AppliedTypeOffset = 92;
+        private const int SwitchCounterOffset = 96;
+        private const int SwitchResultOffset = 100;
+        private const int SaveCounterOffset = 104;
+        private const int SaveAcknowledgedOffset = 108;
         private const int WriterTimeoutMilliseconds = 250;
         private const int ReadAttempts = 8;
 
@@ -116,10 +131,20 @@ namespace ApexSenseBridge.Common
                     WriteField(28, change.BackButtonMap, pending);
                     Thread.MemoryBarrier();
                     view.Write(RequestOffset, odd + 1u);
+                    // Outside the sequence: the engine takes this word by itself,
+                    // so an untaken request stays pending until it is replaced.
+                    if (change.ControllerType.GetValueOrDefault() != 0u)
+                        view.Write(RequestedTypeOffset, change.ControllerType.Value);
                     return true;
                 }
                 finally { writerLock.ReleaseMutex(); }
             }
+        }
+
+        // Tells the engine that the save with this counter value is done.
+        public void AcknowledgeSave(uint counter)
+        {
+            if (!disposed && counter != 0u) view.Write(SaveAcknowledgedOffset, counter);
         }
 
         public SessionTuningState ReadApplied()
@@ -142,6 +167,13 @@ namespace ApexSenseBridge.Common
                     ControllerModel = view.ReadUInt32(AppliedOffset + 36),
                     BackButtonMap = view.ReadUInt32(AppliedOffset + 40)
                 };
+                // The engine writes the counters after the values they describe.
+                state.ControllerSwitchCounter = view.ReadUInt32(SwitchCounterOffset);
+                state.SaveRequestCounter = view.ReadUInt32(SaveCounterOffset);
+                Thread.MemoryBarrier();
+                state.ControllerType = view.ReadUInt32(AppliedTypeOffset);
+                state.ControllerSwitchResult = view.ReadUInt32(SwitchResultOffset);
+                state.SaveAcknowledged = view.ReadUInt32(SaveAcknowledgedOffset);
                 var slot = view.ReadUInt32(AppliedOffset + 28);
                 state.ApexProfileSlot = slot == NoSlot ? (uint?)null : slot;
                 Thread.MemoryBarrier();

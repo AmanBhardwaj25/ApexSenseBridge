@@ -24,6 +24,9 @@ struct BridgeTelemetry {
     asb::platform::PhysicalInputSourceStats physicalStats;
     ProcessUsageSnapshot processUsage;
     std::string inputBackend;
+    std::string controllerType = "dualsense";
+    std::uint32_t controllerSwitches = 0;
+    std::uint32_t controllerSwitchFailures = 0;
     unsigned int independentTriggerStartupRecoveries = 0;
     unsigned int independentTriggerRuntimeRecoveries = 0;
     unsigned int physicalReattaches = 0;

@@ -52,12 +52,37 @@ struct SessionTuningApplied {
 };
 static_assert(sizeof(SessionTuningApplied) == 48);
 
+// Controller type and save requests. Each word is independent of the request
+// and applied sequences, and 0 always means none or unchanged.
+struct SessionTuningController {
+    // Written by a client; the engine takes it and writes 0 back.
+    std::uint32_t requestedType = 0;
+    // The rest are written by the engine, except saveAcknowledged.
+    std::uint32_t appliedType = 0;
+    // Rises with each completed, rejected or failed switch, after switchResult.
+    std::uint32_t switchCounter = 0;
+    std::uint32_t switchResult = 0;
+    std::uint32_t saveRequestCounter = 0;
+    // The client writes the saveRequestCounter value it has saved.
+    std::uint32_t saveAcknowledged = 0;
+};
+static_assert(sizeof(SessionTuningController) == 24);
+
+inline constexpr std::uint32_t kControllerSwitched = 1;
+// The new type failed; the previous one is back.
+inline constexpr std::uint32_t kControllerSwitchReverted = 2;
+// Not possible with this controller, or not a known type.
+inline constexpr std::uint32_t kControllerSwitchRejected = 3;
+// The session is ending.
+inline constexpr std::uint32_t kControllerSwitchFailed = 4;
+
 struct SessionTuningBlock {
     std::uint32_t magic = kSessionTuningMagic;
     std::uint32_t version = kSessionTuningVersion;
     SessionTuningRequest request{};
     SessionTuningApplied applied{};
-    std::uint32_t reserved[10] = {};
+    SessionTuningController controller{};
+    std::uint32_t reserved[4] = {};
 };
 static_assert(sizeof(SessionTuningBlock) == 128);
 
@@ -106,6 +131,13 @@ public:
 
     [[nodiscard]] virtual bool poll(SessionTuningRequest& request) noexcept = 0;
     virtual void publishApplied(const SessionTuningApplied& applied) noexcept = 0;
+    // Returns a new controller-type request once, or 0.
+    [[nodiscard]] virtual std::uint32_t takeControllerRequest() noexcept { return 0; }
+    [[nodiscard]] virtual std::uint32_t saveAcknowledged() noexcept { return 0; }
+    // Ignores saveAcknowledged and requestedType.
+    virtual void publishController(const SessionTuningController& state) noexcept {
+        (void)state;
+    }
 };
 
 [[nodiscard]] std::unique_ptr<SessionTuning> createSessionTuning(

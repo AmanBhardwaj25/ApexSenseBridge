@@ -1,5 +1,6 @@
 #pragma once
 
+#include "controller/ControllerType.h"
 #include "dualsense/TouchpadGestureProfile.h"
 #include "dualsense/TouchpadStickMapper.h"
 #include "dualsense/VirtualDualSense.h"
@@ -80,6 +81,10 @@ struct BridgeCommandOptions {
     // APEX4, APEX5, APEX6. Applied only after the device identity is verified.
     std::array<std::optional<ControllerCalibration>, 3> controllerCalibrations;
     asb::platform::rear::RearButtonBindings rearButtonBindings{};
+    asb::controller::ControllerType controllerType =
+        asb::controller::ControllerType::DualSense;
+    // Index of M1..M4 in the rear-button tables.
+    std::optional<std::size_t> modeButton;
 };
 
 [[nodiscard]] bool applyControllerCalibration(

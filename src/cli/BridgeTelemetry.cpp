@@ -151,6 +151,9 @@ void writeBridgeTelemetry(std::ostream& output, const BridgeTelemetry& telemetry
     output << std::fixed << std::setprecision(3)
            << "{\n"
            << "  \"schema\": 1,\n"
+           << "  \"controller_type\": \"" << telemetry.controllerType << "\",\n"
+           << "  \"controller_switches\": " << telemetry.controllerSwitches << ",\n"
+           << "  \"controller_switch_failures\": " << telemetry.controllerSwitchFailures << ",\n"
            << "  \"virtual_backend\": \""
            << jsonEscape(virtualStats.backendVersion) << "\",\n"
            << "  \"input_mode\": \"mandatory-full-proxy\",\n"

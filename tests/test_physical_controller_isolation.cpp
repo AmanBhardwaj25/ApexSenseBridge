@@ -2,6 +2,9 @@
 #undef NDEBUG
 #endif
 
+#include "controller/ControllerType.h"
+#include "flydigi/Apex4Protocol.h"
+#include "flydigi/Apex5Protocol.h"
 #include "platform/PhysicalControllerIsolation.h"
 
 #include <cassert>
@@ -9,7 +12,30 @@
 #include <string>
 #include <vector>
 
+// The pads the bridge creates itself must never be classified as the physical
+// APEX or as a Space Station proxy, or they would be hidden from games.
+void testOwnVirtualControllersStayVisible() {
+    using namespace asb::controller;
+    for (const auto type : {ControllerType::DualShock4, ControllerType::Xbox360}) {
+        asb::HidDeviceInfo info{};
+        info.vendorId = type == ControllerType::DualShock4 ? kSonyVendorId : kMicrosoftVendorId;
+        info.productId =
+            type == ControllerType::DualShock4 ? kDualShock4ProductId : kXbox360ProductId;
+        assert(isVirtualGamepadHid(info, type));
+        assert(!isVirtualGamepadHid(info, ControllerType::DualSense));
+        assert(!asb::flydigi::isApex4Product(info.vendorId, info.productId));
+        assert(info.vendorId != asb::flydigi::kVendorId);
+    }
+    assert(!asb::platform::detail::matchesFlydigiVirtualGamepadTopology(
+        L"HID\\VID_054C&PID_05C4\\7&1&0&0000", L"USB\\VID_054C&PID_05C4\\1111020BF619A500",
+        L"ROOT\\USB\\0000", L"usbip2_ude"));
+    assert(!asb::platform::detail::matchesFlydigiVirtualGamepadTopology(
+        L"HID\\VID_045E&PID_028E&IG_00\\8&1&0&0000", L"USB\\VID_045E&PID_028E\\1",
+        L"ROOT\\USB\\0000", L"usbip2_ude"));
+}
+
 int main() {
+    testOwnVirtualControllersStayVisible();
     using asb::platform::detail::matchesFlydigiSpaceStationInstall;
     using asb::platform::detail::matchesFlydigiVirtualGamepadTopology;
     using asb::platform::detail::matchesFlydigiVirtualGamepadRoot;

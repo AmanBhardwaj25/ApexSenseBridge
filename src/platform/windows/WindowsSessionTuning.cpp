@@ -72,6 +72,26 @@ public:
         sequence.store(odd + 1U, std::memory_order_release);
     }
 
+    [[nodiscard]] std::uint32_t takeControllerRequest() noexcept override {
+        std::atomic_ref<std::uint32_t> requested(block_->controller.requestedType);
+        if (requested.load(std::memory_order_relaxed) == 0U) return 0;
+        return requested.exchange(0U, std::memory_order_acq_rel);
+    }
+
+    [[nodiscard]] std::uint32_t saveAcknowledged() noexcept override {
+        return loadField(block_->controller.saveAcknowledged);
+    }
+
+    void publishController(const SessionTuningController& state) noexcept override {
+        auto& target = block_->controller;
+        storeField(target.appliedType, state.appliedType);
+        storeField(target.switchResult, state.switchResult);
+        std::atomic_ref<std::uint32_t>(target.switchCounter)
+            .store(state.switchCounter, std::memory_order_release);
+        std::atomic_ref<std::uint32_t>(target.saveRequestCounter)
+            .store(state.saveRequestCounter, std::memory_order_release);
+    }
+
 private:
     HANDLE mapping_ = nullptr;
     SessionTuningBlock* block_ = nullptr;

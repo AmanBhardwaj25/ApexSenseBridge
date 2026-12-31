@@ -422,5 +422,24 @@ int main() {
     assert(!parse({"--rear-map"}).succeeded);
     assert(!parse({"--rear-map", "M1=R1", "--rear-map", "M2=L1"}).succeeded);
 
+    using asb::controller::ControllerType;
+    assert(defaults.options.controllerType == ControllerType::DualSense);
+    assert(!defaults.options.modeButton);
+    assert(parse({"--controller-type", "dualsense"}).options.controllerType ==
+           ControllerType::DualSense);
+    assert(parse({"--controller-type", "ds4"}).options.controllerType ==
+           ControllerType::DualShock4);
+    assert(parse({"--controller-type", "xbox"}).options.controllerType == ControllerType::Xbox360);
+    assert(!parse({"--controller-type"}).succeeded);
+    assert(!parse({"--controller-type", "ps5"}).succeeded);
+    assert(parse({"--mode-button", "M3"}).options.modeButton == std::size_t{2});
+    assert(parse({"--mode-button", "m4"}).options.modeButton == std::size_t{3});
+    assert(!parse({"--mode-button"}).succeeded);
+    assert(!parse({"--mode-button", "LM"}).succeeded);
+    assert(!parse({"--controller-type", "xbox", "--xinput-index", "0"}).succeeded);
+    assert(!parse({"--mode-button", "M3", "--xinput-index", "0"}).succeeded);
+    assert(!parse({"--controller-type", "ds4", "--virtual-backend", "sidecar"}).succeeded);
+    assert(parse({"--xinput-index", "0"}).succeeded);
+
     return 0;
 }

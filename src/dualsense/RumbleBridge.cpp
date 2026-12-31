@@ -110,6 +110,14 @@ void RumbleBridge::setStrengthPercent(unsigned percent) {
     writeDesiredLocked(mixedLevelsLocked(), now, true, false);
 }
 
+void RumbleBridge::setOverlay(RumbleLevels levels) {
+    const auto now = Clock::now();
+    std::lock_guard lock(stateMutex_);
+    overlay_ = levels;
+    if (failed_.load(std::memory_order_relaxed)) return;
+    writeDesiredLocked(mixedLevelsLocked(), now, true, false);
+}
+
 bool RumbleBridge::expireAudioLocked(Clock::time_point now) noexcept {
     constexpr auto kAudioStreamTimeout = std::chrono::milliseconds(100);
     if (!hasAudioTimestamp_ || isZero(audio_) || now - lastAudioAt_ < kAudioStreamTimeout) {
@@ -122,8 +130,10 @@ bool RumbleBridge::expireAudioLocked(Clock::time_point now) noexcept {
 
 RumbleLevels RumbleBridge::mixedLevelsLocked() const noexcept {
     return {
-        scaleRumbleStrength((std::max)(standard_.lowFrequency, audio_.lowFrequency), strengthPercent_),
-        scaleRumbleStrength((std::max)(standard_.highFrequency, audio_.highFrequency), strengthPercent_),
+        (std::max)(overlay_.lowFrequency, scaleRumbleStrength(
+            (std::max)(standard_.lowFrequency, audio_.lowFrequency), strengthPercent_)),
+        (std::max)(overlay_.highFrequency, scaleRumbleStrength(
+            (std::max)(standard_.highFrequency, audio_.highFrequency), strengthPercent_)),
     };
 }
 

@@ -275,7 +275,51 @@ void testRoundTrip() {
 
 } // namespace
 
+void testControllerWords() {
+    static_assert(offsetof(SessionTuningBlock, applied) == 40);
+    static_assert(offsetof(SessionTuningBlock, controller) == 88);
+    static_assert(offsetof(SessionTuningController, requestedType) == 0);
+    static_assert(offsetof(SessionTuningController, appliedType) == 4);
+    static_assert(offsetof(SessionTuningController, switchCounter) == 8);
+    static_assert(offsetof(SessionTuningController, switchResult) == 12);
+    static_assert(offsetof(SessionTuningController, saveRequestCounter) == 16);
+    static_assert(offsetof(SessionTuningController, saveAcknowledged) == 20);
+
+    const std::string token = "0123456789abcdef0123456789abcde7";
+    std::string error;
+    auto tuning = createSessionTuning(token, error);
+    assert(tuning);
+    const auto name = widen(sessionTuningMappingName(token));
+    HANDLE mapping = OpenFileMappingW(FILE_MAP_READ | FILE_MAP_WRITE, FALSE, name.c_str());
+    assert(mapping);
+    auto* block = static_cast<SessionTuningBlock*>(
+        MapViewOfFile(mapping, FILE_MAP_READ | FILE_MAP_WRITE, 0, 0, kSessionTuningBlockSize));
+    assert(block);
+
+    assert(tuning->takeControllerRequest() == 0);
+    block->controller.requestedType = 3;
+    assert(tuning->takeControllerRequest() == 3);
+    assert(block->controller.requestedType == 0);
+    assert(tuning->takeControllerRequest() == 0);
+
+    block->controller.saveAcknowledged = 5;
+    SessionTuningController state;
+    state.appliedType = 2;
+    state.switchCounter = 7;
+    state.switchResult = kControllerSwitched;
+    state.saveRequestCounter = 5;
+    tuning->publishController(state);
+    assert(block->controller.appliedType == 2 && block->controller.switchCounter == 7);
+    assert(block->controller.switchResult == kControllerSwitched);
+    assert(block->controller.saveRequestCounter == 5);
+    assert(tuning->saveAcknowledged() == 5);
+
+    UnmapViewOfFile(block);
+    CloseHandle(mapping);
+}
+
 int main() {
+    testControllerWords();
     testNaming();
     testInterpretation();
     testRearMapWord();

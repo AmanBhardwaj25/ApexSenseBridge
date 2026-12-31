@@ -925,7 +925,11 @@ public:
                 continue;
             }
             state = *decoded;
-            rearButtons_.apply(flydigi::decodeApex4RearButtons(received), state);
+            const auto rear = flydigi::decodeApex4RearButtons(received);
+            dualsense::DualSenseInputState mapped{};
+            rearButtons_.apply(rear, mapped);
+            raw_ = {rear, state.buttons, mapped.buttons};
+            rearButtons_.apply(rear, state);
             return PhysicalInputStatus::State;
         }
     }
@@ -933,6 +937,7 @@ public:
     std::string_view backendName() const noexcept override {
         return "apex4-v1-hid-event";
     }
+    PhysicalRawButtons rawButtons() const noexcept override { return raw_; }
     bool eventDriven() const noexcept override { return true; }
     PhysicalInputSourceStats stats() const noexcept override { return stats_; }
     void setBatteryState(std::uint8_t batteryPercent, std::uint8_t chargeState) noexcept override {
@@ -979,6 +984,7 @@ private:
     std::atomic<std::uint8_t> currentBatteryPercent_{100};
     std::atomic<std::uint8_t> currentChargeState_{0};
     rear::RearButtonMapper rearButtons_;
+    PhysicalRawButtons raw_{};
 };
 
 class Apex5DualHidPhysicalInputSource final : public PhysicalInputSource {
