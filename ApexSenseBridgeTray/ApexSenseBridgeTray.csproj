@@ -139,6 +139,7 @@
     <Compile Include="Services\ControllerTypeSaver.cs" />
     <Compile Include="ControllerSetup\ControllerSetupView.Radial.cs" />
     <Compile Include="ControllerSetup\ControllerSetupView.Global.cs" />
+    <Compile Include="ControllerSetup\ControllerSetupView.Mouse.cs" />
     <Compile Include="ControllerSetup\Radial\RadialModel.cs" />
     <Compile Include="ControllerSetup\Radial\RadialIcons.cs" />
     <Compile Include="ControllerSetup\Radial\RadialDrawing.cs" />
@@ -148,6 +149,8 @@
     <Compile Include="Models\KeyCatalogue.cs" />
     <Compile Include="Models\RemapProfile.cs" />
     <Compile Include="Services\ProfileText.cs" />
+    <Compile Include="Services\MouseLayouts.cs" />
+    <Compile Include="ControllerSetup\MouseNote.cs" />
     <Compile Include="Services\ProfileStore.cs" />
     <Compile Include="Services\ProfileToolset.cs" />
     <Compile Include="Services\MappingChannel.cs" />
@@ -158,6 +161,9 @@
     <Compile Include="Services\EngineSessionManager.Mapping.cs" />
     <Compile Include="App.Ready.cs" />
     <Compile Include="App.Remapping.cs">
+      <DependentUpon>App.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="App.Mouse.cs">
       <DependentUpon>App.xaml</DependentUpon>
     </Compile>
     <Compile Include="GameListWindow.Installed.cs">
@@ -208,6 +214,7 @@
     <Compile Include="ControllerSetup\FullSetup\FullSetupView.cs" />
     <Compile Include="ControllerSetup\FullSetup\FullSetupView.Buttons.cs" />
     <Compile Include="ControllerSetup\FullSetup\FullSetupView.Sticks.cs" />
+    <Compile Include="ControllerSetup\FullSetup\FullSetupView.Mouse.cs" />
     <Compile Include="ControllerSetup\FullSetup\FullSetupView.Radial.cs" />
     <Compile Include="ControllerSetup\InstalledGamesView.cs" />
     <Compile Include="ControllerSetup\CoverLoader.cs" />

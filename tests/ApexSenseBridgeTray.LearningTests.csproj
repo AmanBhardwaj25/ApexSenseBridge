@@ -36,6 +36,7 @@
     <Compile Include="tray_global_tests.cs" />
     <Compile Include="tray_playnite_tests.cs" />
     <Compile Include="tray_ready_tests.cs" />
+    <Compile Include="tray_mouse_tests.cs" />
     <Compile Include="..\ApexSenseBridgeTray\ControllerSetup\Radial\RadialModel.cs" />
     <Compile Include="..\ApexSenseBridgeTray\ControllerSetup\Radial\RadialIcons.cs" />
     <Compile Include="update_package_tests.cs" />
@@ -115,6 +116,9 @@
     </Compile>
     <Compile Include="..\ApexSenseBridgeTray\Services\ProfileText.cs">
       <Link>Production\ProfileText.cs</Link>
+    </Compile>
+    <Compile Include="..\ApexSenseBridgeTray\Services\MouseLayouts.cs">
+      <Link>Production\MouseLayouts.cs</Link>
     </Compile>
     <Compile Include="..\ApexSenseBridgeTray\Services\ProfileStore.cs">
       <Link>Production\ProfileStore.cs</Link>

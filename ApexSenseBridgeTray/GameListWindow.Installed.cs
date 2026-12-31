@@ -40,7 +40,8 @@ namespace ApexSenseBridgeTray
                     {
                         Sessions = sessionManager,
                         ControllerModel = () => lastControllerStatus,
-                        Recheck = () => { if (monitorService != null) monitorService.ForceCheck(); }
+                        Recheck = () => { if (monitorService != null) monitorService.ForceCheck(); },
+                        AutomaticMouseChanged = () => { if (Remapping != null) Remapping.ApplyAutomaticMouse(); }
                     };
                     model.Changed += OnGameSettingsChanged;
                     installedView = new InstalledGamesView(model);

@@ -28,7 +28,8 @@ namespace ApexSenseBridgeTray
                 {
                     Sessions = sessionManager,
                     ControllerModel = () => monitorService.ControllerStatus,
-                    Recheck = monitorService.ForceCheck
+                    Recheck = monitorService.ForceCheck,
+                    AutomaticMouseChanged = remapping.ApplyAutomaticMouse
                 };
                 quickPanel = new QuickPanelHost(model, remapping, playniteServer, () =>
                 {

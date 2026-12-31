@@ -214,13 +214,13 @@ try {
 
     # Every page, and back out, with the shoulder buttons.
     $view = New-View $card
-    foreach ($expected in "Combos", "Sticks", "Radial", "Changed", "Buttons") {
+    foreach ($expected in "Combos", "Sticks", "Radial", "Changed", "Mouse", "Buttons") {
         Tap $view "RB"
         Check ((PageOf $view) -eq $expected) "RB went to $(PageOf $view), not $expected"
         Check ((Items $view).Count -gt 0 -and (Cursor $view)) "Nothing to point at on $expected"
     }
     Tap $view "LB"
-    Check ((PageOf $view) -eq "Changed") "LB did not go back"
+    Check ((PageOf $view) -eq "Mouse") "LB did not go back"
     Tap $view "RB"
     Tap $view "B"
     Check ($script:left -eq 1) "B on a page did not leave"
@@ -473,7 +473,7 @@ try {
     $count++
 
     # Global defaults, with the header switch and the View list.
-    Tap $view "RB"
+    Tap $view "RB"; Tap $view "RB"
     Choose $view "global"
     Check (Get-Member2 $view "EditingGlobal") "Not editing global"
     Choose $view "pad:L1"; Choose $view "press:long"; Choose $view "kind:media"; Choose $view "choice:2"
@@ -570,6 +570,51 @@ try {
         $count++
     }
 
+    # Mouse and keyboard: a game's own layout, then the global one.
+    function Layout-Of([string]$key, [string]$sources) { @(Mapping $key $sources)[0].Action }
+    $view = New-View $card
+    Tap $view "LB"
+    Check ((PageOf $view) -eq "Mouse" -and (Items $view) -contains "pad:Cross" -and (Items $view) -contains "mouse-reset" -and
+        (Items $view) -notcontains "mouse-auto") "The game's mouse page: $((Items $view) -join ', ')"
+    $profileBefore = (Read-Profile "alphagame") | ConvertTo-Json -Depth 8 -Compress
+    Choose $view "pad:Cross"; Choose $view "press:single"
+    Check ((Items $view) -notcontains "kind:menu") "A layout offered menus"
+    Choose $view "kind:mouse"
+    Choose $view "choice:10"
+    Check ((Layout-Of "@mouse:alphagame" "Cross") -eq "slow") "Slow pointer: $(Layout-Of '@mouse:alphagame' 'Cross')"
+    Check ((Layout-Of "@mouse" "Cross") -eq "key:0D" -and ((Read-Profile "alphagame") | ConvertTo-Json -Depth 8 -Compress) -eq $profileBefore) "The wrong thing changed"
+    Tap $view "B"
+    Go $view "mouse:Sticks"; Tap $view "A"
+    Check ((Items $view) -contains "role" -and (Items $view) -contains "value:speed" -and (Items $view) -notcontains "value:accel" -and
+        (Items $view) -notcontains "analog:L2" -and (Items $view) -notcontains "swap") "The scrolling stick: $((Items $view) -join ', ')"
+    Go $view "value:speed"; Tap $view "Right"; Wait-Tick $view 500
+    Check ((Read-Profile "@mouse:alphagame").LeftStick.Speed -eq 51) "Scroll speed"
+    Go $view "role"; Tap $view "Right"
+    Check ((Read-Profile "@mouse:alphagame").LeftStick.Role -eq "wasd") "Role: $((Read-Profile '@mouse:alphagame').LeftStick.Role)"
+    Go $view "analog:R3"; Tap $view "A"
+    Check ((Items $view) -contains "value:accel") "No acceleration for the pointer"
+    Tap $view "View"; Choose $view "undo"; Tap $view "B"
+    Check ((Read-Profile "@mouse:alphagame").LeftStick.Role -eq "scroll") "Undo of a role"
+    Go $view "mouse-reset"; Tap $view "A"; Choose $view "yes"
+    Check ((Layout-Of "@mouse:alphagame" "Cross") -eq "key:0D" -and (Read-Profile "@mouse:alphagame").LeftStick.Speed -eq 50) "Reset to the global layout"
+    Choose $view "global"
+    Check ((Items $view) -contains "mouse-auto" -and -not $settings.MouseModeAutomatic) "No automatic switch, or on by default"
+    $settings.HideRadialMenus = $false
+    Choose $view "mouse-auto"
+    Check ($settings.MouseModeAutomatic) "The automatic switch did not turn on"
+    Choose $view "mouse-auto"
+    Check (-not $settings.MouseModeAutomatic) "The automatic switch did not turn off"
+    # An engine without the mode: the page is not there.
+    $supported = (Get-TrayType "Services.MouseLayouts").GetField("Supported", $all)
+    $before = $supported.GetValue($null)
+    $supported.SetValue($null, [Func[bool]] { $false })
+    try {
+        $view = New-View $card
+        Tap $view "LB"
+        Check ((PageOf $view) -eq "Changed") "The hidden page was reached: $(PageOf $view)"
+    } finally { $supported.SetValue($null, $before) }
+    $count++
+
     if ($Shots) {
         # A third longer than the longest translation, for German.
         if ($Language -eq "de-length") {
@@ -622,6 +667,10 @@ try {
         Tap $view "B"; Tap $view "B"; Choose $view "menu-settings"; Save-All $view "menu"
         Tap $view "B"; Tap $view "RB"; Save-All $view "changed"
         Choose $view "global"; Save-All $view "global"
+        Tap $view "RB"; Save-All $view "mouse"
+        Choose $view "pad:Cross"; Save-All $view "mouse-control"
+        Tap $view "B"; Choose $view "mouse:Sticks"; Save-All $view "mouse-sticks"
+        Choose $view "mouse:Combos"; Save-All $view "mouse-combos"
     }
 
     Write-Output "PASS: $count full-screen setup scenarios; no user settings written."

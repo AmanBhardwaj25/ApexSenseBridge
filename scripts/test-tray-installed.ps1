@@ -337,6 +337,49 @@ try {
         }
     }
 
+    # The mouse and keyboard page of the desktop's controller setup.
+    function Find-Id($element, [string]$id) {
+        for ($i = 0; $i -lt [Windows.Media.VisualTreeHelper]::GetChildrenCount($element); $i++) {
+            $child = [Windows.Media.VisualTreeHelper]::GetChild($element, $i)
+            if ([Windows.Automation.AutomationProperties]::GetAutomationId($child) -eq $id) { return $child }
+            $found = Find-Id $child $id
+            if ($found) { return $found }
+        }
+    }
+    function Click($element) {
+        $element.RaiseEvent((New-Object Windows.RoutedEventArgs ([Windows.Controls.Primitives.ButtonBase]::ClickEvent)))
+        Wait-Dispatcher
+    }
+    $setup = New-Internal "ControllerSetup.ControllerSetupView" @($window)
+    Set-Layout $setup 1280 800
+    [void](Call $setup "Open" @("@global"))
+    Set-Layout $setup 1280 800
+    Click (Find-Id $setup "nav-Mouse")
+    Set-Layout $setup 1280 800
+    Check ($null -ne (Find-Id $setup "mouse-auto") -and $null -eq (Find-Id $setup "mouse-no-way-out")) "The global mouse page"
+    [void](Call $setup "Select" @("Cross"))
+    Set-Layout $setup 1280 800
+    Click (Find-Id $setup "clear")
+    Set-Layout $setup 1280 800
+    $layout = Call $toolset "Read" @("@mouse")
+    Check (-not ($layout.Mappings | Where-Object { $_.Sources -join "+" -eq "Cross" })) "Clear did not change the layout"
+    Check (-not ((Call $toolset "Read" @("@global")).Mappings | Where-Object { $_.Sources -join "+" -eq "Cross" })) "The profile gained a button"
+    [void](Call $setup "Undo")
+    Set-Layout $setup 1280 800
+    Check ((Call $toolset "Read" @("@mouse")).Mappings | Where-Object { $_.Sources -join "+" -eq "Cross" }) "Undo"
+    Click (Find-Id $setup "mouse-Sticks")
+    Set-Layout $setup 1280 800
+    Check ($null -ne (Find-Id $setup "role") -and $null -eq (Find-Id $setup "swap") -and $null -eq (Find-Id $setup "analog-L2")) "The stick page"
+    if ($Shots) { Save-Shot $setup ([Windows.Media.Brushes]::Black) @{ Name = "800"; W = 1280; H = 800 } "desktop-mouse-sticks" }
+    Click (Find-Id $setup "mouse-Buttons")
+    Set-Layout $setup 1280 800
+    if ($Shots) { Save-Shot $setup ([Windows.Media.Brushes]::Black) @{ Name = "800"; W = 1280; H = 800 } "desktop-mouse" }
+    Click (Find-Id $setup "nav-Buttons")
+    Set-Layout $setup 1280 800
+    Check ($null -eq (Find-Id $setup "mouse-auto")) "The mouse page stayed"
+    [void](Call $setup "Close")
+    $count++
+
     Write-Output "PASS: $count installed games scenarios; no user settings written."
 } finally {
     if ($window) { $window.Close() }

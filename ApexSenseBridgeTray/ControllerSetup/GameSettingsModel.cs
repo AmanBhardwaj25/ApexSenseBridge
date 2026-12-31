@@ -32,6 +32,8 @@ namespace ApexSenseBridgeTray.ControllerSetup
     // settings, profile and session calls as the rest of the Tray.
     internal sealed class GameSettingsModel
     {
+        // The switch for automatic mouse mode changed.
+        internal Action AutomaticMouseChanged;
         internal readonly TraySettings Settings;
         internal readonly ProfileToolset Profiles;
         internal readonly PlayniteLibrary Library;

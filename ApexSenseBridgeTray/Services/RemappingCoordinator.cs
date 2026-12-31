@@ -73,6 +73,12 @@ namespace ApexSenseBridgeTray.Services
         private bool foregroundFallback;
         private string wanted;
         private string loadedProfileId;
+        // Mouse mode layouts the engine may run actions of, by their revision.
+        private readonly Dictionary<uint, RemapProfile> layouts = new Dictionary<uint, RemapProfile>();
+        private string wantedLayout;
+        private bool mouseOn;
+        // Null until an app in front is known; true for a game or Playnite.
+        private bool? frontController;
         private uint revision;
         private uint loadedRevision;
         private bool stopped;
@@ -92,6 +98,15 @@ namespace ApexSenseBridgeTray.Services
         // Ready: a channel that can capture just connected.
         internal event Action<CaptureChange> CaptureChanged;
         internal HeldBack Capture { get { lock (sync) return capture; } }
+
+        // Mouse and keyboard mode went on or off.
+        internal event Action<bool> MouseChanged;
+        internal bool MouseOn { get { lock (sync) return mouseOn; } }
+        // False only for a connected engine without the mode.
+        internal bool MouseSupported
+        {
+            get { lock (sync) return channel == null || !channel.IsReady || channel.HasMouse; }
+        }
 
         // Read CurrentMenu: the lines may have moved on since the event.
         internal event Action MenuChanged;
@@ -317,8 +332,13 @@ namespace ApexSenseBridgeTray.Services
                 if (now != null && session != null && now.ProcessId == session.ProcessId && now.Token == session.Token)
                 {
                     // A handover: the same engine now serves a game, or no longer does.
+                    bool wasReady = session.Ready;
                     session = now;
+                    wantedLayout = null;
                     Update();
+                    // A game starting ends mouse mode; only the automatic switch brings it back.
+                    if (channel != null && wasReady && !now.Ready) channel.SetMouse(false);
+                    else if (!wasReady && now.Ready) ApplyFront();
                     return;
                 }
                 if (session != null)
@@ -368,6 +388,15 @@ namespace ApexSenseBridgeTray.Services
                 RaiseCapture(CaptureChange.Ready);
             };
             target.CaptureReported += on => OnCapture(target, on);
+            target.MouseReported += on => OnMouse(target, on);
+            target.LayoutRejected += (rev, line, text) =>
+            {
+                lock (sync)
+                {
+                    if (target != channel || !layouts.Remove(rev)) return;
+                }
+                Raise(RemapNoticeKind.ProfileRejected, text);
+            };
             target.ProfileAccepted += rev =>
             {
                 lock (sync)
@@ -400,8 +429,16 @@ namespace ApexSenseBridgeTray.Services
             // The engine closes its menu when the client goes, but cannot say so.
             target.Disconnected += () =>
             {
-                bool closed;
-                lock (sync) closed = target == channel && CloseMenu();
+                bool closed = false;
+                lock (sync)
+                {
+                    if (target == channel)
+                    {
+                        closed = CloseMenu();
+                        // The engine leaves the mode with its client.
+                        mouseOn = false;
+                    }
+                }
                 if (closed) RaiseMenu();
             };
             target.InputReceived += input =>
@@ -413,7 +450,9 @@ namespace ApexSenseBridgeTray.Services
 
         private void Forget()
         {
-            wanted = loadedProfileId = null;
+            wanted = loadedProfileId = wantedLayout = null;
+            mouseOn = false;
+            layouts.Clear();
             menusWarned = false;
             loadedRevision = 0;
             sent.Clear();
@@ -424,12 +463,54 @@ namespace ApexSenseBridgeTray.Services
         // it may have changed meanwhile.
         private void OnReady()
         {
-            wanted = null;
+            wanted = wantedLayout = null;
             ownCaptureOffs = 0;
             if (capture == HeldBack.Engine) channel.SetCapture(true);
             // A new profile would end an emergency stop.
             if (stopped) channel.Stop();
-            else Update();
+            else
+            {
+                Update();
+                if (session.Ready) ApplyFront();
+            }
+        }
+
+        // Call with the lock held: the automatic switch for the app in front.
+        private void ApplyFront()
+        {
+            if (settings.MouseModeAutomatic && frontController == false && !stopped && channel != null)
+                channel.SetMouse(true);
+        }
+
+        // The kind of app in front, once it has stayed there. Only a change of kind
+        // switches, so that a switch by hand lasts until then.
+        internal void SetFrontApp(bool controller)
+        {
+            lock (sync)
+            {
+                if (frontController == controller) return;
+                frontController = controller;
+                if (settings.MouseModeAutomatic && !stopped && channel != null) channel.SetMouse(!controller);
+            }
+        }
+
+        // The automatic switch was just turned on.
+        internal void ApplyAutomaticMouse()
+        {
+            lock (sync)
+                if (settings.MouseModeAutomatic && frontController.HasValue && !stopped && channel != null)
+                    channel.SetMouse(!frontController.Value);
+        }
+
+        private void OnMouse(MappingChannel source, bool on)
+        {
+            lock (sync)
+            {
+                if (source != channel || disposed || mouseOn == on) return;
+                mouseOn = on;
+            }
+            var handler = MouseChanged;
+            if (handler != null) handler(on);
         }
 
         // The app in front, after the focus delay; null when neither it nor a
@@ -468,10 +549,31 @@ namespace ApexSenseBridgeTray.Services
             return fallback != null && toolset.HasProfile(fallback) ? fallback : key;
         }
 
+        // Call with the lock held: the layout of the app in front, when it changed.
+        private void UpdateLayout()
+        {
+            if (!channel.HasMouse) return;
+            var key = foregroundKey != null && !foregroundFallback && toolset.HasMouseLayout(foregroundKey)
+                ? foregroundKey : SelectKey();
+            var layout = toolset.Read(MouseLayouts.For(key));
+            var mode = settings.GetModeButton();
+            var lines = ProfileText.Lines(layout, mode == ControllerTypes.ModeButtonOff ? null : mode,
+                session.ModeButton, false, channel.HasSwitcher);
+            var signature = string.Join("\n", lines.ToArray()) + "\n" + Behaviour(layout);
+            if (signature == wantedLayout) return;
+            uint next = revision + 1;
+            layouts[next] = layout;
+            if (!channel.SendLayout(next, lines)) { layouts.Remove(next); return; }
+            revision = next;
+            wantedLayout = signature;
+            foreach (var old in layouts.Keys.OrderByDescending(k => k).Skip(2).ToList()) layouts.Remove(old);
+        }
+
         // Call with the lock held.
         private void Update()
         {
             if (disposed || stopped || channel == null || !channel.IsReady) return;
+            UpdateLayout();
             // An app nothing is known about still gets the global profile.
             var profile = capture == HeldBack.Muted ? MutedProfile()
                 : toolset.Read(SelectKey() ?? RemapProfile.GlobalKey);
@@ -485,7 +587,9 @@ namespace ApexSenseBridgeTray.Services
             // The engine keeps the button it started with until the next session.
             bool menus = channel.HasMenu;
             var lines = ProfileText.Lines(profile, mode == ControllerTypes.ModeButtonOff ? null : mode,
-                session.ModeButton, menus, channel.HasSwitcher);
+                session.ModeButton, menus, channel.HasSwitcher, channel.HasMouse);
+            // The menu drawn must be the menu sent.
+            if (!channel.HasMouse) profile = MouseLayouts.Without(profile);
             if (!menus && !menusWarned && ProfileText.UsesMenus(profile))
             {
                 menusWarned = true;
@@ -568,7 +672,8 @@ namespace ApexSenseBridgeTray.Services
             lock (sync)
             {
                 RemapProfile profile;
-                if (source != channel || stopped || disposed || !sent.TryGetValue(rev, out profile) ||
+                if (source != channel || stopped || disposed ||
+                    !(sent.TryGetValue(rev, out profile) || layouts.TryGetValue(rev, out profile)) ||
                     !profile.Actions.TryGetValue(id, out action) || action == null) return;
                 if (action.Type != "media")
                 {

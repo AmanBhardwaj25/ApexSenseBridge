@@ -139,6 +139,9 @@
     <Compile Include="..\..\ApexSenseBridgeTray\Services\ProfileText.cs">
       <Link>Production\ProfileText.cs</Link>
     </Compile>
+    <Compile Include="..\..\ApexSenseBridgeTray\Services\MouseLayouts.cs">
+      <Link>Production\MouseLayouts.cs</Link>
+    </Compile>
     <Compile Include="..\..\ApexSenseBridgeTray\Services\ProfileStore.cs">
       <Link>Production\ProfileStore.cs</Link>
     </Compile>

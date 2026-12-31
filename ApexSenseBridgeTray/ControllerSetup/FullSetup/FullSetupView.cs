@@ -20,7 +20,7 @@ namespace ApexSenseBridgeTray.ControllerSetup
         internal const double DesignWidth = 1920, DesignHeight = 1080;
         private const double BodyText = 28, SmallText = 24;
 
-        internal enum Page { Buttons, Combos, Sticks, Radial, Changed }
+        internal enum Page { Buttons, Combos, Sticks, Radial, Changed, Mouse }
 
         // Something the cursor can be on. X and Y only say what lies where.
         private sealed class Item
@@ -128,7 +128,8 @@ namespace ApexSenseBridgeTray.ControllerSetup
         internal ITextEntry Entry { get { return entry; } }
         internal RemapProfile Profile { get { return profile; } }
 
-        private string Key { get { return global ? RemapProfile.GlobalKey : card.Key; } }
+        // What is read and written: the profile, or the mouse layout on its page.
+        private string Key { get { return Mouse ? MouseLayouts.For(BaseKey) : BaseKey; } }
         private string ModeButton { get { return text.ModeButton; } }
 
         private static string Get(string key) { return LocalizationManager.Get(key); }
@@ -140,11 +141,16 @@ namespace ApexSenseBridgeTray.ControllerSetup
 
         private void Reload()
         {
+            if (Mouse && !MouseLayouts.Supported())
+            {
+                page = Page.Buttons;
+                if (layers.Count > 0) { layers.Clear(); layers.Add(PageLayer(page)); }
+            }
             profile = model.Profiles.Read(Key);
             var mode = model.Settings.GetModeButton();
             text = new SetupText(LocalizationManager.Get,
-                global ? model.Settings.GetDefaultControllerType() : model.Settings.EffectiveControllerType(Key),
-                mode == ControllerTypes.ModeButtonOff ? null : mode);
+                global ? model.Settings.GetDefaultControllerType() : model.Settings.EffectiveControllerType(BaseKey),
+                mode == ControllerTypes.ModeButtonOff ? null : mode) { Layout = Mouse };
         }
 
         internal void Close()
@@ -161,7 +167,8 @@ namespace ApexSenseBridgeTray.ControllerSetup
             if (applying) return;
             Dispatcher.BeginInvoke(new Action(() =>
             {
-                if (draft != null || (key != Key && key != RemapProfile.GlobalKey)) return;
+                if (draft != null || (key != Key && key != BaseKey && key != RemapProfile.GlobalKey &&
+                                      !(Mouse && key == MouseLayouts.Key))) return;
                 Reload();
                 Render();
             }));
@@ -173,6 +180,7 @@ namespace ApexSenseBridgeTray.ControllerSetup
         {
             switch (value)
             {
+                case Page.Mouse: return MouseLayer();
                 case Page.Buttons: return new Layer { Build = BuildButtons, Hint = "Loc_Full_HintButtons" };
                 case Page.Combos: return new Layer { Build = BuildCombos, Hint = "Loc_Full_HintList" };
                 case Page.Sticks: return new Layer { Build = BuildSticks, Hint = "Loc_Full_HintSticks" };
@@ -207,6 +215,7 @@ namespace ApexSenseBridgeTray.ControllerSetup
             message = null;
             layers.Clear();
             layers.Add(PageLayer(value));
+            Reload();
             Render();
         }
 
@@ -437,7 +446,7 @@ namespace ApexSenseBridgeTray.ControllerSetup
                         }
                     }, chip);
             }
-            var type = global ? model.Settings.GetDefaultControllerType() : model.Settings.EffectiveControllerType(Key);
+            var type = global ? model.Settings.GetDefaultControllerType() : model.Settings.EffectiveControllerType(BaseKey);
             var shown = Get("Loc_ControllerType") + ": " + ControllerTypes.DisplayName(type);
             if (global) right.Children.Add(Line(shown, SmallText, "#C7D0E6"));
             else
@@ -465,6 +474,7 @@ namespace ApexSenseBridgeTray.ControllerSetup
             foreach (Page value in Enum.GetValues(typeof(Page)))
             {
                 var target = value;
+                if (value == Page.Mouse && !MouseLayouts.Supported()) continue;
                 var tab = Chip(PageName(value), value == page);
                 tab.Cursor = Cursors.Hand;
                 tab.MouseLeftButtonUp += (s, e) => { if (!entry.IsOpen && recording == Recording.None) Show(target); };
@@ -599,7 +609,8 @@ namespace ApexSenseBridgeTray.ControllerSetup
         private void Turn(int by)
         {
             if (layers.Count > 1 || moving) return;
-            var count = Enum.GetValues(typeof(Page)).Length;
+            // The mouse page is last, and absent for an engine without the mode.
+            var count = Enum.GetValues(typeof(Page)).Length - (MouseLayouts.Supported() ? 0 : 1);
             Show((Page)(((int)page + by + count) % count));
         }
 
@@ -688,7 +699,7 @@ namespace ApexSenseBridgeTray.ControllerSetup
             try { result = change(); }
             finally { applying = false; }
             message = result.Errors.Count > 0 ? text.ErrorList(result.Errors) : null;
-            if (result.Success && !global) model.ProfileSaved(card);
+            if (result.Success && !global && !Mouse) model.ProfileSaved(card);
             Reload();
             messageLine.Text = message ?? string.Empty;
             messageLine.Visibility = message != null ? Visibility.Visible : Visibility.Collapsed;
@@ -710,10 +721,11 @@ namespace ApexSenseBridgeTray.ControllerSetup
                 Row(column, "redo", Get("Loc_Setup_Redo"), null, () => Step(false), dim: !canRedo);
                 if (global)
                     Row(column, "restore", Get("Loc_Global_Restore"), null, () =>
-                        Confirm(Get("Loc_Global_Restore"), () => Saved(() => model.Profiles.RestoreDefaults()), depth));
+                        Confirm(Get("Loc_Global_Restore"), () => Saved(() => model.Profiles.RestoreDefaults(Key)), depth));
                 else
                     Row(column, "reset-all", Get("Loc_Global_ResetApp"), null, () =>
-                        Confirm(Get("Loc_Global_ResetApp"), ResetGame, depth));
+                        Confirm(Get("Loc_Global_ResetApp"), Mouse
+                            ? () => Saved(() => model.Profiles.ResetToGlobal(Key)) : (Action)ResetGame, depth));
                 return column;
             });
         }

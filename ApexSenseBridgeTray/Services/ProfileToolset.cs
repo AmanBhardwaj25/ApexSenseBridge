@@ -125,7 +125,7 @@ namespace ApexSenseBridgeTray.Services
             foreach (var profile in saved)
                 foreach (var key in profile.Apps) keys.Add(RemapProfile.AppKey(key));
             // A removed app may leave its profile file behind.
-            return keys.Where(k => k != null && (!k.StartsWith(CustomApp.IdPrefix, StringComparison.Ordinal) ||
+            return keys.Where(k => k != null && !MouseLayouts.IsLayout(k) && (!k.StartsWith(CustomApp.IdPrefix, StringComparison.Ordinal) ||
                                                  settings.GetCustomApp(k) != null)).Select(k => new AppEntry
             {
                 Key = k,
@@ -136,7 +136,7 @@ namespace ApexSenseBridgeTray.Services
 
         internal IList<RemapProfile> ListProfiles()
         {
-            return store.All().Where(p => p.Id != RemapProfile.GlobalKey).ToList();
+            return store.All().Where(p => p.Id != RemapProfile.GlobalKey && !MouseLayouts.IsLayout(p.Id)).ToList();
         }
 
         private RemapProfile Global()
@@ -168,6 +168,14 @@ namespace ApexSenseBridgeTray.Services
         private RemapProfile Stored(string key)
         {
             if (key == RemapProfile.GlobalKey) return Global();
+            if (key == MouseLayouts.Key)
+                return store.All().FirstOrDefault(p => p.Id == key) ?? MouseLayouts.Default(Localize);
+            if (MouseLayouts.IsLayout(key))
+            {
+                var own = store.ForApp(key) ?? new RemapProfile { Id = key, Name = key, Apps = new List<string> { key } };
+                if (own.Own == null) own.Own = new List<string>();
+                return own;
+            }
             var profile = store.ForApp(key);
             if (profile == null)
             {
@@ -180,9 +188,26 @@ namespace ApexSenseBridgeTray.Services
             return profile;
         }
 
+        // The profiles everything else is laid over.
+        private static bool IsBase(string key)
+        {
+            return key == RemapProfile.GlobalKey || key == MouseLayouts.Key;
+        }
+
+        // What an app's parts are laid over: the global profile, or the global mouse layout.
+        private RemapProfile Base(string key)
+        {
+            return MouseLayouts.IsLayout(key) ? Stored(MouseLayouts.Key) : Global();
+        }
+
+        private RemapProfile Defaulted(string key)
+        {
+            return MouseLayouts.IsLayout(key) ? MouseLayouts.Default(Localize) : Defaults(Localize);
+        }
+
         private RemapProfile Effective(string key, RemapProfile stored)
         {
-            return key == RemapProfile.GlobalKey ? stored : ProfileMerge.Merge(Global(), stored);
+            return IsBase(key) ? stored : ProfileMerge.Merge(Base(key), stored);
         }
 
         // A copy of the profile that applies: for an app, the global one with its own parts.
@@ -198,7 +223,8 @@ namespace ApexSenseBridgeTray.Services
         {
             var next = Read(keyOrTitle);
             var key = RemapProfile.AppKey(keyOrTitle);
-            if (key != null && key != RemapProfile.GlobalKey && appName != null && !HasProfile(key)) next.Name = appName;
+            if (key != null && !IsBase(key) && !MouseLayouts.IsLayout(key) && appName != null && !HasProfile(key))
+                next.Name = appName;
             return next;
         }
 
@@ -206,7 +232,13 @@ namespace ApexSenseBridgeTray.Services
         internal IList<string> OwnItems(string keyOrTitle)
         {
             var key = RemapProfile.AppKey(keyOrTitle);
-            return key == null || key == RemapProfile.GlobalKey ? new List<string>() : Stored(key).Own;
+            return key == null || IsBase(key) ? new List<string>() : Stored(key).Own;
+        }
+
+        internal bool HasMouseLayout(string keyOrTitle)
+        {
+            var key = RemapProfile.AppKey(keyOrTitle);
+            return key != null && key != RemapProfile.GlobalKey && OwnItems(MouseLayouts.For(key)).Count > 0;
         }
 
         internal bool IsInherited(string keyOrTitle, string item)
@@ -221,16 +253,16 @@ namespace ApexSenseBridgeTray.Services
             var own = item == null ? new List<string>() : stored.Own.Where(o => o != item).ToList();
             // Giving a button back brings back the menu it opens there.
             if (item != null && item.StartsWith("map:", StringComparison.Ordinal))
-                foreach (var mapping in Global().Mappings.Where(m => m.Action != null &&
+                foreach (var mapping in Base(key).Mappings.Where(m => m.Action != null &&
                              m.Action.StartsWith("menu:", StringComparison.Ordinal) &&
                              ProfileMerge.MappingItem(m.Sources) == item))
                     if (full.FindMenu(mapping.Action.Substring(5)) == null) own.Remove(mapping.Action);
             // A menu only this app has goes away with the buttons that open it.
             if (item != null && item.StartsWith("menu:", StringComparison.Ordinal) &&
-                Global().FindMenu(item.Substring(5)) == null)
+                Base(key).FindMenu(item.Substring(5)) == null)
                 foreach (var mapping in full.Mappings.Where(m => m.Action == item))
                     own.Remove(ProfileMerge.MappingItem(mapping.Sources));
-            return ProfileMerge.Difference(Global(), full, own);
+            return ProfileMerge.Difference(Base(key), full, own);
         }
 
         internal ProfilePreview PreviewReset(string keyOrTitle, string item = null)
@@ -239,7 +271,7 @@ namespace ApexSenseBridgeTray.Services
             var key = RemapProfile.AppKey(keyOrTitle);
             if (key == null) { result.Errors.Add("No app was given."); return result; }
             var before = Read(key);
-            var target = key == RemapProfile.GlobalKey ? Defaults(Localize) : Reset(key, Stored(key), item);
+            var target = IsBase(key) ? Defaulted(key) : Reset(key, Stored(key), item);
             result.Changes = Differences(before, Effective(key, target));
             return result;
         }
@@ -248,14 +280,20 @@ namespace ApexSenseBridgeTray.Services
         internal ProfileResult ResetToGlobal(string keyOrTitle, string item = null)
         {
             var key = RemapProfile.AppKey(keyOrTitle);
-            if (key == null || key == RemapProfile.GlobalKey) return ProfileResult.Failed("No app was given.");
+            if (key == null || IsBase(key)) return ProfileResult.Failed("No app was given.");
             return Replace(key, stored => Reset(key, stored, item));
         }
 
         // Puts the global profile back to how the app came.
         internal ProfileResult RestoreDefaults()
         {
-            return Replace(RemapProfile.GlobalKey, stored => Defaults(Localize));
+            return RestoreDefaults(RemapProfile.GlobalKey);
+        }
+
+        // Or the global mouse layout, with its key.
+        internal ProfileResult RestoreDefaults(string key)
+        {
+            return Replace(key, stored => Defaulted(key));
         }
 
         private ProfileResult Replace(string key, Func<RemapProfile, RemapProfile> change)
@@ -317,7 +355,7 @@ namespace ApexSenseBridgeTray.Services
             next.Slot = current.Slot;
             if (string.IsNullOrWhiteSpace(next.Name)) next.Name = current.Name;
             next.Apps = current.Apps.ToList();
-            if (key != RemapProfile.GlobalKey && !next.Apps.Contains(key, StringComparer.OrdinalIgnoreCase))
+            if (!IsBase(key) && !next.Apps.Contains(key, StringComparer.OrdinalIgnoreCase))
                 next.Apps.Add(key);
             return next;
         }
@@ -349,9 +387,9 @@ namespace ApexSenseBridgeTray.Services
                 if (changes.Count == 0) return new ProfileResult { Success = true };
                 var stored = Stored(key);
                 var target = next;
-                if (key == RemapProfile.GlobalKey) target.Own = null;
-                else target = ProfileMerge.Difference(Global(), next,
-                    ProfileMerge.Owned(Global(), stored.Own, current, next));
+                if (IsBase(key)) target.Own = null;
+                else target = ProfileMerge.Difference(Base(key), next,
+                    ProfileMerge.Owned(Base(key), stored.Own, current, next));
                 result = Write(key, target, changes);
                 if (!result.Success) return result;
                 Push(undo, key, stored);
@@ -419,7 +457,8 @@ namespace ApexSenseBridgeTray.Services
         {
             string error;
             if (!store.Save(profile, out error)) return ProfileResult.Failed(error);
-            if (key == RemapProfile.GlobalKey) return new ProfileResult { Success = true, Changes = changes };
+            if (IsBase(key) || MouseLayouts.IsLayout(key))
+                return new ProfileResult { Success = true, Changes = changes };
             var buttons = Effective(key, profile).ToBackButtons();
             var keys = LegacyKeys(key);
             if (!keys.Contains(key)) keys.Add(key);

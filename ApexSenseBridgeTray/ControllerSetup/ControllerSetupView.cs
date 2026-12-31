@@ -33,7 +33,7 @@ namespace ApexSenseBridgeTray.ControllerSetup
     // The "Controller setup" tab: profile bar, pages and the selected control.
     internal sealed partial class ControllerSetupView : UserControl
     {
-        internal enum Section { Buttons, Combos, Sticks, Radial, Mappings }
+        internal enum Section { Buttons, Combos, Sticks, Radial, Mappings, Mouse }
 
         private static string lastAppKey;
         private readonly ISetupHost host;
@@ -114,7 +114,7 @@ namespace ApexSenseBridgeTray.ControllerSetup
         private void SetColumns(double width)
         {
             navColumn.Width = new GridLength(width < 1100 ? 130 : 180);
-            sideColumn.Width = section == Section.Buttons || section == Section.Radial
+            sideColumn.Width = Shows(Section.Buttons) || section == Section.Radial
                 ? new GridLength(width < 1100 ? 246 : 320) : new GridLength(0);
         }
 
@@ -139,22 +139,25 @@ namespace ApexSenseBridgeTray.ControllerSetup
 
         private void Reload()
         {
-            profile = app != null ? host.Profiles.Read(app.Key) : null;
+            if (Mouse && !MouseLayouts.Supported()) section = Section.Buttons;
+            profile = app != null ? host.Profiles.Read(EditKey) : null;
             if (app != null) lastAppKey = app.Key;
             ReadOwn();
             text = new SetupText(LocalizationManager.Get,
                 app != null ? host.Settings.EffectiveControllerType(app.Key) : host.Settings.GetDefaultControllerType(),
-                ModeButton());
+                ModeButton()) { Layout = Mouse };
         }
 
         internal void SetSection(Section value)
         {
             FlushPending();
             StopPressMode();
+            bool layout = Mouse || value == Section.Mouse;
             section = value;
             picking = null;
             error = null;
             ResetMenuPage();
+            if (layout) Reload();
             Render();
         }
 
@@ -185,11 +188,12 @@ namespace ApexSenseBridgeTray.ControllerSetup
             sticks = null;
             side.Content = null;
             if (profile == null) page.Content = SetupUi.Text(text.Get("Loc_Setup_NoApps"), 14, "TextSecondary");
-            else if (section == Section.Buttons) BuildButtons();
-            else if (section == Section.Combos) BuildCombos();
-            else if (section == Section.Sticks) BuildSticks();
+            else if (Shows(Section.Buttons)) BuildButtons();
+            else if (Shows(Section.Combos)) BuildCombos();
+            else if (Shows(Section.Sticks)) BuildSticks();
             else if (section == Section.Radial) BuildRadial();
             else BuildMappings();
+            if (Mouse && profile != null) FrameMouse();
             UpdateStatus();
             Restore(focus);
         }
@@ -438,6 +442,7 @@ namespace ApexSenseBridgeTray.ControllerSetup
             foreach (Section value in Enum.GetValues(typeof(Section)))
             {
                 var target = value;
+                if (value == Section.Mouse && !MouseLayouts.Supported()) continue;
                 var label = text.Get("Loc_Setup_Section_" + value);
                 var button = Id(SetupUi.Button(SetupUi.Text(label, 13), () => SetSection(target), label), "nav-" + value);
                 button.HorizontalContentAlignment = HorizontalAlignment.Left;
@@ -455,7 +460,7 @@ namespace ApexSenseBridgeTray.ControllerSetup
         {
             FlushPending();
             if (app == null) return false;
-            var next = Edited(app.Key);
+            var next = Edited(EditKey);
             change(next);
             return Apply(next);
         }
@@ -469,7 +474,7 @@ namespace ApexSenseBridgeTray.ControllerSetup
         {
             applying = true;
             ProfileResult result;
-            try { result = host.Profiles.Apply(app.Key, next); }
+            try { result = host.Profiles.Apply(EditKey, next); }
             finally { applying = false; }
             error = result.Errors.Count > 0 ? text.ErrorList(result.Errors) : null;
             if (result.Success) Saved(app);
@@ -481,7 +486,7 @@ namespace ApexSenseBridgeTray.ControllerSetup
         private void Draft(Action<RemapProfile> change)
         {
             if (app == null) return;
-            if (draft == null) draft = Edited(app.Key);
+            if (draft == null) draft = Edited(EditKey);
             change(draft);
             profile = draft;
             debouncer.Touch(DateTime.UtcNow);
@@ -499,7 +504,7 @@ namespace ApexSenseBridgeTray.ControllerSetup
             var next = draft;
             draft = null;
             var ok = Apply(next);
-            profile = host.Profiles.Read(app.Key);
+            profile = host.Profiles.Read(EditKey);
             // A refused value is put back; the page is rebuilt to show that.
             if (!ok) Render();
             else
@@ -523,10 +528,10 @@ namespace ApexSenseBridgeTray.ControllerSetup
         private void Step(bool back)
         {
             FlushPending();
-            if (app == null || !(back ? host.Profiles.CanUndo(app.Key) : host.Profiles.CanRedo(app.Key))) return;
+            if (app == null || !(back ? host.Profiles.CanUndo(EditKey) : host.Profiles.CanRedo(EditKey))) return;
             applying = true;
             ProfileResult result;
-            try { result = back ? host.Profiles.Undo(app.Key) : host.Profiles.Redo(app.Key); }
+            try { result = back ? host.Profiles.Undo(EditKey) : host.Profiles.Redo(EditKey); }
             finally { applying = false; }
             error = result.Errors.Count > 0 ? text.ErrorList(result.Errors) : null;
             if (result.Success) Saved(app);
@@ -537,8 +542,8 @@ namespace ApexSenseBridgeTray.ControllerSetup
         private void UpdateHistory()
         {
             if (undo == null) return;
-            undo.IsEnabled = app != null && (debouncer.Pending || host.Profiles.CanUndo(app.Key));
-            redo.IsEnabled = app != null && !debouncer.Pending && host.Profiles.CanRedo(app.Key);
+            undo.IsEnabled = app != null && (debouncer.Pending || host.Profiles.CanUndo(EditKey));
+            redo.IsEnabled = app != null && !debouncer.Pending && host.Profiles.CanRedo(EditKey);
         }
 
         private void OnProfileChanged(string key)
@@ -547,7 +552,8 @@ namespace ApexSenseBridgeTray.ControllerSetup
             Dispatcher.BeginInvoke(new Action(() =>
             {
                 // A change of the global profile shows in every app that inherits it.
-                if (!active || app == null || (app.Key != key && key != RemapProfile.GlobalKey) || draft != null) return;
+                if (!active || app == null || (EditKey != key && app.Key != key && key != RemapProfile.GlobalKey &&
+                                               !(Mouse && key == MouseLayouts.Key)) || draft != null) return;
                 Reload();
                 Render();
             }));
@@ -666,7 +672,7 @@ namespace ApexSenseBridgeTray.ControllerSetup
 
         private void OnPressChord(IList<string> chord)
         {
-            if (section == Section.Buttons && SetupModel.Controls.Contains(chord[chord.Count - 1]))
+            if (Shows(Section.Buttons) && SetupModel.Controls.Contains(chord[chord.Count - 1]))
                 Select(chord[chord.Count - 1]);
             else if (picking != null && chord.Count > 1)
             {

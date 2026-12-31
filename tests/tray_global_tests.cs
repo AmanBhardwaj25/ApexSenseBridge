@@ -60,7 +60,7 @@ internal static partial class TrayLearningTests
         var toolset = GlobalToolset(root, "defaults");
         var global = toolset.Read(Global);
         Assert(global.Mappings.Count == 2 && Does(global, "M4") == "menu:general" && Does(global, "M2") == "switcher" &&
-               global.Menus.Single().Mode == "hold" && global.Menus[0].Items.Count == 8 &&
+               global.Menus.Single().Mode == "hold" && global.Menus[0].Items.Count == 9 &&
                global.Actions.Count == 4, "The original defaults are wrong.");
         Assert(ProfileText.Validate(global.Clone(), "M3").Count == 0, "The defaults are not valid.");
         Assert(global.ToJson() == toolset.Read(Global).ToJson(), "The defaults change between reads.");

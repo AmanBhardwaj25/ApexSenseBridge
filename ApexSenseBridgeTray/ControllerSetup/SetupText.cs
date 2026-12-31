@@ -33,6 +33,8 @@ namespace ApexSenseBridgeTray.ControllerSetup
         internal string ControllerType;
         // Null when the mode button is off.
         internal string ModeButton;
+        // The mouse layout: a control without a mapping does nothing.
+        internal bool Layout;
 
         internal string Get(string key) { return get(key); }
 
@@ -112,6 +114,8 @@ namespace ApexSenseBridgeTray.ControllerSetup
         {
             if (action == null || action == "none") return get("Loc_Setup_Nothing");
             if (action == ProfileText.Switcher) return get("Loc_Setup_Switcher");
+            if (action == MouseLayouts.Toggle) return get("Loc_Mouse_Toggle");
+            if (action == MouseLayouts.Slow) return get("Loc_Mouse_Slow");
             int colon = action.IndexOf(':');
             if (colon < 0) return action;
             var value = action.Substring(colon + 1);
@@ -196,6 +200,7 @@ namespace ApexSenseBridgeTray.ControllerSetup
         internal string Unassigned(string source)
         {
             if (source == ModeButton) return get("Loc_Setup_ModeButton");
+            if (Layout) return get("Loc_Setup_Nothing");
             return IsBack(source) ? get("Loc_Setup_NotSet") : OutputName(source);
         }
 

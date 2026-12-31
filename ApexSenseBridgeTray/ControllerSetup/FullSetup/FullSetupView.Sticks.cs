@@ -2,6 +2,7 @@ using ApexSenseBridgeTray.Models;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -66,6 +67,7 @@ namespace ApexSenseBridgeTray.ControllerSetup
 
         private UIElement BuildSticks()
         {
+            if (Mouse && IsTrigger) analog = "L3";
             var panel = new DockPanel();
             var graph = new StackPanel { Width = Plot + 40, Margin = new Thickness(0, 0, 36, 0) };
             DockPanel.SetDock(graph, Dock.Left);
@@ -77,6 +79,7 @@ namespace ApexSenseBridgeTray.ControllerSetup
             for (var i = 0; i < Analog.Length; i++)
             {
                 var source = Analog[i];
+                if (Mouse && (source == "L2" || source == "R2")) continue;
                 var tab = Chip(AnalogName(source), source == analog);
                 tabs.Children.Add(tab);
                 Add(new Item
@@ -105,7 +108,10 @@ namespace ApexSenseBridgeTray.ControllerSetup
                 number++;
             }
 
-            foreach (var value in TuningFields.Of(analog))
+            if (Mouse) MouseRole(column);
+            var fields = Mouse ? TuningFields.Mouse(analog, Stick(profile).Role ?? "off").Concat(TuningFields.Of(analog))
+                : TuningFields.Of(analog);
+            foreach (var value in fields)
             {
                 var field = value;
                 var item = Row(column, "value:" + field.Key, Get(field.Label), field.Get(profile) + field.Unit, null);
@@ -122,9 +128,16 @@ namespace ApexSenseBridgeTray.ControllerSetup
             }
             Row(column, "reset-analog", Format("Loc_Setup_Reset", AnalogName(analog)), null, () =>
             {
-                Commit(p => TuningFields.Reset(p, analog));
+                if (Mouse) Commit(ResetMouseStick);
+                else Commit(p => TuningFields.Reset(p, analog));
                 Render();
             });
+            if (Mouse)
+            {
+                panel.Children.Add(Scroller(column));
+                DrawGraph(graph);
+                return panel;
+            }
             column.Children.Add(Line(Get("Loc_Setup_WholeController"), SmallText, "#C7D0E6", FontWeights.SemiBold));
             Switch(column, "swap", Get("Loc_Setup_Swap"), p => p.SwapSticks, (p, on) => p.SwapSticks = on);
             var gyro = TuningFields.Gyro;

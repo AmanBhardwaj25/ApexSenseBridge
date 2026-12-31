@@ -142,6 +142,7 @@ namespace ApexSenseBridgeTray.ControllerSetup
             if (action == null) return;
             // These are chosen on their own pages, like "nothing".
             if (action == "none" || action == Services.ProfileText.Switcher ||
+                action == Services.MouseLayouts.Toggle || action == Services.MouseLayouts.Slow ||
                 action.StartsWith("menu:", StringComparison.Ordinal) ||
                 action.StartsWith("type:", StringComparison.Ordinal))
             {

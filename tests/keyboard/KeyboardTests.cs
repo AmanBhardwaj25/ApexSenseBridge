@@ -879,7 +879,8 @@ namespace ApexSenseBridgeTray.KeyboardTests
             var profile = GlobalDefaults.Profile(GlobalDefaults.English);
             Check(profile.Menus[0].Items.Any(i => i.Label == "Keyboard"), "in the global menu");
             Check(ProfileText.Validate(profile).Count == 0, "a valid profile");
-            var earlier = GlobalDefaults.Earlier(GlobalDefaults.English).ToList();
+            // The newest of them came after the keyboard; the tray mouse tests cover it.
+            var earlier = GlobalDefaults.Earlier(GlobalDefaults.English).Skip(1).ToList();
             Check(earlier.Count == 2 && earlier.All(p => p.Menus[0].Items.All(i => i.Label != "Keyboard")) &&
                   earlier[0].Menus[0].Items.Any(i => i.Label == "Controller settings") &&
                   earlier[1].Menus[0].Items.All(i => i.Label != "Controller settings"), "both earlier defaults");
@@ -892,7 +893,7 @@ namespace ApexSenseBridgeTray.KeyboardTests
                 Check(toolset.Apply(RemapProfile.GlobalKey, earlier[version]).Success, "saved");
                 Check(toolset.Read(RemapProfile.GlobalKey).Menus[0].Items.Any(i => i.Label == "Keyboard"),
                     "an untouched earlier default gets the keyboard: " + version);
-                var edited = GlobalDefaults.Earlier(GlobalDefaults.English).ElementAt(version);
+                var edited = GlobalDefaults.Earlier(GlobalDefaults.English).ElementAt(version + 1);
                 edited.Menus[0].Items.RemoveAt(0);
                 Check(toolset.Apply(RemapProfile.GlobalKey, edited).Success, "saved");
                 Check(toolset.Read(RemapProfile.GlobalKey).Menus[0].Items.All(i => i.Label != "Keyboard"),

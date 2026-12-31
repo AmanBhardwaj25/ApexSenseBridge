@@ -36,7 +36,11 @@ namespace ApexSenseBridgeTray.ControllerSetup
             var own = SetupModel.ForSource(profile, source);
             if (own.Count > 0 && own.All(m => m.Activator != press)) press = own[0].Activator;
             if (!SetupModel.Activators(new[] { source }, ModeButton()).Contains(press)) press = "single";
-            if (section != Section.Buttons) section = Section.Buttons;
+            if (!Shows(Section.Buttons))
+            {
+                if (Mouse) mouseTab = Section.Buttons;
+                else section = Section.Buttons;
+            }
             Render();
         }
 
@@ -136,7 +140,7 @@ namespace ApexSenseBridgeTray.ControllerSetup
                 SetupUi.Text(mapping != null ? text.ActionText(mapping.Action, profile)
                     : press == "single" ? text.Unassigned(selected) : text.Get("Loc_Setup_NotSet"), 16, weight: FontWeights.SemiBold),
                 SetupUi.Text(text.Get(mapping != null ? "Loc_Setup_SetHere"
-                    : press != "single" ? "Loc_Setup_NothingForPress"
+                    : press != "single" || Mouse ? "Loc_Setup_NothingForPress"
                     : selected == ModeButton() ? "Loc_Setup_ModeNote"
                     : BackButtonMapping.ButtonNames.Contains(selected) ? "Loc_Setup_NoActionYet" : "Loc_Setup_NormalButton"),
                     11.5, "TextSecondary"));

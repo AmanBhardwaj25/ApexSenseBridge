@@ -39,6 +39,8 @@ namespace ApexSenseBridgeTray.ControllerSetup
         private readonly RemapProfile profile;
         // True while choosing what a menu entry does: it cannot open a menu.
         private readonly bool forMenu;
+        // Choosing for the mouse layout, which has no menus but a slow pointer.
+        private bool Layout { get { return profile != null && MouseLayouts.IsLayout(profile.Id); } }
 
         // Form fields of the app, script and website pages.
         private TextBox pathBox, argumentBox, folderBox, urlBox;
@@ -211,7 +213,7 @@ namespace ApexSenseBridgeTray.ControllerSetup
 
         private Page[] Pages()
         {
-            return ((Page[])Enum.GetValues(typeof(Page))).Where(p => p != Page.Menu || !forMenu).ToArray();
+            return ((Page[])Enum.GetValues(typeof(Page))).Where(p => p != Page.Menu || (!forMenu && !Layout)).ToArray();
         }
 
         private Page PageOf(ActionChoice choice)
@@ -219,7 +221,8 @@ namespace ApexSenseBridgeTray.ControllerSetup
             if (choice.Tray == null)
                 return choice.Action.StartsWith("menu:", StringComparison.Ordinal) && !forMenu ? Page.Menu
                     : choice.Action.StartsWith("type:", StringComparison.Ordinal) ? Page.Controller
-                    : choice.Action == ProfileText.Switcher ? Page.System : Page.Nothing;
+                    : choice.Action == ProfileText.Switcher || choice.Action == MouseLayouts.Toggle ||
+                      choice.Action == MouseLayouts.Slow ? Page.System : Page.Nothing;
             switch (choice.Tray.Type)
             {
                 case "launch": return Page.App;
@@ -412,6 +415,14 @@ namespace ApexSenseBridgeTray.ControllerSetup
                 content.Children.Add(SetupUi.At(SetupUi.Text(text.Get("Loc_Setup_SwitcherHint"), 12, "TextSecondary"),
                     0, 0, 0, 10));
             }
+            foreach (var value in MouseActions())
+            {
+                var action = value;
+                var option = Option(text.ActionText(action, profile), IsOther(action),
+                    () => Pick(() => state.SetOther(ActionChoice.Of(action))));
+                option.HorizontalAlignment = HorizontalAlignment.Left;
+                content.Children.Add(option);
+            }
             content.Children.Add(panel);
             content.Children.Add(SetupUi.Text(text.Get("Loc_Setup_SystemConfirm"), 12, "TextSecondary"));
             return SetupUi.Scroll(content);
@@ -423,6 +434,13 @@ namespace ApexSenseBridgeTray.ControllerSetup
                 () => Pick(() => state.SetOther(ActionChoice.Of("none"))));
             button.HorizontalAlignment = HorizontalAlignment.Left;
             return SetupUi.Stack(button, SetupUi.Text(text.Get("Loc_Setup_NothingHint"), 12, "TextSecondary"));
+        }
+
+        private IEnumerable<string> MouseActions()
+        {
+            if (!MouseLayouts.Supported()) yield break;
+            yield return MouseLayouts.Toggle;
+            if (Layout && !forMenu) yield return MouseLayouts.Slow;
         }
 
         private bool IsOther(string action)
@@ -623,6 +641,12 @@ namespace ApexSenseBridgeTray.ControllerSetup
                     (Action)(() => state.SetOther(ActionChoice.Run(new TrayAction { Type = "system", Command = value })))));
             }
 
+            foreach (var value in MouseActions())
+            {
+                var action = value;
+                found.Add(Tuple.Create(system, text.ActionText(action, profile), IsOther(action),
+                    (Action)(() => state.SetOther(ActionChoice.Of(action)))));
+            }
             if (!forMenu)
                 found.Add(Tuple.Create(system, text.Get("Loc_Setup_Switcher"), IsOther(ProfileText.Switcher),
                     (Action)(() => state.SetOther(ActionChoice.Of(ProfileText.Switcher)))));
@@ -632,7 +656,7 @@ namespace ApexSenseBridgeTray.ControllerSetup
                 found.Add(Tuple.Create(text.Get("Loc_Setup_Page_Controller"), text.ActionText(action, profile),
                     IsOther(action), (Action)(() => state.SetOther(ActionChoice.Of(action)))));
             }
-            if (!forMenu && profile != null)
+            if (!forMenu && profile != null && !Layout)
                 foreach (var menu in profile.Menus)
                 {
                     var action = RadialModel.MenuAction + menu.Id;

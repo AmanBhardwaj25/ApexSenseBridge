@@ -54,6 +54,10 @@ namespace ApexSenseBridgeTray.Models
         public bool InvertY { get; set; }
         // Degrees; positive is clockwise.
         public int Rotate { get; set; }
+        // Mouse layouts only: what the stick drives (null in a profile), 1-100 and 0-100.
+        public string Role { get; set; }
+        public int Speed { get; set; }
+        public int Acceleration { get; set; }
 
         internal static readonly int[] DefaultCurve = { 20, 20, 40, 40, 60, 60, 80, 80 };
 
@@ -64,7 +68,7 @@ namespace ApexSenseBridgeTray.Models
             get
             {
                 return Inner == 0 && Outer == 0 && Anti == 0 && Sensitivity == 100 && !InvertX && !InvertY &&
-                       Rotate == 0 && (Curve == null || Curve.SequenceEqual(DefaultCurve));
+                       Rotate == 0 && Role == null && (Curve == null || Curve.SequenceEqual(DefaultCurve));
             }
         }
     }
@@ -239,6 +243,7 @@ namespace ApexSenseBridgeTray.Models
             if (string.IsNullOrWhiteSpace(keyOrTitle)) return null;
             var trimmed = keyOrTitle.Trim();
             if (trimmed == GlobalKey) return GlobalKey;
+            if (MouseLayouts.IsLayout(trimmed.ToLowerInvariant())) return trimmed.ToLowerInvariant();
             if (trimmed.StartsWith(CustomApp.IdPrefix, StringComparison.OrdinalIgnoreCase))
                 return trimmed.ToLowerInvariant();
             var normalized = CloudGameListService.Normalize(trimmed);
@@ -555,7 +560,9 @@ namespace ApexSenseBridgeTray.Models
         // that still is exactly one of them was never edited.
         internal static IEnumerable<RemapProfile> Earlier(Func<string, string> get)
         {
-            // Before "Keyboard" was added, and before "Controller settings" was.
+            // Before "Mouse and keyboard" was added, before "Keyboard" was, and
+            // before "Controller settings" was.
+            yield return Without(get);
             yield return Without(get, KeyboardCommand);
             yield return Original(get);
         }
@@ -569,6 +576,7 @@ namespace ApexSenseBridgeTray.Models
         private static RemapProfile Without(Func<string, string> get, params string[] commands)
         {
             var profile = Profile(get);
+            profile.Menus[0].Items.RemoveAll(item => item.Action == MouseLayouts.Toggle);
             foreach (var command in commands)
             {
                 profile.Menus[0].Items.RemoveAll(item => item.Action == "run:general-" + command);
@@ -595,6 +603,7 @@ namespace ApexSenseBridgeTray.Models
                 case "Loc_Setup_Media_playPause": return "Play or pause";
                 case "Loc_Setup_System_controllerSettings": return "Controller settings";
                 case "Loc_Setup_System_keyboard": return "Keyboard";
+                case "Loc_Mouse_Mode": return "Mouse and keyboard";
                 default: return key;
             }
         }
@@ -617,6 +626,10 @@ namespace ApexSenseBridgeTray.Models
             menu.Items.Add(new RadialItem
             {
                 Label = get("Loc_Setup_System_keyboard"), Icon = "keyboard", Action = "run:" + keyboardId
+            });
+            menu.Items.Add(new RadialItem
+            {
+                Label = get("Loc_Mouse_Mode"), Icon = "mouse", Action = MouseLayouts.Toggle
             });
             // Top left holds the menu, bottom left switches windows.
             profile.Mappings.Add(RemapMapping.Single("M4", "menu:" + MenuId));

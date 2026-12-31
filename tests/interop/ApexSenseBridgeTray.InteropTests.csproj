@@ -24,12 +24,12 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="Program.cs" />
-    <Compile Include="MouseModeTests.cs" />
     <Compile Include="InteropSupport.cs" />
     <Compile Include="SessionTests.cs" />
     <Compile Include="AgreementTests.cs" />
     <Compile Include="FeatureTests.cs" />
     <Compile Include="CaptureTests.cs" />
+    <Compile Include="MouseModeTests.cs" />
     <Compile Include="..\..\ApexSenseBridgeTray\ControllerSetup\PadReader.cs">
       <Link>Production\PadReader.cs</Link>
     </Compile>
@@ -138,6 +138,9 @@
     </Compile>
     <Compile Include="..\..\ApexSenseBridgeTray\Services\ProfileText.cs">
       <Link>Production\ProfileText.cs</Link>
+    </Compile>
+    <Compile Include="..\..\ApexSenseBridgeTray\Services\MouseLayouts.cs">
+      <Link>Production\MouseLayouts.cs</Link>
     </Compile>
     <Compile Include="..\..\ApexSenseBridgeTray\Services\ProfileStore.cs">
       <Link>Production\ProfileStore.cs</Link>

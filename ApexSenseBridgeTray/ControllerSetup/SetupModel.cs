@@ -125,6 +125,7 @@ namespace ApexSenseBridgeTray.ControllerSetup
                 mapping.Action = "run:" + id;
             }
             else mapping.Action = choice.Action;
+            if (mapping.Action == MouseLayouts.Slow) mapping.Turbo = 0;
             if (!CanRepeat(mapping, modeButton))
             {
                 mapping.Turbo = 0;

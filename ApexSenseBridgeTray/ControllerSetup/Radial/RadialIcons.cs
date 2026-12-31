@@ -82,6 +82,7 @@ namespace ApexSenseBridgeTray.ControllerSetup
                         : value == "AD" ? "mute" : value == "B3" ? "playPause" : value == "B0" ? "next"
                         : value == "B1" ? "previous" : "keyboard";
                 case "mouse":
+                case "mousemode":
                 case "wheel": return "mouse";
                 case "pad": return "pad";
                 case "type": return value;

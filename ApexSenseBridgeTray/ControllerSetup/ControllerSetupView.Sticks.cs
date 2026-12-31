@@ -58,12 +58,14 @@ namespace ApexSenseBridgeTray.ControllerSetup
         {
             sticks = new StickPage();
             adjusting = -1;
+            if (Mouse && IsTrigger) analog = "L3";
             var panel = new StackPanel { Margin = new Thickness(0, 0, 8, 0) };
             panel.Children.Add(SetupUi.Text(text.Get("Loc_Setup_Section_Sticks"), 18, weight: FontWeights.SemiBold));
 
             var choose = new WrapPanel { Margin = new Thickness(0, 8, 0, 4) };
             foreach (var source in Analog)
             {
+                if (Mouse && (source == "L2" || source == "R2")) continue;
                 var value = source;
                 var button = Id(SetupUi.Button(AnalogName(source), () =>
                 {
@@ -78,7 +80,8 @@ namespace ApexSenseBridgeTray.ControllerSetup
             }
             var reset = Id(SetupUi.Button(text.Format("Loc_Setup_Reset", AnalogName(analog)), () =>
             {
-                Commit(p => TuningFields.Reset(p, analog));
+                if (Mouse) Commit(ResetMouseStick);
+                else Commit(p => TuningFields.Reset(p, analog));
                 Reload();
                 Render();
             }), "reset");
@@ -87,7 +90,8 @@ namespace ApexSenseBridgeTray.ControllerSetup
             panel.Children.Add(choose);
             var origin = Origin((IsTrigger ? "trigger:" : "stick:") + (Side == 0 ? "left" : "right"), AnalogName(analog));
             if (origin != null) panel.Children.Add(origin);
-            panel.Children.Add(SetupUi.Text(text.Get("Loc_Setup_SpaceStationSticks"), 11.5, "TextSecondary"));
+            if (!Mouse)
+                panel.Children.Add(SetupUi.Text(text.Get("Loc_Setup_SpaceStationSticks"), 11.5, "TextSecondary"));
             sticks.Problem = SetupUi.Text(error ?? string.Empty, 12, "SetupError");
             panel.Children.Add(sticks.Problem);
 
@@ -378,6 +382,7 @@ namespace ApexSenseBridgeTray.ControllerSetup
         private StackPanel SettingsColumn()
         {
             var own = new StackPanel();
+            if (Mouse) AddMouseStick(own);
             foreach (var value in TuningFields.Of(analog))
             {
                 var field = value;
@@ -421,9 +426,43 @@ namespace ApexSenseBridgeTray.ControllerSetup
             var gyroOrigin = Origin("gyro", text.Get("Loc_Setup_Gyro"));
             if (gyroOrigin != null) both.Children.Add(gyroOrigin);
             var card = SetupUi.Card(own, 12);
+            if (Mouse) return SetupUi.Stack(card);
             var shared = SetupUi.Card(both, 12);
             shared.Margin = new Thickness(0, 10, 0, 0);
             return SetupUi.Stack(card, shared);
+        }
+
+        private void ResetMouseStick(RemapProfile p)
+        {
+            if (Side == 0) p.LeftStick = MouseLayouts.DefaultStick(true);
+            else p.RightStick = MouseLayouts.DefaultStick(false);
+        }
+
+        // What the stick drives in mouse mode, and how fast.
+        private void AddMouseStick(Panel panel)
+        {
+            var roles = MouseLayouts.Roles.Select(r => new Option { Value = r, Label = text.Get("Loc_Mouse_Role_" + r) })
+                .ToList();
+            var role = Stick(profile).Role ?? "off";
+            panel.Children.Add(SetupUi.Text(text.Get("Loc_Mouse_Role"), 11.5, "TextSecondary"));
+            var choose = Id(Combo(roles, role, text.Get("Loc_Mouse_Role"), value =>
+            {
+                Commit(p =>
+                {
+                    var own = Stick(p);
+                    own.Role = value;
+                    if (own.Speed < 1) own.Speed = MouseLayouts.DefaultSpeed;
+                });
+                Reload();
+                Render();
+            }), "role");
+            panel.Children.Add(SetupUi.Frame(choose));
+            foreach (var value in TuningFields.Mouse(analog, role))
+            {
+                var field = value;
+                panel.Children.Add(Slider(field.Key, text.Get(field.Label), field.Get(profile), field.Minimum,
+                    field.Maximum, field.Unit, field.Set));
+            }
         }
 
         private void UpdateSticksAfterSave()

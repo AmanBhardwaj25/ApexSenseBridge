@@ -49,6 +49,8 @@ namespace ApexSenseBridgeTray.Services
 
         // Raised on a thread-pool thread.
         internal event Action<ForegroundTarget> TargetChanged;
+        // Every window that says what is in use, at once; never one of ours.
+        internal event Action<IntPtr> WindowFocused;
 
         internal ForegroundTrackingService(Func<string, SupportedGame> findOwner, Func<SupportedGame> defaultEntry)
         {
@@ -102,6 +104,8 @@ namespace ApexSenseBridgeTray.Services
                 lastWindow = window;
                 Schedule(window);
             }
+            var focused = WindowFocused;
+            if (focused != null) focused(window);
         }
 
         private void Schedule(IntPtr window)

@@ -43,7 +43,9 @@ namespace ApexSenseBridgeTray.Services
         // Null when the action text is valid.
         internal static string CheckAction(string action, RemapProfile profile)
         {
-            if (action == "none" || action == Switcher) return null;
+            if (action == "none" || action == Switcher || action == MouseLayouts.Toggle) return null;
+            if (action == MouseLayouts.Slow)
+                return MouseLayouts.IsLayout(profile.Id) ? null : "\"slow\" is only for the mouse layout.";
             int colon = action == null ? -1 : action.IndexOf(':');
             if (colon < 1) return "Unknown action \"" + action + "\".";
             var kind = action.Substring(0, colon);
@@ -151,7 +153,11 @@ namespace ApexSenseBridgeTray.Services
                 if (problem != null) errors.Add(name + ": " + problem);
                 if (mapping.Turbo != 0 && (mapping.Turbo < 40 || mapping.Turbo > 2000))
                     errors.Add(name + ": turbo is 40 to 2000 ms.");
-                if ((mapping.Turbo != 0 || mapping.Toggle) && IsRun(mapping))
+                if (mapping.Action == MouseLayouts.Toggle && (mapping.Turbo != 0 || mapping.Toggle || mapping.Hold))
+                    errors.Add(name + ": mouse mode has no turbo, toggle or hold.");
+                else if (mapping.Action == MouseLayouts.Slow && mapping.Turbo != 0)
+                    errors.Add(name + ": the slow pointer has no turbo.");
+                else if ((mapping.Turbo != 0 || mapping.Toggle) && IsRun(mapping))
                     errors.Add(name + ": turbo and toggle do not apply to a Tray action.");
                 else if ((mapping.Turbo != 0 || mapping.Toggle) && !Repeats(mapping.Action) && mapping.Action != Switcher)
                     errors.Add(name + ": turbo and toggle cannot open a menu or switch the controller.");
@@ -188,6 +194,10 @@ namespace ApexSenseBridgeTray.Services
                 if (stick.Sensitivity < 10 || stick.Sensitivity > 400) errors.Add("Stick sensitivity is 10 to 400%.");
                 if (stick.Rotate < -180 || stick.Rotate > 180) errors.Add("Stick rotation is -180 to 180.");
                 if (!IsCurve(stick.Curve)) errors.Add("A stick curve is not valid.");
+                if (MouseLayouts.IsLayout(profile.Id) && stick.Role != null && stick.Role != "off" &&
+                    (!MouseLayouts.Roles.Contains(stick.Role) || stick.Speed < 1 || stick.Speed > 100 ||
+                     stick.Acceleration < 0 || stick.Acceleration > 100))
+                    errors.Add("A stick's speed is 1 to 100 and its acceleration 0 to 100.");
             }
             foreach (var trigger in new[] { profile.LeftTrigger, profile.RightTrigger })
             {
@@ -224,7 +234,7 @@ namespace ApexSenseBridgeTray.Services
         // False for the actions that take neither turbo nor toggle.
         internal static bool Repeats(string action)
         {
-            return action == null || !(action == Switcher || action.StartsWith("run:", StringComparison.Ordinal) ||
+            return action == null || !(action == Switcher || action == MouseLayouts.Toggle || action.StartsWith("run:", StringComparison.Ordinal) ||
                                        action.StartsWith("menu:", StringComparison.Ordinal) ||
                                        action.StartsWith("type:", StringComparison.Ordinal));
         }
@@ -340,8 +350,9 @@ namespace ApexSenseBridgeTray.Services
         // refuse the whole profile. So are menus and what needs them, for an
         // engine that does not know them.
         internal static List<string> Lines(RemapProfile profile, string modeButton = null, string sessionModeButton = null,
-            bool menus = true, bool switcher = true)
+            bool menus = true, bool switcher = true, bool mouse = true)
         {
+            if (!mouse) profile = MouseLayouts.Without(profile);
             var lines = new List<string>();
             var timings = profile.Timings;
             if (!timings.IsDefault)
@@ -418,9 +429,13 @@ namespace ApexSenseBridgeTray.Services
         private static void AddStick(List<string> lines, string side, StickTuning stick)
         {
             if (stick.IsNeutral) return;
-            lines.Add(Format("STICK {0} inner={1} outer={2} anti={3} sens={4} curve={5} invertx={6} inverty={7} rotate={8}",
+            var line = Format("STICK {0} inner={1} outer={2} anti={3} sens={4} curve={5} invertx={6} inverty={7} rotate={8}",
                 side, stick.Inner, stick.Outer, stick.Anti, stick.Sensitivity, Curve(stick.Curve),
-                stick.InvertX ? 1 : 0, stick.InvertY ? 1 : 0, stick.Rotate));
+                stick.InvertX ? 1 : 0, stick.InvertY ? 1 : 0, stick.Rotate);
+            if (stick.Role == "off") line += " role=off";
+            else if (stick.Role != null)
+                line += Format(" role={0} speed={1} accel={2}", stick.Role, stick.Speed, stick.Acceleration);
+            lines.Add(line);
         }
 
         private static void AddTrigger(List<string> lines, string side, TriggerTuning trigger)

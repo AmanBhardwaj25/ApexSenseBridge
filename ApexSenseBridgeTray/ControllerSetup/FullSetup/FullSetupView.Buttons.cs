@@ -199,7 +199,7 @@ namespace ApexSenseBridgeTray.ControllerSetup
             var about = new StackPanel { Margin = new Thickness(6, 16, 0, 0) };
             side.Children.Add(about);
             var drawing = new PadDrawing(false, text);
-            panel.Children.Add(Picture(drawing, new string[0], 1040, source =>
+            panel.Children.Add(Picture(drawing, new string[0], Mouse ? 920 : 1040, source =>
             {
                 about.Children.Clear();
                 Describe(about, source);
@@ -427,6 +427,8 @@ namespace ApexSenseBridgeTray.ControllerSetup
                 panel.Children.Add(quick);
                 quick.Children.Add(Line(Get("Loc_Full_Recent"), SmallText, "#C7D0E6", FontWeights.SemiBold));
                 var offered = recent.Where(r => (!forMenu || r.Action != ProfileText.Switcher) &&
+                        (r.Action != MouseLayouts.Slow || (text.Layout && !forMenu)) &&
+                        (r.Action != MouseLayouts.Toggle || MouseLayouts.Supported()) &&
                         (r.Action == null || !r.Action.StartsWith(RadialModel.MenuAction, StringComparison.Ordinal)))
                     .Concat(new[] { "keyboard", "taskManager", "screenshot", "closeApp" }.Select(SystemAction))
                     .GroupBy(ChoiceText).Select(g => g.First()).Take(8).ToList();
@@ -453,20 +455,20 @@ namespace ApexSenseBridgeTray.ControllerSetup
                     new[] { "left", "right", "middle", "x1", "x2" }
                         .Select(t => Pair(Get("Loc_Setup_Mouse_" + t), ActionChoice.Of("mouse:" + t)))
                         .Concat(new[] { "up", "down", "left", "right" }
-                            .Select(t => Pair(Get("Loc_Setup_Wheel_" + t), ActionChoice.Of("wheel:" + t)))), take));
+                            .Select(t => Pair(Get("Loc_Setup_Wheel_" + t), ActionChoice.Of("wheel:" + t))))
+                        .Concat(MouseActions(forMenu)), take));
                 Row(column, "kind:media", Get("Loc_Setup_Page_Media"), "\u203A", () => ChooseFrom(Get("Loc_Setup_Page_Media"),
                     SetupModel.MediaKeys.Select(k => Pair(Get("Loc_Setup_Media_" + k[1]), ActionChoice.Of("key:" + k[0]))), take));
                 Row(column, "kind:system", Get("Loc_Setup_Page_System"), "\u203A", () => ChooseFrom(Get("Loc_Setup_Page_System"),
                     ProfileText.SystemCommands.Select(c => Pair(Get("Loc_Setup_System_" + c), SystemAction(c))), take));
                 Row(column, "kind:app", Get("Loc_Setup_Page_App"), "\u203A", () => ChooseProgram(take));
-                if (!forMenu)
-                {
+                if (!forMenu && !text.Layout)
                     Row(column, "kind:menu", Get("Loc_Setup_Section_Radial"), "\u203A", () => ChooseFrom(
                         Get("Loc_Setup_Section_Radial"),
                         profile.Menus.Select(m => Pair(m.Name, ActionChoice.Of(RadialModel.MenuAction + m.Id))), take));
+                if (!forMenu)
                     Row(column, "kind:switch", Get("Loc_Setup_Switcher"), null,
                         () => take(ActionChoice.Of(ProfileText.Switcher)));
-                }
                 Row(column, "kind:type", Get("Loc_Setup_Page_Controller"), "\u203A", () => ChooseFrom(
                     Get("Loc_Setup_Page_Controller"), new[] { "xbox", "dualsense", "dualshock4", "save" }.Select(t =>
                         Pair(Get("Loc_Setup_BuiltIn_" + SetupText.TypeKey(t)), ActionChoice.Of("type:" + t))), take));
@@ -476,6 +478,13 @@ namespace ApexSenseBridgeTray.ControllerSetup
                         SmallText, "#C7D0E6"));
                 return panel;
             });
+        }
+
+        private IEnumerable<KeyValuePair<string, ActionChoice>> MouseActions(bool forMenu)
+        {
+            if (!MouseLayouts.Supported()) yield break;
+            yield return Pair(Get("Loc_Mouse_Toggle"), ActionChoice.Of(MouseLayouts.Toggle));
+            if (text.Layout && !forMenu) yield return Pair(Get("Loc_Mouse_Slow"), ActionChoice.Of(MouseLayouts.Slow));
         }
 
         private static KeyValuePair<string, ActionChoice> Pair(string label, ActionChoice choice)

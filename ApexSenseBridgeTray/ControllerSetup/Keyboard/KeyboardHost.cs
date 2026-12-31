@@ -215,7 +215,7 @@ namespace ApexSenseBridgeTray.ControllerSetup
             finally { CloseHandle(token); }
         }
 
-        private static bool CoversMonitor(IntPtr window)
+        internal static bool CoversMonitor(IntPtr window)
         {
             Rect rect;
             var info = new MonitorInfo { Size = Marshal.SizeOf(typeof(MonitorInfo)) };

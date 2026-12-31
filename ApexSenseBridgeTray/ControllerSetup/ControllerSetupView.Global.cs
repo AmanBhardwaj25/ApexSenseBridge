@@ -28,7 +28,7 @@ namespace ApexSenseBridgeTray.ControllerSetup
 
         private void ReadOwn()
         {
-            ownItems = app != null ? host.Profiles.OwnItems(app.Key) : new List<string>();
+            ownItems = app != null ? host.Profiles.OwnItems(EditKey) : new List<string>();
         }
 
         private void RefreshOrigins()
@@ -40,7 +40,7 @@ namespace ApexSenseBridgeTray.ControllerSetup
         // After a save. The global profile belongs to no game's back-button settings.
         private void Saved(AppChoice target)
         {
-            if (target.Key == RemapProfile.GlobalKey) return;
+            if (target.Key == RemapProfile.GlobalKey || Mouse) return;
             target.HasProfile = host.Profiles.HasProfile(target.Key);
             host.ProfileSaved(target);
         }
@@ -62,17 +62,17 @@ namespace ApexSenseBridgeTray.ControllerSetup
 
         internal void ResetItem(string item)
         {
-            if (app != null && !Global) Revert(() => host.Profiles.ResetToGlobal(app.Key, item));
+            if (app != null && !Global) Revert(() => host.Profiles.ResetToGlobal(EditKey, item));
         }
 
         internal void ResetApp()
         {
-            if (app != null && !Global) Revert(() => host.Profiles.ResetToGlobal(app.Key));
+            if (app != null && !Global) Revert(() => host.Profiles.ResetToGlobal(EditKey));
         }
 
         internal void RestoreDefaults()
         {
-            if (Global) Revert(() => host.Profiles.RestoreDefaults());
+            if (Global) Revert(() => host.Profiles.RestoreDefaults(EditKey));
         }
 
         private void BuildScope()
@@ -152,7 +152,7 @@ namespace ApexSenseBridgeTray.ControllerSetup
             if (app == null || Global) yield break;
             var items = ownItems.Where(i => i.StartsWith(prefix, StringComparison.Ordinal)).ToList();
             if (items.Count == 0) yield break;
-            var global = host.Profiles.Read(RemapProfile.GlobalKey);
+            var global = host.Profiles.Read(Mouse ? MouseLayouts.Key : RemapProfile.GlobalKey);
             foreach (var item in items)
             {
                 var name = nameOf(item.Substring(prefix.Length), global);

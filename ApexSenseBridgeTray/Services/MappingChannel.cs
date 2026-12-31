@@ -129,6 +129,7 @@ namespace ApexSenseBridgeTray.Services
         private bool hasMenu;
         private bool hasSwitcher;
         private bool hasCapture;
+        private bool hasMouse;
         private bool overlay;
 
         // The handshake finished; sent again after every reconnect.
@@ -152,6 +153,25 @@ namespace ApexSenseBridgeTray.Services
         internal bool HasMenu { get { lock (sync) return ready && hasMenu; } }
         // It can switch windows, and takes the mode button in shortcuts.
         internal bool HasSwitcher { get { lock (sync) return ready && hasSwitcher; } }
+
+        // It has the mouse and keyboard mode.
+        internal bool HasMouse { get { lock (sync) return ready && hasMouse; } }
+
+        // True: mouse mode went on; false: off. Repeats are possible.
+        internal event Action<bool> MouseReported;
+        // A refused layout: revision, line and reason.
+        internal event Action<uint, int, string> LayoutRejected;
+
+        internal bool SetMouse(bool on)
+        {
+            lock (sync) return hasMouse && Send(on ? "MOUSE ON\n" : "MOUSE OFF\n");
+        }
+
+        internal bool SendLayout(uint revision, IList<string> lines)
+        {
+            lock (sync) if (!hasMouse) return false;
+            return SendBlock("LAYOUT", revision, lines);
+        }
 
         // It can keep the controller from the game while the Tray reads it.
         internal bool HasCapture { get { lock (sync) return ready && hasCapture; } }
@@ -202,11 +222,16 @@ namespace ApexSenseBridgeTray.Services
 
         internal bool SendProfile(uint revision, IList<string> lines)
         {
+            return SendBlock("PROFILE", revision, lines);
+        }
+
+        private bool SendBlock(string kind, uint revision, IList<string> lines)
+        {
             var text = new StringBuilder();
             var rev = revision.ToString(CultureInfo.InvariantCulture);
-            text.Append("PROFILE BEGIN ").Append(rev).Append('\n');
+            text.Append(kind).Append(" BEGIN ").Append(rev).Append('\n');
             foreach (var line in lines) text.Append(line).Append('\n');
-            text.Append("PROFILE END ").Append(rev).Append('\n');
+            text.Append(kind).Append(" END ").Append(rev).Append('\n');
             return Send(text.ToString());
         }
 
@@ -371,6 +396,7 @@ namespace ApexSenseBridgeTray.Services
                             hasMenu = parts[2].Split(',').Contains("menu");
                             hasSwitcher = parts[2].Split(',').Contains("switcher");
                             hasCapture = parts[2].Split(',').Contains("capture");
+                            hasMouse = parts[2].Split(',').Contains("mouse");
                             if (hasMenu && overlay) Send("OVERLAY ON\n");
                         }
                         if (input) Send("INPUT ON\n");
@@ -389,6 +415,20 @@ namespace ApexSenseBridgeTray.Services
                             var rejected = ProfileRejected;
                             if (rejected != null) rejected(revision, number, string.Join(" ", parts.Skip(4).ToArray()));
                         }
+                        break;
+                    case "LAYOUT":
+                        if (parts.Length >= 4 && parts[1] == "ERROR" && Revision(parts[2], out revision))
+                        {
+                            int at;
+                            int.TryParse(parts[3], out at);
+                            var refused = LayoutRejected;
+                            if (refused != null) refused(revision, at, string.Join(" ", parts.Skip(4).ToArray()));
+                        }
+                        break;
+                    case "MOUSE":
+                        var mouse = MouseReported;
+                        if (mouse != null && parts.Length == 2 && (parts[1] == "ON" || parts[1] == "OFF"))
+                            mouse(parts[1] == "ON");
                         break;
                     case "CLEARED":
                         Raise(Cleared);

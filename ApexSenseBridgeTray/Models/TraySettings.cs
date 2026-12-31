@@ -103,6 +103,8 @@ namespace ApexSenseBridgeTray.Models
         public bool SupportHintShown { get; set; }
         public bool ExtendedVibrationAcknowledged { get; set; }
         public bool HideRadialMenus { get; set; }
+        // Mouse mode on in other apps, off in games and Playnite.
+        public bool MouseModeAutomatic { get; set; }
         public List<string> ExcludedGames { get; set; }
         public List<string> ManualFixAllowedGames { get; set; }
         public Dictionary<string, int> ApexProfileSlots { get; set; }
