@@ -64,10 +64,21 @@ namespace ApexSenseBridgeTray.InteropTests
                     else lines.Add(e.Data);
                 }
             };
-            process.Start();
+            StartWithoutPreamble(process);
             input = new StreamWriter(process.StandardInput.BaseStream, new UTF8Encoding(false));
             process.BeginOutputReadLine();
             if (!Check.Wait(() => Count("READY") == 1, 5000)) throw new InvalidOperationException("The host did not start.");
+        }
+
+        // .NET Framework builds StandardInput from Console.InputEncoding and writes
+        // its preamble during Start: with UTF-8 the first command would get a BOM.
+        private static void StartWithoutPreamble(Process process)
+        {
+            var previous = Console.InputEncoding;
+            if (previous.GetPreamble().Length == 0) { process.Start(); return; }
+            Console.InputEncoding = new UTF8Encoding(false);
+            try { process.Start(); }
+            finally { Console.InputEncoding = previous; }
         }
 
         internal int Id { get { return process.Id; } }
