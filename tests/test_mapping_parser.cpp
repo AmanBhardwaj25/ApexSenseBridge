@@ -28,7 +28,9 @@ void everyErrorKind() {
         "MAP Cross single key:", "MAP Cross single key:00", "MAP Cross single key:FF",
         "MAP Cross single key:100", "MAP Cross single key:G", "MAP Cross single key:01",
         "MAP Cross single key:02", "MAP Cross single key:04", "MAP Cross single key:05",
-        "MAP Cross single key:06", "MAP Cross single key:0En", "MAP Cross single key:n",
+        "MAP Cross single key:06", "MAP Cross single key:07",
+        "MAP Cross single key:Dn",
+        "MAP Cross single pad:L1+R1+Cross", "MAP Cross single key:0En", "MAP Cross single key:n",
         "MAP Cross single key:41+41", "MAP Cross single key:41+42+43+44+45+46+47",
         "MAP Cross single mouse:side", "MAP Cross single wheel:in", "MAP Cross single run:",
         "MAP Cross single run:has.dot", "MAP Cross single run:123456789012345678901234567890123",
@@ -103,7 +105,7 @@ void acceptedProfile() {
 
 void everyKeyboardKey() {
     for (int vk = 1; vk <= 0xFE; ++vk) {
-        if (vk == 1 || vk == 2 || (vk >= 4 && vk <= 6)) continue;
+        if (vk == 1 || vk == 2 || (vk >= 4 && vk <= 7)) continue;
         char line[40];
         std::snprintf(line, sizeof(line), "MAP M1 single key:%02X", vk);
         assert(profile({line})->controls[source::kM1].bindings[0].action.keys[0] == vk);

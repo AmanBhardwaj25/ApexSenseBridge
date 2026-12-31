@@ -512,6 +512,29 @@ if(BUILD_TESTING)
         add_test(NAME ${name} COMMAND ApexSenseBridge_${name}_tests)
     endforeach()
 
+    if(WIN32)
+        # Used by scripts/test-mapping-interop.ps1. It lists its sources so that
+        # the SendInput output cannot be part of it.
+        add_executable(ApexSenseBridgeMappingInteropHost
+            tests/interop/mapping_interop_host.cpp
+            src/dualsense/DualSenseInput.cpp
+            src/mapping/InputDispatcher.cpp
+            src/mapping/MappingEngine.cpp
+            src/mapping/MappingProtocol.cpp
+            src/mapping/MappingRuntime.cpp
+            src/mapping/ProfileParser.cpp
+            src/mapping/Tuning.cpp
+            src/platform/MappingPipeName.cpp
+            src/platform/SessionControl.cpp
+            src/platform/windows/WindowsMappingPipe.cpp
+        )
+        target_include_directories(ApexSenseBridgeMappingInteropHost PRIVATE src)
+        target_link_libraries(ApexSenseBridgeMappingInteropHost PRIVATE advapi32)
+        if(MSVC)
+            target_compile_options(ApexSenseBridgeMappingInteropHost PRIVATE /W4 /permissive- /EHsc)
+        endif()
+    endif()
+
     find_package(Threads REQUIRED)
     foreach(name IN ITEMS mapping_parser mapping_engine mapping_tuning mapping_runtime)
         add_executable(ApexSenseBridge_${name}_tests tests/test_${name}.cpp)

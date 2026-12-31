@@ -68,10 +68,12 @@ bool keyCode(std::string_view text, std::uint16_t& code) {
     if (!text.empty() && text.back() == 'n') {
         numpad = kNumpadBit;
         text.remove_suffix(1);
+        if (text.size() != 2) return false;
     }
     long long vk = 0;
     if (text.size() > 2 || !number(text, 0x01, 0xFE, vk, 16)) return false;
-    if (vk == 0x01 || vk == 0x02 || (vk >= 0x04 && vk <= 0x06)) return false;
+    // 07 is not a key either.
+    if (vk == 0x01 || vk == 0x02 || (vk >= 0x04 && vk <= 0x07)) return false;
     code = static_cast<std::uint16_t>(vk | numpad);
     return numpad == 0 || code == kNumpadEnter;
 }
@@ -88,6 +90,10 @@ bool parseAction(std::string_view text, Action& action, std::string& error) {
     if (kind == "pad") {
         action.kind = ActionKind::Pad;
         if (!sourceSet(value, action.pad, error, true)) return false;
+        if (std::popcount(action.pad) > 2) {
+            error = "pad: takes at most 2 buttons";
+            return false;
+        }
         const auto rear = (sourceBit(kSourceCount) - 1) & ~(sourceBit(kStandardSourceCount) - 1);
         if ((action.pad & rear) != 0) {
             error = "pad: cannot press M1-M4";
