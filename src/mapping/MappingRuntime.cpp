@@ -1,7 +1,9 @@
 #include "mapping/MappingRuntime.h"
 
+#include "mapping/RadialMenu.h"
 #include "mapping/Tuning.h"
 
+#include <algorithm>
 #include <cstdio>
 
 namespace asb::mapping {
@@ -35,7 +37,59 @@ std::uint8_t rearMask(unsigned sourceIndex) noexcept {
     return platform::rear::kRearButtonMasks[sourceIndex - source::kM1];
 }
 
+// The virtual controller lying still: gravity stays on Y when there is motion.
+void neutralize(dualsense::DualSenseInputState& state) noexcept {
+    dualsense::DualSenseInputState neutral{};
+    neutral.batteryPercent = state.batteryPercent;
+    neutral.chargeState = state.chargeState;
+    if (state.accelX != 0 || state.accelY != 0 || state.accelZ != 0) {
+        neutral.accelY = static_cast<std::int16_t>(dualsense::kAccelCountsPerG);
+    }
+    state = neutral;
+}
+
 } // namespace
+
+void CaptureRelease::apply(dualsense::DualSenseInputState& state,
+                           platform::PhysicalRawButtons& raw) noexcept {
+    if (!active_) return;
+    const auto buttons = static_cast<std::uint16_t>(state.buttons | raw.physical);
+    const auto dpad = static_cast<std::uint8_t>(state.dpad | raw.dpad);
+    const bool l2 = std::max(state.l2, raw.l2) > kCaptureReleaseTravel;
+    const bool r2 = std::max(state.r2, raw.r2) > kCaptureReleaseTravel;
+    const Sticks sticks{state.lx, state.ly, state.rx, state.ry};
+    const bool left = stickTravel(sticks, false) >= kCaptureReleaseStick;
+    const bool right = stickTravel(sticks, true) >= kCaptureReleaseStick;
+    if (armed_) {
+        armed_ = false;
+        buttons_ = buttons;
+        dpad_ = dpad;
+        rear_ = raw.rear;
+        l2_ = l2;
+        r2_ = r2;
+        left_ = left;
+        right_ = right;
+    } else {
+        buttons_ = static_cast<std::uint16_t>(buttons_ & buttons);
+        dpad_ = static_cast<std::uint8_t>(dpad_ & dpad);
+        rear_ = static_cast<std::uint8_t>(rear_ & raw.rear);
+        l2_ = l2_ && l2;
+        r2_ = r2_ && r2;
+        left_ = left_ && left;
+        right_ = right_ && right;
+    }
+    state.buttons = static_cast<std::uint16_t>(state.buttons & ~buttons_);
+    raw.physical = static_cast<std::uint16_t>(raw.physical & ~buttons_);
+    raw.mapped = static_cast<std::uint16_t>(raw.mapped & ~buttons_);
+    state.dpad = static_cast<std::uint8_t>(state.dpad & ~dpad_);
+    raw.dpad = static_cast<std::uint8_t>(raw.dpad & ~dpad_);
+    raw.rear = static_cast<std::uint8_t>(raw.rear & ~rear_);
+    if (l2_) state.l2 = raw.l2 = 0;
+    if (r2_) state.r2 = raw.r2 = 0;
+    if (left_) state.lx = state.ly = 0x80;
+    if (right_) state.rx = state.ry = 0x80;
+    active_ = buttons_ != 0 || dpad_ != 0 || rear_ != 0 || l2_ || r2_ || left_ || right_;
+}
 
 MappingRuntime::MappingRuntime(std::optional<unsigned> modeSource,
                                std::unique_ptr<InputInjector> injector)
@@ -83,16 +137,80 @@ void MappingRuntime::announceStopChange() {
     sendLine(announcedStopped_ ? "STOPPED" : "RESUMED");
 }
 
-void MappingRuntime::poll() {
-    if (!inbox_.tryDrain(commands_)) return;
+void MappingRuntime::sendCapture(bool on) {
+    const auto ticket = outgoing_.push(on ? "CAPTURE ON\n" : "CAPTURE OFF\n",
+                                       OutgoingQueue::Kind::Capture);
+    if (ticket != 0) captureTicket_ = ticket;
+}
+
+void MappingRuntime::startCapture(Clock::time_point now) {
+    if (engine_.stopped() || !controllerPresent_) {
+        sendCapture(false);
+        return;
+    }
+    captureAt_ = now;
+    if (capturing_) return;
+    // Releases every output, closes a menu and cancels the switcher.
+    engine_.releaseAll();
+    capturing_ = true;
+    captureChanged_ = true;
+    captureCombo_ = false;
+    sendCapture(true);
+}
+
+void MappingRuntime::endCapture(bool announce) {
+    if (!capturing_) return;
+    capturing_ = false;
+    captureChanged_ = true;
+    release_.arm();
+    if (announce) sendCapture(false);
+}
+
+void MappingRuntime::expireCapture(Clock::time_point now) {
+    if (capturing_ && now - captureAt_ >= kCaptureTimeout) endCapture();
+}
+
+bool MappingRuntime::takeCaptureChange() noexcept {
+    const bool changed = captureChanged_;
+    captureChanged_ = false;
+    return changed;
+}
+
+void MappingRuntime::setControllerPresent(bool present) {
+    controllerPresent_ = present;
+    if (present) return;
+    endCapture();
+    restartInput();
+}
+
+void MappingRuntime::shutdown() {
+    endCapture();
+    // Out before the pipe closes, but never for long.
+    if (captureTicket_ != 0) {
+        outgoing_.waitWritten(captureTicket_, std::chrono::milliseconds(50));
+    }
+}
+
+void MappingRuntime::restartInput() noexcept {
+    lastInputLine_.clear();
+    inputStepCount_ = 0;
+    sentButtons_ = 0;
+}
+
+void MappingRuntime::poll(Clock::time_point now) {
+    if (!inbox_.tryDrain(commands_)) {
+        expireCapture(now);
+        return;
+    }
     for (auto& command : commands_) {
         switch (command.type) {
         case ClientCommand::Type::Hello:
             inputOn_ = false;
             engine_.setOverlay(false);
-            sendLine(engine_.stopped() ? "HELLO 1 map,tune,keys,input,menu,switcher,stopped"
-                                       : "HELLO 1 map,tune,keys,input,menu,switcher");
+            sendLine(engine_.stopped() ? "HELLO 1 map,tune,keys,input,menu,switcher,capture,stopped"
+                                       : "HELLO 1 map,tune,keys,input,menu,switcher,capture");
             if (engine_.stopped()) sendLine("STOPPED");
+            endCapture();
             dispatcher_.repeatHeld();
             break;
         case ClientCommand::Type::Profile: {
@@ -112,12 +230,14 @@ void MappingRuntime::poll() {
             break;
         case ClientCommand::Type::InputOn:
             inputOn_ = true;
-            lastInputLine_.clear();
+            restartInput();
             break;
         case ClientCommand::Type::InputOff:
             inputOn_ = false;
             break;
         case ClientCommand::Type::Disconnected:
+            // A new client may be connected already: nothing to tell it.
+            endCapture(false);
             inputOn_ = false;
             engine_.setOverlay(false);
             break;
@@ -127,7 +247,15 @@ void MappingRuntime::poll() {
         case ClientCommand::Type::OverlayOff:
             engine_.setOverlay(false);
             break;
+        case ClientCommand::Type::CaptureOn:
+            startCapture(now);
+            break;
+        case ClientCommand::Type::CaptureOff:
+            if (capturing_) endCapture();
+            else sendCapture(false);
+            break;
         case ClientCommand::Type::Stop:
+            endCapture();
             if (!engine_.stopped()) stopPulse_ = true;
             engine_.stop();
             seenStops_ = engine_.emergencyStops();
@@ -143,6 +271,7 @@ void MappingRuntime::poll() {
         announceStopChange();
     }
     commands_.clear();
+    expireCapture(now);
 }
 
 bool MappingRuntime::takeProfileChange() noexcept {
@@ -161,30 +290,72 @@ void MappingRuntime::restorePhysical(dualsense::DualSenseInputState& state,
     raw.mapped = 0;
 }
 
+void MappingRuntime::gate(dualsense::DualSenseInputState& state,
+                          platform::PhysicalRawButtons& raw, Clock::time_point now) {
+    gated_ = true;
+    expireCapture(now);
+    physical_.reset();
+    if (!capturing_ && !release_.active()) return;
+    physical_ = Physical{state, raw};
+    if (!capturing_) {
+        release_.apply(state, raw);
+        return;
+    }
+    neutralize(state);
+    raw.physical = raw.mapped = 0;
+    raw.dpad = raw.rear = raw.l2 = raw.r2 = 0;
+}
+
 void MappingRuntime::modeTap(Clock::time_point now) {
-    if (modeSource_ && !ignoreModeTap_ && !modeUsed_) engine_.modeTap(*modeSource_, now);
+    if (modeSource_ && !capturing_ && !ignoreModeTap_ && !modeUsed_) {
+        engine_.modeTap(*modeSource_, now);
+    }
 }
 
 void MappingRuntime::process(dualsense::DualSenseInputState& state,
-                             const platform::PhysicalRawButtons& raw,
+                             const platform::PhysicalRawButtons& gatedRaw,
                              const platform::rear::RearButtonBindings& rearBindings,
                              Clock::time_point now) {
-    const auto rawState = state;
-    lastRear_ = raw.rear;
-    if (modeSource_ && (raw.rear & rearMask(*modeSource_)) == 0) ignoreModeTap_ = false;
-    l2Down_ = state.l2 >= (l2Down_ ? kReleaseTravel : kPressTravel);
-    r2Down_ = state.r2 >= (r2Down_ ? kReleaseTravel : kPressTravel);
+    auto raw = gatedRaw;
+    if (!gated_) gate(state, raw, now);
+    gated_ = false;
+    const auto rawState = physical_ ? physical_->state : state;
+    const auto rawButtons = physical_ ? physical_->raw : raw;
+    physical_.reset();
+
+    lastRear_ = rawButtons.rear;
+    if (modeSource_ && (rawButtons.rear & rearMask(*modeSource_)) == 0) ignoreModeTap_ = false;
+    l2Down_ = rawState.l2 >= (l2Down_ ? kReleaseTravel : kPressTravel);
+    r2Down_ = rawState.r2 >= (r2Down_ ? kReleaseTravel : kPressTravel);
     const std::uint32_t triggers = (l2Down_ ? sourceBit(source::kL2) : 0U) |
                                    (r2Down_ ? sourceBit(source::kR2) : 0U);
-    std::uint32_t down = sourceBits(state.buttons, state.dpad) | rearBits(raw.rear) | triggers;
+    const std::uint32_t visible =
+        triggers & ~((release_.hidesL2() ? sourceBit(source::kL2) : 0U) |
+                     (release_.hidesR2() ? sourceBit(source::kR2) : 0U));
+    std::uint32_t down = sourceBits(state.buttons, state.dpad) | rearBits(raw.rear) | visible;
     // For the live view: the mode button and buttons it hides are still pressed.
-    const std::uint32_t physical = raw.valid
-        ? sourceBits(raw.physical, raw.dpad) | rearBits(raw.rear) | triggers
-        : down;
-    // The engine uses the mode button in shortcuts only.
-    engine_.step(down, now, {state.lx, state.ly, state.rx, state.ry});
+    const std::uint32_t physical =
+        (rawButtons.valid ? sourceBits(rawButtons.physical, rawButtons.dpad)
+                          : sourceBits(rawState.buttons, rawState.dpad)) |
+        rearBits(rawButtons.rear) | triggers;
+
+    if (capturing_) {
+        // Nothing is mapped; only the emergency stop still listens.
+        const bool combo = (physical & kEmergencyStopSources) == kEmergencyStopSources;
+        if (combo && !captureCombo_) captureComboSince_ = now;
+        captureCombo_ = combo;
+        if (combo && now - captureComboSince_ >= kEmergencyStopHold) {
+            endCapture();
+            engine_.stop();
+        }
+        engine_.step(0, now);
+        neutralize(state);
+    } else {
+        // The engine uses the mode button in shortcuts only.
+        engine_.step(down, now, {state.lx, state.ly, state.rx, state.ry});
+    }
     if (engine_.takeModeUsed()) modeUsed_ = true;
-    if (modeSource_ && (raw.rear & rearMask(*modeSource_)) == 0) modeUsed_ = false;
+    if (modeSource_ && (rawButtons.rear & rearMask(*modeSource_)) == 0) modeUsed_ = false;
     if (engine_.emergencyStops() != seenStops_) {
         seenStops_ = engine_.emergencyStops();
         stopPulse_ = true;
@@ -193,7 +364,8 @@ void MappingRuntime::process(dualsense::DualSenseInputState& state,
 
     const auto* profile = engine_.profile();
     const bool clearing = !profile && (engine_.blocked() != 0 || engine_.hidesStick());
-    if (profile || clearing) {
+    // A neutral controller stays exactly neutral: no tuning, no rear map.
+    if (!capturing_ && (profile || clearing)) {
         engine_.compose(state);
         if (profile && !engine_.stopped()) applyTuning(profile->tuning, state);
         // After a CLEAR, the rear map returns for buttons that are not held over.
@@ -209,23 +381,52 @@ void MappingRuntime::process(dualsense::DualSenseInputState& state,
         }
     }
 
-    if (!inputOn_ || now - lastInputAt_ < kInputInterval) return;
+    if (inputOn_) {
+        reportInput(physical, rawState, rawButtons.valid ? rawButtons.l2 : rawState.l2,
+                    rawButtons.valid ? rawButtons.r2 : rawState.r2, state, now);
+    }
+}
+
+void MappingRuntime::reportInput(std::uint32_t physical,
+                                 const dualsense::DualSenseInputState& raw, std::uint8_t l2,
+                                 std::uint8_t r2, const dualsense::DualSenseInputState& tuned,
+                                 Clock::time_point now) {
+    // A line carries one button state, so changes between two lines queue up.
+    // They merge unless that would undo a press or a release.
+    auto& count = inputStepCount_;
+    const std::uint32_t last = count != 0 ? inputSteps_[count - 1] : sentButtons_;
+    if (physical != last) {
+        const std::uint32_t before = count > 1 ? inputSteps_[count - 2] : sentButtons_;
+        if (count != 0 && (((before ^ last) & (last ^ physical)) == 0 || count == inputSteps_.size())) {
+            inputSteps_[count - 1] = physical;
+        } else {
+            inputSteps_[count++] = physical;
+        }
+    }
+    if (now - lastInputAt_ < kInputInterval) return;
+    const std::uint32_t buttons = count != 0 ? inputSteps_[0] : sentButtons_;
     char line[128];
     std::snprintf(line, sizeof(line), "INPUT %X %u %u %u %u %u %u %u %u %u %u %u %u\n",
-                  static_cast<unsigned>(physical),
-                  rawState.lx, rawState.ly, rawState.rx, rawState.ry,
-                  raw.valid ? raw.l2 : rawState.l2, raw.valid ? raw.r2 : rawState.r2,
-                  state.lx, state.ly, state.rx, state.ry, state.l2, state.r2);
-    if (lastInputLine_ == line) return;
-    if (outgoing_.push(line, OutgoingQueue::Kind::Input) != 0) {
+                  static_cast<unsigned>(buttons), raw.lx, raw.ly, raw.rx, raw.ry, l2, r2,
+                  tuned.lx, tuned.ly, tuned.rx, tuned.ry, tuned.l2, tuned.r2);
+    if (lastInputLine_ != line) {
+        if (outgoing_.push(line, OutgoingQueue::Kind::Input) == 0) return;
         lastInputLine_ = line;
         lastInputAt_ = now;
+    }
+    sentButtons_ = buttons;
+    if (count != 0) {
+        std::copy(inputSteps_.begin() + 1, inputSteps_.begin() + count, inputSteps_.begin());
+        --count;
     }
 }
 
 void MappingRuntime::silence(dualsense::DualSenseInputState& state) {
+    gated_ = false;
+    physical_.reset();
     engine_.releaseAll();
-    if (replacesRearMap() || engine_.hidesStick()) engine_.compose(state);
+    if (capturing_) neutralize(state);
+    else if (replacesRearMap() || engine_.hidesStick()) engine_.compose(state);
 }
 
 bool MappingRuntime::takeStopPulse() noexcept {

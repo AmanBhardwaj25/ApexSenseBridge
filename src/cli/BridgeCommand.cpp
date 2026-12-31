@@ -1331,10 +1331,16 @@ int commandBridgeTriggers(int argc, char** argv) {
         options.touchpadProfile);
     asb::dualsense::TouchpadStickMapper touchpadStickMapper(
         options.touchpadStickMode);
+    // Held over from input capture: does nothing until released.
+    bool touchpadStickBlocked = false;
     const auto applyTouchpadStick = [&](asb::dualsense::DualSenseInputState& state) {
         if (options.touchpadStickMode == asb::dualsense::TouchpadStickMode::Off) return;
         const bool held = (inputSource->touchpadStickButtonMask() &
                            options.touchpadStickButtons) != 0;
+        if (touchpadStickBlocked) {
+            touchpadStickBlocked = held;
+            if (held) return;
+        }
         touchpadStickMapper.apply(state, held);
         if (held) asb::dualsense::suppressStickInput(state, options.touchpadStickMode);
     };
@@ -1576,6 +1582,13 @@ int commandBridgeTriggers(int argc, char** argv) {
         if (!options.modeButton) return;
         // A mapping profile supplies the mode button's own action instead.
         const bool mapped = mappingRuntime && mappingRuntime->replacesRearMap();
+        if (mappingRuntime) {
+            // Capture takes the mode button; its filter starts over around it.
+            if (mappingRuntime->takeCaptureChange() || mappingRuntime->captured()) {
+                modeButtonFilter.reset();
+            }
+            if (mappingRuntime->captured()) return;
+        }
         const auto events = modeButtonFilter.apply(
             state, raw,
             mapped ? asb::platform::rear::RearAction{}
@@ -1589,13 +1602,32 @@ int commandBridgeTriggers(int argc, char** argv) {
                                    std::chrono::steady_clock::time_point now) {
         auto raw = inputSource->rawButtons();
         returnHeld.apply(state, raw);
-        if (mappingRuntime) mappingRuntime->restorePhysical(state, raw);
+        if (mappingRuntime) {
+            mappingRuntime->restorePhysical(state, raw);
+            mappingRuntime->gate(state, raw, now);
+        }
         applyModeButton(state, raw, now);
         if (!mappingRuntime) return;
         mappingRuntime->process(state, raw, options.rearButtonBindings, now);
         if (mappingRuntime->takeStopPulse()) feedbackPulse.start(2, now);
         const auto type = mappingRuntime->takeTypeRequest();
         applyTypeCommand(type.requested, type.saveRequested);
+    };
+
+    // Touchpad gestures and the touch stick. While input is captured the virtual
+    // controller has no touches, and a gesture in progress is dropped.
+    const auto applyTouchInput = [&](asb::dualsense::DualSenseInputState& state,
+                                     std::chrono::steady_clock::time_point now) {
+        if (mappingRuntime && mappingRuntime->captured()) {
+            touchpadGestureMapper.reset();
+            touchpadStickMapper.reset();
+            touchpadStickBlocked = true;
+            return;
+        }
+        if (options.touchpadProfile != asb::dualsense::TouchpadGestureProfile::None) {
+            touchpadGestureMapper.transform(state, now);
+        }
+        applyTouchpadStick(state);
     };
 
     const auto publishTuning = [&](std::uint32_t requestSequence) {
@@ -2090,10 +2122,16 @@ int commandBridgeTriggers(int argc, char** argv) {
                                 asb::platform::SessionInterruption interruption,
                                 std::string_view legacyMessage) -> LossOutcome {
         std::string failureMessage;
-        if (mappingRuntime) mappingRuntime->releaseAll();
+        if (mappingRuntime) {
+            mappingRuntime->releaseAll();
+            mappingRuntime->setControllerPresent(false);
+        }
         const auto outcome = reattachSupported
             ? resumeAfterPhysicalLoss(cause, failureMessage)
             : LossOutcome::GaveUp;
+        if (mappingRuntime && outcome == LossOutcome::Resumed) {
+            mappingRuntime->setControllerPresent(true);
+        }
         if (outcome != LossOutcome::GaveUp) return outcome;
         inputProxyFailed = true;
         if (sessionControl) sessionControl->markInterrupted(
@@ -2297,10 +2335,7 @@ int commandBridgeTriggers(int argc, char** argv) {
             mappedTouchpadHold.observe(
                 (input.buttons & asb::dualsense::button::kTouchpadClick) != 0,
                 inputObservedAt);
-            if (options.touchpadProfile != asb::dualsense::TouchpadGestureProfile::None) {
-                touchpadGestureMapper.transform(input, inputObservedAt);
-            }
-            applyTouchpadStick(input);
+            applyTouchInput(input, inputObservedAt);
             // Changed states go out immediately; unchanged ones only as a keepalive.
             forwardInput = !lastForwardedInput || *lastForwardedInput != input ||
                            (inputSource->eventDriven() &&
@@ -2331,14 +2366,12 @@ int commandBridgeTriggers(int argc, char** argv) {
                 if (silent && mappingRuntime) {
                     auto raw = inputSource->rawButtons();
                     returnHeld.apply(input, raw);
+                    mappingRuntime->gate(input, raw, inputObservedAt);
                     mappingRuntime->silence(input);
                 } else {
                     applyMappings(input, inputObservedAt);
                 }
-                if (options.touchpadProfile != asb::dualsense::TouchpadGestureProfile::None) {
-                    touchpadGestureMapper.transform(input, inputObservedAt);
-                }
-                applyTouchpadStick(input);
+                applyTouchInput(input, inputObservedAt);
                 forwardInput = !lastForwardedInput ||
                                *lastForwardedInput != input ||
                                inputObservedAt - lastInputForwardedAt >= kInputKeepalive;
@@ -2465,6 +2498,7 @@ int commandBridgeTriggers(int argc, char** argv) {
     if (mappingRuntime) {
         mappingRuntime->releaseAll();
         mappingRuntime->flushOutput();
+        mappingRuntime->shutdown();
         mappingCounters = mappingRuntime->counters();
         mappingPipe.reset();
         mappingRuntime.reset();

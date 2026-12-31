@@ -17,7 +17,7 @@
 namespace asb::mapping {
 
 struct ClientCommand {
-    enum class Type { Hello, Profile, Clear, InputOn, InputOff, OverlayOn, OverlayOff, Stop, Resume, Reply, Disconnected };
+    enum class Type { Hello, Profile, Clear, InputOn, InputOff, OverlayOn, OverlayOff, CaptureOn, CaptureOff, Stop, Resume, Reply, Disconnected };
     Type type = Type::Reply;
     std::shared_ptr<const mapping::Profile> profile;
     std::string reply; // for Reply
@@ -73,10 +73,10 @@ private:
     bool closed_ = false;
 };
 
-// Lines for the client. Bounded: INPUT lines go first, HELD and MENU lines never.
+// Lines for the client. Bounded: INPUT lines go first, HELD, MENU and CAPTURE lines never.
 class OutgoingQueue {
 public:
-    enum class Kind { Input, Held, Menu, Other };
+    enum class Kind { Input, Held, Menu, Capture, Other };
     static constexpr std::size_t kCapacity = 256;
 
     void setConnected(bool connected);

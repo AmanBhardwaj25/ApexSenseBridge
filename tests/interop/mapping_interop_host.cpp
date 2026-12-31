@@ -178,7 +178,9 @@ int main(int argc, char** argv) {
         state.r2 = controller.raw.r2;
         auto raw = controller.raw;
         runtime.restorePhysical(state, raw);
-        if (modeSource) {
+        runtime.gate(state, raw, now);
+        if (runtime.takeCaptureChange() || runtime.captured()) filter.reset();
+        if (modeSource && !runtime.captured()) {
             const auto events = filter.apply(state, raw, {}, now);
             if (events.tapped) runtime.modeTap(now);
             if (events.requested) print("SWITCH");

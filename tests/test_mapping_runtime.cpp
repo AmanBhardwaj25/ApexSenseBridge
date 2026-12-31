@@ -77,10 +77,10 @@ struct Harness {
         send("PROFILE BEGIN " + std::to_string(revision));
         for (const auto& line : lines) send(line);
         send("PROFILE END " + std::to_string(revision));
-        runtime.poll();
+        runtime.poll(now);
     }
     std::string lines() {
-        runtime.poll();
+        runtime.poll(now);
         runtime.flushOutput();
         std::string all, line;
         std::uint64_t ticket = 0;
@@ -103,7 +103,7 @@ struct Harness {
         DualSenseInputState mapped;
         rear::applyRearButtons(raw.rear, rearMap, mapped);
         copy.mapped = mapped.buttons;
-        runtime.poll();
+        runtime.poll(now);
         runtime.restorePhysical(state, copy);
         runtime.process(state, copy, rearMap, now);
         return state;
@@ -133,7 +133,7 @@ void noProfileChangesNothing() {
 void profileReplacesRearMapAndClearRestoresIt() {
     Harness h;
     h.connect();
-    assert(h.lines() == "HELLO 1 map,tune,keys,input,menu,switcher\nHELD -\n");
+    assert(h.lines() == "HELLO 1 map,tune,keys,input,menu,switcher,capture\nHELD -\n");
     h.load({"MAP M1 single key:41"}, 9);
     assert(h.lines() == "PROFILE OK 9\n");
     h.raw.rear = kM1;
@@ -188,7 +188,7 @@ void heldRunsAndStop() {
     h.step();
     assert(h.lines().find("STOPPED\n") != std::string::npos);
     h.send("HELLO 1");
-    assert(h.lines().starts_with("HELLO 1 map,tune,keys,input,menu,switcher,stopped\nSTOPPED\n"));
+    assert(h.lines().starts_with("HELLO 1 map,tune,keys,input,menu,switcher,capture,stopped\nSTOPPED\n"));
     assert(h.runtime.takeStopPulse() && !h.runtime.takeStopPulse());
     assert(h.keyboard.take() == "-m0 -10D -11");
     h.send("RESUME");
@@ -267,6 +267,505 @@ void modeButtonTapAndSuppression() {
     assert(!step(0, button::kCross).tapped);
     step(0, 0);
     assert(h.keyboard.take().empty());
+}
+
+DualSenseInputState neutralState() { return {}; }
+
+bool has(const std::string& text, const std::string& part) {
+    return text.find(part) != std::string::npos;
+}
+
+// A full controller state through the bridge's order of calls.
+struct CaptureRig : Harness {
+    ModeButtonFilter filter{kM3};
+    DualSenseInputState input{};
+    bool withMode = false;
+
+    explicit CaptureRig(bool mode = false)
+        : Harness(mode ? std::optional<unsigned>(source::kM1 + 2) : std::nullopt),
+          withMode(mode) {
+        rearMap = {};
+        connect();
+        (void)lines();
+    }
+    DualSenseInputState frame(int advance = 1) {
+        now += std::chrono::milliseconds(advance);
+        auto state = input;
+        state.buttons = raw.physical;
+        state.dpad = raw.dpad;
+        state.l2 = raw.l2;
+        state.r2 = raw.r2;
+        auto copy = raw;
+        runtime.poll(now);
+        runtime.restorePhysical(state, copy);
+        runtime.gate(state, copy, now);
+        if (runtime.takeCaptureChange() || runtime.captured()) filter.reset();
+        if (withMode && !runtime.captured()) {
+            const auto events = filter.apply(state, copy, {}, now);
+            if (events.tapped) runtime.modeTap(now);
+        }
+        runtime.process(state, copy, rearMap, now);
+        runtime.flushOutput();
+        return state;
+    }
+    void letGo() {
+        raw.physical = 0;
+        raw.dpad = raw.rear = raw.l2 = raw.r2 = 0;
+        input = {};
+    }
+};
+
+void captureReleasesAndNeutralizes() {
+    CaptureRig h;
+    h.load({"MAP M1 single key:41", "MAP M2 single mouse:left", "MAP M4 single key:43 toggle=1",
+            "MAP Square single key:44 turbo=100", "MAP Triangle single pad:L1",
+            "STICK left invertx=1"});
+    assert(has(h.lines(), "PROFILE OK"));
+    h.raw.rear = 0x08;
+    h.frame();
+    h.raw.rear = kM1 | 0x20;
+    h.raw.physical = button::kSquare | button::kTriangle | button::kCircle;
+    h.raw.l2 = 200;
+    h.input.lx = 250;
+    h.input.ry = 5;
+    h.input.gyroX = 900;
+    h.input.accelX = 100;
+    h.input.accelZ = 4000;
+    h.input.batteryPercent = 40;
+    h.input.touch1Active = true;
+    h.input.touch1X = 30;
+    h.frame();
+    assert(has(h.lines(), "HELD k:"));
+    (void)h.keyboard.take();
+
+    h.send("INPUT ON");
+    h.send("CAPTURE ON");
+    auto state = h.frame(100);
+    auto expected = neutralState();
+    expected.batteryPercent = 40;
+    expected.accelY = 8192;
+    assert(state == expected);
+    auto lines = h.lines();
+    assert(has(lines, "CAPTURE ON\n") && has(lines, "HELD -\n") && !has(lines, "RUN "));
+    // Physical buttons, raw values, neutral tuned values.
+    assert(has(lines, "INPUT 24004E 250 128 128 5 200 0 128 128 128 128 0 0\n"));
+    const auto released = h.keyboard.take();
+    assert(has(released, "-41") && has(released, "-43") && !has(released, "+"));
+
+    h.send("CAPTURE ON");
+    h.raw.physical = button::kCross | button::kPs | button::kTouchpadClick | button::kMute;
+    h.raw.dpad = 0x05;
+    state = h.frame(100);
+    assert(state == expected);
+    assert(!has(h.lines(), "CAPTURE"));
+    assert(h.keyboard.take().empty());
+
+    // What is still held does nothing until let go; sticks return through centre.
+    h.raw.physical = button::kSquare;
+    h.raw.dpad = 0x01;
+    h.raw.rear = kM1;
+    h.input = {};
+    h.input.lx = 200;
+    h.input.rx = 150;
+    h.raw.l2 = 200;
+    h.raw.r2 = 31;
+    h.send("CAPTURE OFF");
+    state = h.frame(100);
+    assert(state.buttons == 0 && state.dpad == 0 && state.l2 == 0 && state.r2 == 0);
+    assert(state.lx == 128 && state.ly == 128 && state.rx == 150);
+    assert(has(h.lines(), "CAPTURE OFF\n"));
+    h.raw.l2 = 31;
+    state = h.frame(500);
+    assert(state.l2 == 0 && state.lx == 128);
+    assert(h.keyboard.take().empty());
+    h.raw.l2 = 30;
+    h.raw.r2 = 30;
+    h.raw.physical = 0;
+    h.raw.dpad = 0;
+    h.raw.rear = 0;
+    h.input.lx = 162; // still outside a quarter of the travel
+    assert(h.frame().lx == 128);
+    h.input.lx = 150;
+    state = h.frame();
+    assert(state.lx != 128 && state.l2 == 30 && state.r2 == 30);
+    h.raw.rear = kM1;
+    h.raw.physical = button::kSquare;
+    h.raw.l2 = 200;
+    state = h.frame();
+    assert(state.l2 == 200);
+    assert(has(h.keyboard.take(), "+41"));
+}
+
+void captureClosesMenuAndSwitcher() {
+    CaptureRig h;
+    h.load({"MAP L1 single menu:m", "MENU m", "ITEM m 1 key:41", "ITEM m 2 run:two",
+            "ITEM m 3 key:43", "MAP M2 single switcher"});
+    h.send("OVERLAY ON");
+    assert(has(h.lines(), "PROFILE OK"));
+    h.raw.physical = button::kL1;
+    h.frame(400);
+    assert(has(h.lines(), "MENU OPEN m "));
+    h.input.ry = 0;
+    h.frame(50);
+    (void)h.lines();
+    h.send("CAPTURE ON");
+    h.frame();
+    auto lines = h.lines();
+    assert(has(lines, "MENU CLOSE\n") && !has(lines, "FIRED") && has(lines, "CAPTURE ON\n"));
+    h.raw.physical = 0;
+    h.input = {};
+    h.frame(50);
+    assert(!has(h.lines(), "MENU") && h.keyboard.take().empty());
+    // No menu and no switcher while captured.
+    h.raw.physical = button::kL1;
+    h.raw.rear = 0x08;
+    h.frame(600);
+    assert(!has(h.lines(), "MENU") && h.keyboard.take().empty());
+    h.letGo();
+    h.send("CAPTURE OFF");
+    h.frame();
+    (void)h.lines();
+
+    h.raw.rear = 0x08;
+    for (int i = 0; i < 60; ++i) h.frame(10);
+    assert(has(h.keyboard.take(), "+12 +9"));
+    h.send("CAPTURE ON");
+    h.frame();
+    assert(h.keyboard.take() == "+1B -1B -12");
+    h.letGo();
+    h.frame(1000);
+    assert(h.keyboard.take().empty());
+}
+
+void captureTimesOut() {
+    CaptureRig h;
+    h.send("CAPTURE ON");
+    h.frame();
+    assert(h.lines() == "CAPTURE ON\n" && h.runtime.captured());
+    h.frame(5999);
+    assert(h.runtime.captured());
+    h.send("CAPTURE ON"); // keep-alive
+    h.frame(1);
+    h.frame(5999);
+    assert(h.runtime.captured() && h.lines().empty());
+    h.raw.physical = button::kCross;
+    assert(h.frame(1).buttons == 0); // held when it ran out
+    assert(!h.runtime.captured() && h.lines() == "CAPTURE OFF\n");
+    h.raw.physical = 0;
+    h.frame();
+    h.raw.physical = button::kCross;
+    assert(h.frame().buttons == button::kCross);
+
+    // Also without any controller frames.
+    h.letGo();
+    h.send("CAPTURE ON");
+    h.runtime.poll(h.now);
+    h.runtime.poll(h.now + 5999ms);
+    assert(h.runtime.captured());
+    h.runtime.poll(h.now + 6000ms);
+    assert(!h.runtime.captured());
+    assert(h.lines() == "CAPTURE ON\nCAPTURE OFF\n");
+
+    // Capture off asked twice is answered each time.
+    h.send("CAPTURE OFF");
+    assert(h.lines() == "CAPTURE OFF\n");
+}
+
+void captureEndsAndSurvives() {
+    CaptureRig h;
+    const auto start = [&] {
+        h.send("CAPTURE ON");
+        h.frame();
+        assert(h.runtime.captured());
+        (void)h.lines();
+    };
+    // A profile, CLEAR and a type switch keep it.
+    start();
+    h.raw.physical = button::kCross;
+    h.load({"MAP Cross single key:41"}, 2);
+    assert(h.frame().buttons == 0);
+    h.send("CLEAR");
+    assert(h.frame().buttons == 0);
+    h.runtime.releaseAll();
+    assert(h.frame().buttons == 0 && h.runtime.captured());
+    assert(!has(h.lines(), "CAPTURE") && h.keyboard.take().empty());
+
+    // The controller sleeps and returns: the Tray asks again.
+    h.runtime.setControllerPresent(false);
+    assert(!h.runtime.captured() && h.lines() == "CAPTURE OFF\n");
+    h.send("CAPTURE ON");
+    h.runtime.poll(h.now);
+    assert(!h.runtime.captured() && h.lines() == "CAPTURE OFF\n");
+    h.runtime.setControllerPresent(true);
+    h.letGo();
+    h.frame();
+    start();
+
+    // A gone client, with its successor already connected, hears nothing.
+    h.runtime.clientDisconnected();
+    h.runtime.clientConnected();
+    h.send("HELLO 1");
+    h.frame();
+    assert(!h.runtime.captured() && !has(h.lines(), "CAPTURE OFF"));
+    start();
+    h.send("HELLO 1");
+    h.frame();
+    assert(!h.runtime.captured() && has(h.lines(), "CAPTURE OFF\n"));
+
+    start();
+    h.send("STOP");
+    h.frame();
+    auto lines = h.lines();
+    assert(has(lines, "CAPTURE OFF\n") && has(lines, "STOPPED\n"));
+    h.send("CAPTURE ON");
+    h.frame();
+    assert(!h.runtime.captured() && h.lines() == "CAPTURE OFF\n");
+    h.send("RESUME");
+    h.frame();
+    (void)h.lines();
+
+    // The emergency stop on the controller, without and with a profile.
+    for (int round = 0; round < 2; ++round) {
+        if (round == 1) h.load({"MAP M1 single key:41"}, 5);
+        h.letGo();
+        h.frame();
+        (void)h.runtime.takeStopPulse();
+        start();
+        h.raw.physical = button::kCreate | button::kOptions | button::kL1 | button::kR1;
+        h.frame();
+        h.frame(499);
+        assert(h.runtime.captured());
+        assert(h.frame(1).buttons == 0);
+        lines = h.lines();
+        assert(!h.runtime.captured() && has(lines, "CAPTURE OFF\n") && has(lines, "STOPPED\n"));
+        assert(h.runtime.takeStopPulse());
+        // Held through the end, so still hidden while stopped.
+        assert(h.frame().buttons == 0);
+        h.send("RESUME");
+        h.frame();
+        (void)h.lines();
+    }
+
+    h.letGo();
+    h.frame();
+    start();
+    h.runtime.shutdown();
+    assert(!h.runtime.captured() && h.lines() == "CAPTURE OFF\n");
+}
+
+void captureTakesTheModeButton() {
+    CaptureRig h(true);
+    h.load({"MAP M3 single key:41", "MAP M3+L1 single key:42"});
+    assert(has(h.lines(), "PROFILE OK"));
+    h.send("CAPTURE ON");
+    h.raw.rear = kM3;
+    h.frame();
+    h.raw.physical = button::kCross | button::kL1;
+    h.frame(100);
+    h.raw.physical = 0;
+    h.raw.rear = 0;
+    h.frame();
+    assert(!h.runtime.takeTypeRequest().saveRequested && h.keyboard.take().empty());
+
+    // Held into capture, and held out of it.
+    h.send("CAPTURE OFF");
+    h.frame();
+    h.raw.rear = kM3;
+    h.frame();
+    h.send("CAPTURE ON");
+    h.frame();
+    h.raw.rear = 0;
+    h.frame();
+    h.raw.rear = kM3;
+    h.frame();
+    h.send("CAPTURE OFF");
+    h.frame();
+    h.frame(100);
+    h.raw.rear = 0;
+    h.frame(100);
+    assert(h.keyboard.take().empty());
+
+    // Started and ended between two frames, with the button down.
+    h.raw.rear = kM3;
+    h.frame();
+    h.send("CAPTURE ON");
+    h.send("CAPTURE OFF");
+    h.frame();
+    h.raw.rear = 0;
+    h.frame();
+    h.frame(100);
+    assert(h.keyboard.take().empty());
+
+    h.raw.rear = kM3;
+    h.frame();
+    h.raw.rear = 0;
+    h.frame();
+    assert(h.keyboard.take() == "+41");
+}
+
+void captureOffChangesNothing() {
+    CaptureRig used, never;
+    used.send("CAPTURE ON");
+    used.frame();
+    used.send("CAPTURE OFF");
+    used.frame();
+    never.frame();
+    never.frame();
+    std::mt19937 random(3);
+    for (int i = 0; i < 3000; ++i) {
+        const auto value = random();
+        used.raw.physical = never.raw.physical = static_cast<std::uint16_t>(value);
+        used.raw.dpad = never.raw.dpad = static_cast<std::uint8_t>(value >> 16 & 0x0F);
+        used.raw.l2 = never.raw.l2 = static_cast<std::uint8_t>(value >> 20);
+        used.input.lx = never.input.lx = static_cast<std::uint8_t>(random());
+        used.input.gyroX = never.input.gyroX = static_cast<std::int16_t>(random());
+        assert(used.frame() == never.frame());
+    }
+}
+
+// Every state the INPUT lines report, in order.
+std::vector<std::string> buttonsReported(const std::string& lines) {
+    std::vector<std::string> result;
+    for (std::size_t at = lines.find("INPUT "); at != std::string::npos;
+         at = lines.find("INPUT ", at + 1)) {
+        result.push_back(lines.substr(at + 6, lines.find(' ', at + 6) - at - 6));
+    }
+    return result;
+}
+
+void shortTapsReachInput() {
+    CaptureRig h;
+    h.send("INPUT ON");
+    h.frame(100);
+    (void)h.lines();
+    const auto press = [&](std::uint16_t buttons) {
+        h.raw.physical = buttons;
+        h.frame(1);
+    };
+    const auto drain = [&] {
+        std::string all;
+        for (int i = 0; i < 12; ++i) {
+            h.frame(34);
+            all += h.lines();
+        }
+        return buttonsReported(all);
+    };
+    using List = std::vector<std::string>;
+    h.frame(100);
+    press(button::kL1); // sent at once
+    (void)h.lines();
+    press(0);
+    assert((drain() == List{"0"}));
+
+    // A tap, then a double tap, each inside one interval.
+    h.raw.physical = button::kL1;
+    h.frame(100);
+    (void)h.lines();
+    press(button::kL1 | button::kCross);
+    press(button::kL1);
+    assert((drain() == List{"11", "10"}));
+    press(0);
+    (void)drain();
+    h.raw.physical = 0;
+    h.frame(100);
+    (void)h.lines();
+    h.raw.physical = button::kR1;
+    h.frame(100);
+    (void)h.lines();
+    press(button::kR1 | button::kCross);
+    press(button::kR1);
+    press(button::kR1 | button::kCross);
+    press(button::kR1);
+    assert((drain() == List{"21", "20", "21", "20"}));
+
+    // Presses that undo nothing share a line.
+    press(button::kR1 | button::kCross);
+    press(button::kR1 | button::kCross | button::kCircle);
+    press(button::kR1 | button::kCross | button::kCircle | button::kSquare);
+    assert((drain() == List{"21", "27"}));
+
+    // A flood keeps a bounded backlog and ends on the current state.
+    for (int i = 0; i < 100; ++i) press((i & 1) != 0 ? button::kCross : 0);
+    press(button::kCircle);
+    (void)h.lines(); // sent while the presses came in
+    const auto flood = drain();
+    assert(flood.size() <= 7 && flood.back() == "2");
+}
+
+void captureFuzz() {
+    for (unsigned seed = 0; seed < 40; ++seed) {
+        CaptureRig h(seed % 2 == 0);
+        std::mt19937 random(seed);
+        std::set<std::string> down;
+        const auto balance = [&] {
+            const auto events = h.keyboard.take();
+            for (std::size_t at = 0; at < events.size();) {
+                auto end = events.find(' ', at);
+                if (end == std::string::npos) end = events.size();
+                const auto event = events.substr(at, end - at);
+                at = end + 1;
+                if (event[1] == 'w') continue;
+                if (event[0] == '+') assert(down.insert(event.substr(1)).second);
+                else assert(down.erase(event.substr(1)) == 1);
+            }
+        };
+        const std::vector<std::string> rich{
+            "MAP M1 single key:41", "MAP M2 single switcher", "MAP M4 single menu:m",
+            "MAP Cross single mouse:left turbo=100", "MAP Circle single key:42 toggle=1",
+            "MAP Square long key:43", "MAP Square double key:44", "MAP L1+R1 single key:45",
+            "MAP L2 single key:46", "MENU m", "ITEM m 1 key:47", "ITEM m 2 key:48",
+            "ITEM m 3 pad:L1"};
+        int revision = 1;
+        h.load(rich);
+        assert(has(h.lines(), "PROFILE OK"));
+        h.send("OVERLAY ON");
+        // Nobody reads: the output thread must not wait for each HELD line.
+        h.runtime.outgoing().setConnected(false);
+        for (int step = 0; step < 1500; ++step) {
+            switch (random() % 60) {
+            case 0: case 1: case 2: h.send("CAPTURE ON"); break;
+            case 3: h.send("CAPTURE OFF"); break;
+            case 4: h.load(rich, ++revision); break;
+            case 5: h.send("CLEAR"); break;
+            case 6: h.send("STOP"); break;
+            case 7: h.send("RESUME"); break;
+            case 8: h.runtime.setControllerPresent(false); break;
+            case 9: h.runtime.setControllerPresent(true); break;
+            case 10: h.runtime.releaseAll(); break;
+            case 11: h.send(random() % 4 == 0 ? "OVERLAY OFF" : "OVERLAY ON"); break;
+            case 12:
+                h.runtime.clientDisconnected();
+                h.runtime.clientConnected();
+                h.send("HELLO 1");
+                h.send("OVERLAY ON");
+                h.runtime.outgoing().setConnected(false);
+                break;
+            default: break;
+            }
+            if (random() % 4 == 0) h.raw.physical ^= static_cast<std::uint16_t>(1U << random() % 16);
+            if (random() % 8 == 0) h.raw.rear ^= static_cast<std::uint8_t>(0x04U << random() % 4);
+            if (random() % 16 == 0) h.raw.dpad = static_cast<std::uint8_t>(random() & 0x0F);
+            if (random() % 16 == 0) h.raw.l2 = static_cast<std::uint8_t>(random());
+            if (random() % 16 == 0) h.input.rx = static_cast<std::uint8_t>(random());
+            if (random() % 16 == 0) h.input.ly = static_cast<std::uint8_t>(random());
+            h.runtime.poll(h.now);
+            const bool captured = h.runtime.captured();
+            h.runtime.flushOutput();
+            if (captured) balance(); // whatever went before
+            const auto state = h.frame(static_cast<int>(random() % 80));
+            if (captured && h.runtime.captured()) {
+                assert(state == neutralState());
+                const auto events = h.keyboard.take();
+                assert(events.empty());
+            }
+            balance();
+            (void)h.runtime.takeStopPulse();
+        }
+        h.runtime.releaseAll();
+        h.runtime.flushOutput();
+        balance();
+        assert(down.empty());
+    }
 }
 
 void overflowDropsPressesNeverReleases() {
@@ -406,7 +905,7 @@ void pipeLoopback() {
     {
         Client client(name);
         client.send("HELLO 1\n");
-        client.expect(runtime, "HELLO 1 map,tune,keys,input,menu,switcher\n");
+        client.expect(runtime, "HELLO 1 map,tune,keys,input,menu,switcher,capture\n");
         client.send("PROFILE BEGIN 2\nMAP M1 single key:41\nPROFILE END 2\n");
         client.expect(runtime, "PROFILE OK 2\n");
         raw.rear = kM1;
@@ -462,6 +961,14 @@ int main() {
     heldRunsAndStop();
     liveInput();
     modeButtonTapAndSuppression();
+    captureReleasesAndNeutralizes();
+    captureClosesMenuAndSwitcher();
+    captureTimesOut();
+    captureEndsAndSurvives();
+    captureTakesTheModeButton();
+    captureOffChangesNothing();
+    shortTapsReachInput();
+    captureFuzz();
     overflowDropsPressesNeverReleases();
     blockedInputReportsOnce();
     shutdownReleasesEverything();

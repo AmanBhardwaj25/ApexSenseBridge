@@ -120,6 +120,8 @@ void ProtocolReader::line(std::string_view text, bool tooLong) {
     else if (text == "INPUT OFF") send(ClientCommand::Type::InputOff);
     else if (text == "OVERLAY ON") send(ClientCommand::Type::OverlayOn);
     else if (text == "OVERLAY OFF") send(ClientCommand::Type::OverlayOff);
+    else if (text == "CAPTURE ON") send(ClientCommand::Type::CaptureOn);
+    else if (text == "CAPTURE OFF") send(ClientCommand::Type::CaptureOff);
     else if (text == "RESUME") send(ClientCommand::Type::Resume);
     else reply("ERROR unknown command");
 }
@@ -193,10 +195,14 @@ std::uint64_t OutgoingQueue::push(std::string line, Kind kind) {
     if (!connected_) return 0;
     if (entries_.size() >= kCapacity) {
         if (kind == Kind::Input) return 0;
+        // Only the latest capture state matters to a client this far behind.
+        if (kind == Kind::Capture) {
+            std::erase_if(entries_, [](const Entry& entry) { return entry.kind == Kind::Capture; });
+        }
         const auto input = std::find_if(entries_.begin(), entries_.end(),
             [](const Entry& entry) { return entry.kind == Kind::Input; });
         if (input != entries_.end()) entries_.erase(input);
-        else if (kind != Kind::Held && kind != Kind::Menu) return 0;
+        else if (kind == Kind::Other) return 0;
     }
     const auto ticket = nextTicket_++;
     entries_.push_back({std::move(line), kind, ticket});

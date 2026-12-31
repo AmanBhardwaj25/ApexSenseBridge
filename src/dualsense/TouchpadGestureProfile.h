@@ -68,6 +68,13 @@ public:
     [[nodiscard]] TouchpadGestureProfile profile() const noexcept { return profile_; }
     [[nodiscard]] TouchpadGestureProfileStats stats() const noexcept { return stats_; }
 
+    // Forgets a gesture in progress.
+    void reset() noexcept {
+        const auto kept = stats_;
+        *this = TouchpadGestureMapper(profile_);
+        stats_ = kept;
+    }
+
     void setProfile(TouchpadGestureProfile profile) noexcept {
         if (profile == profile_) return;
         const auto kept = stats_;

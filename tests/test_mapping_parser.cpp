@@ -212,6 +212,11 @@ void protocolLines() {
     assert(r.replies() == "ERROR the line is too long\nERROR unknown command\n"
                           "ERROR invalid profile revision\n");
 
+    r.commands.clear();
+    r.reader.feed("CAPTURE ON\nCAPTURE OFF\r\nCAPTURE\nCAPTURE on\n");
+    assert(r.types() == std::vector<Type>(
+        {Type::CaptureOn, Type::CaptureOff, Type::Reply, Type::Reply}));
+
     // STOP is honoured even in the middle of a profile.
     r.commands.clear();
     r.reader.feed("PROFILE BEGIN 8\nSTOP\nPROFILE END 8\n");
@@ -220,6 +225,9 @@ void protocolLines() {
     r.commands.clear();
     r.reader.reset();
     r.reader.feed("CLEAR\n");
+    assert(r.replies() == "ERROR HELLO 1 must come first\n");
+    r.commands.clear();
+    r.reader.feed("CAPTURE ON\n");
     assert(r.replies() == "ERROR HELLO 1 must come first\n");
 }
 
@@ -243,6 +251,21 @@ void outgoingQueue() {
         inputs += line == "input";
     }
     assert(count == OutgoingQueue::kCapacity + 1 && inputs == 0);
+
+    // CAPTURE lines are never dropped, and a stalled client cannot grow them without end.
+    for (std::size_t i = 0; i < OutgoingQueue::kCapacity; ++i) {
+        assert(queue.push("other", OutgoingQueue::Kind::Other) != 0);
+    }
+    for (int i = 0; i < 1000; ++i) {
+        assert(queue.push(i % 2 != 0 ? "off" : "on", OutgoingQueue::Kind::Capture) != 0);
+    }
+    count = 0;
+    std::string latest;
+    while (queue.pop(line, ticket)) {
+        ++count;
+        latest = line;
+    }
+    assert(count == OutgoingQueue::kCapacity + 1 && latest == "off");
 }
 
 } // namespace

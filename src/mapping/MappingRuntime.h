@@ -29,6 +29,34 @@ struct TypeRequest {
     bool saveRequested = false;
 };
 
+// Capture ends unless the client repeats CAPTURE ON.
+inline constexpr std::chrono::milliseconds kCaptureTimeout{6000};
+inline constexpr std::uint8_t kCaptureReleaseTravel = 30;
+inline constexpr double kCaptureReleaseStick = 0.25;
+
+// After capture, what is still held does nothing until it is let go, and a
+// stick reads centre until it has been near the centre.
+class CaptureRelease {
+public:
+    void arm() noexcept { armed_ = active_ = true; }
+    [[nodiscard]] bool active() const noexcept { return active_; }
+    [[nodiscard]] bool hidesL2() const noexcept { return l2_; }
+    [[nodiscard]] bool hidesR2() const noexcept { return r2_; }
+    void apply(dualsense::DualSenseInputState& state,
+               platform::PhysicalRawButtons& raw) noexcept;
+
+private:
+    bool armed_ = false;
+    bool active_ = false;
+    std::uint16_t buttons_ = 0;
+    std::uint8_t dpad_ = 0;
+    std::uint8_t rear_ = 0;
+    bool l2_ = false;
+    bool r2_ = false;
+    bool left_ = false;
+    bool right_ = false;
+};
+
 // Joins the mapping channel, the engine, tuning and the keyboard/mouse output
 // for the bridge's input loop.
 class MappingRuntime final : private MappingSink {
@@ -49,7 +77,7 @@ public:
     void closeInbox() { inbox_.close(); }
 
     // Everything below runs on the input thread.
-    void poll();
+    void poll(Clock::time_point now = Clock::now());
     // True after a profile was loaded or removed.
     [[nodiscard]] bool takeProfileChange() noexcept;
     // True when --rear-map and the mode button's own action are replaced.
@@ -60,6 +88,19 @@ public:
     // button filter; raw.mapped is cleared to match.
     void restorePhysical(dualsense::DualSenseInputState& state,
                          platform::PhysicalRawButtons& raw) const noexcept;
+    // Input capture: the game gets a neutral controller. gate() comes before the
+    // mode button filter and process() or silence(); it neutralizes while
+    // captured and hides what was held when capture ended. process() calls it
+    // itself when the caller did not.
+    void gate(dualsense::DualSenseInputState& state, platform::PhysicalRawButtons& raw,
+              Clock::time_point now);
+    [[nodiscard]] bool captured() const noexcept { return capturing_; }
+    // True once after capture started or ended: the mode button filter starts over.
+    [[nodiscard]] bool takeCaptureChange() noexcept;
+    // A lost controller ends capture, and there is none to capture until it returns.
+    void setControllerPresent(bool present);
+    // Ends capture for good and gives the client its line.
+    void shutdown();
     void modeTap(Clock::time_point now);
     // Mapping and tuning, in place.
     void process(dualsense::DualSenseInputState& state, const platform::PhysicalRawButtons& raw,
@@ -84,6 +125,34 @@ private:
     void type(std::uint8_t code) override;
     void sendLine(std::string line);
     void announceStopChange();
+    void startCapture(Clock::time_point now);
+    void endCapture(bool announce = true);
+    void expireCapture(Clock::time_point now);
+    void sendCapture(bool on);
+    void reportInput(std::uint32_t physical, const dualsense::DualSenseInputState& raw,
+                     std::uint8_t l2, std::uint8_t r2,
+                     const dualsense::DualSenseInputState& tuned, Clock::time_point now);
+    void restartInput() noexcept;
+
+    // What the controller really reported, when gate() changed it.
+    struct Physical {
+        dualsense::DualSenseInputState state;
+        platform::PhysicalRawButtons raw;
+    };
+    std::optional<Physical> physical_;
+    bool gated_ = false;
+    bool capturing_ = false;
+    bool captureChanged_ = false;
+    bool controllerPresent_ = true;
+    Clock::time_point captureAt_{};
+    std::uint64_t captureTicket_ = 0;
+    CaptureRelease release_;
+    bool captureCombo_ = false;
+    Clock::time_point captureComboSince_{};
+    // Button states not yet reported, so that a short tap is not lost.
+    std::array<std::uint32_t, 6> inputSteps_{};
+    std::size_t inputStepCount_ = 0;
+    std::uint32_t sentButtons_ = 0;
 
     std::optional<unsigned> modeSource_;
     CommandInbox inbox_;

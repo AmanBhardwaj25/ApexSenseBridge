@@ -40,7 +40,8 @@ namespace ApexSenseBridgeTray.InteropTests
                 { "menus", () => FeatureTests.RadialMenus(args[0]) },
                 { "switcher", () => FeatureTests.Switcher(args[0]) },
                 { "shortcuts", () => FeatureTests.Shortcuts(args[0]) },
-                { "table", () => FeatureTests.Table(args[0]) }
+                { "table", () => FeatureTests.Table(args[0]) },
+                { "capture", () => CaptureTests.Run(args[0]) }
             };
             if (args.Length == 3)
             {
