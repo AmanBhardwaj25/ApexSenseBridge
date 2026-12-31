@@ -158,6 +158,8 @@ int main(int argc, char** argv) {
             int value = 0;
             words >> value;
             controller.gyroX = static_cast<std::int16_t>(value);
+        } else if (!command.empty() && verb != "quit") {
+            print("BAD " + verb);
         }
 
         // The same order as the bridge's input loop.

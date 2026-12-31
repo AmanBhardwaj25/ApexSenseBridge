@@ -3,7 +3,9 @@ using ApexSenseBridgeTray.Services;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.IO;
 using System.Linq;
+using System.Text;
 using System.Threading;
 
 namespace ApexSenseBridgeTray.InteropTests
@@ -37,6 +39,7 @@ namespace ApexSenseBridgeTray.InteropTests
     {
         internal readonly string Token = Guid.NewGuid().ToString("N").ToUpperInvariant();
         private readonly Process process;
+        private readonly StreamWriter input;
         private readonly List<string> lines = new List<string>();
         private int acknowledged;
 
@@ -62,6 +65,7 @@ namespace ApexSenseBridgeTray.InteropTests
                 }
             };
             process.Start();
+            input = new StreamWriter(process.StandardInput.BaseStream, new UTF8Encoding(false));
             process.BeginOutputReadLine();
             if (!Check.Wait(() => Count("READY") == 1, 5000)) throw new InvalidOperationException("The host did not start.");
         }
@@ -73,10 +77,14 @@ namespace ApexSenseBridgeTray.InteropTests
         {
             int before;
             lock (lines) before = acknowledged;
-            process.StandardInput.WriteLine(command);
-            process.StandardInput.Flush();
+            int mark = Mark();
+            input.WriteLine(command);
+            input.Flush();
             if (!Check.Wait(() => { lock (lines) return acknowledged > before; }))
                 throw new InvalidOperationException("The host did not take: " + command);
+            var bad = Since(mark, "BAD ");
+            if (bad.Count > 0)
+                throw new InvalidOperationException("The host refused \"" + command + "\": " + string.Join(", ", bad.ToArray()));
         }
 
         internal void Press(string buttons) { Send("press " + buttons); }
@@ -137,8 +145,8 @@ namespace ApexSenseBridgeTray.InteropTests
             {
                 if (!process.HasExited)
                 {
-                    process.StandardInput.WriteLine("quit");
-                    process.StandardInput.Close();
+                    input.WriteLine("quit");
+                    input.Close();
                     if (!process.WaitForExit(3000)) Kill();
                 }
             }
