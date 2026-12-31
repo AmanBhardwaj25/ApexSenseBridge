@@ -330,6 +330,7 @@ public:
         result.outputReports = outputReports_.load(std::memory_order_relaxed);
         result.triggerReports = triggerReports_.load(std::memory_order_relaxed);
         result.rumbleReports = rumbleReports_.load(std::memory_order_relaxed);
+        result.nonZeroRumbleReports = nonZeroRumbleReports_.load(std::memory_order_relaxed);
         result.audioHapticsFrames = audioHapticsFrames_.load(std::memory_order_relaxed);
         result.audioHapticsDelivered =
             audioHapticsDelivered_.load(std::memory_order_relaxed);
@@ -393,6 +394,9 @@ private:
             outputReports_.fetch_add(1, std::memory_order_relaxed);
             if (feedback.hasTriggerEffect()) {
                 triggerReports_.fetch_add(1, std::memory_order_relaxed);
+            }
+            if (feedback.hasRumble()) {
+                nonZeroRumbleReports_.fetch_add(1, std::memory_order_relaxed);
             }
             if (feedback.requestsRumbleUpdate()) {
                 rumbleReports_.fetch_add(1, std::memory_order_relaxed);
@@ -531,6 +535,7 @@ private:
         outputReports_.store(0, std::memory_order_relaxed);
         triggerReports_.store(0, std::memory_order_relaxed);
         rumbleReports_.store(0, std::memory_order_relaxed);
+        nonZeroRumbleReports_.store(0, std::memory_order_relaxed);
         audioHapticsFrames_.store(0, std::memory_order_relaxed);
         audioHapticsDelivered_.store(0, std::memory_order_relaxed);
         audioHapticsCoalesced_.store(0, std::memory_order_relaxed);
@@ -583,6 +588,7 @@ private:
     std::atomic_uint64_t outputReports_{0};
     std::atomic_uint64_t triggerReports_{0};
     std::atomic_uint64_t rumbleReports_{0};
+    std::atomic_uint64_t nonZeroRumbleReports_{0};
     std::atomic_uint64_t audioHapticsFrames_{0};
     std::atomic_uint64_t audioHapticsDelivered_{0};
     std::atomic_uint64_t audioHapticsCoalesced_{0};

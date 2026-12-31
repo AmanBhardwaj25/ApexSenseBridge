@@ -3,7 +3,9 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <iosfwd>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -33,12 +35,19 @@ struct HapticAudioFormat {
     std::uint16_t channels = 0;
     std::uint32_t channelMask = 0;
     std::uint32_t physicalSpeakerMask = 0;
+    // HRESULT of the last attempt to open, write and commit the speaker setup.
+    std::uint32_t configurationResult = 0;
 };
 
 [[nodiscard]] const char* hapticAudioFormatStatusName(HapticAudioFormatStatus status) noexcept;
 [[nodiscard]] HapticAudioFormatStatus classifyHapticAudioFormat(
     std::uint16_t channels, std::uint32_t channelMask,
     std::uint32_t physicalSpeakerMask) noexcept;
+
+// True when quadraphonic audio was wanted and is not confirmed.
+[[nodiscard]] bool hapticAudioFormatNeedsWarning(const HapticAudioFormat& format) noexcept;
+// The virtual_audio_* lines of the log and session summary.
+void writeVirtualAudioFormat(std::ostream& output, const HapticAudioFormat& format);
 
 // Takes a snapshot before VIIPER creates its virtual DualSense, then restores
 // only roles that Windows redirected to the newly-created controller endpoint.
@@ -76,6 +85,24 @@ namespace detail {
 [[nodiscard]] bool matchesVirtualDualSenseAudioIdentity(
     std::wstring_view deviceInstanceId,
     std::wstring_view friendlyName) noexcept;
+
+enum class HapticSetupStep {
+    Wait,
+    // Set quadraphonic as soon as the endpoint appears: a game may open it at once.
+    Configure,
+    // Set it again if needed and read back the format Windows really uses.
+    Verify,
+    // More than one new endpoint matches: none of them can be trusted.
+    Ambiguous,
+};
+
+// Time Windows gets to publish the endpoint properties and mix format, and a
+// second matching endpoint to show up, before the result is trusted.
+inline constexpr std::chrono::milliseconds kHapticSettleTime{250};
+
+[[nodiscard]] HapticSetupStep nextHapticSetupStep(
+    bool requested, bool configured, bool finished, std::size_t candidates,
+    std::optional<std::chrono::milliseconds> sinceFirstObserved) noexcept;
 
 } // namespace detail
 

@@ -235,10 +235,13 @@ constexpr std::array<ERole, 3> kRoles{
     eConsole, eMultimedia, eCommunications,
 };
 
-void configureHapticEndpoint(IMMDevice* endpoint) {
+// Returns the first failure of opening, writing or committing the property store.
+HRESULT configureHapticEndpoint(IMMDevice* endpoint) {
     constexpr ULONG kQuadSpeakerMask = 0x33;
     ComPtr<IPropertyStore> properties;
-    if (SUCCEEDED(endpoint->OpenPropertyStore(STGM_READWRITE, &properties))) {
+    HRESULT outcome = endpoint->OpenPropertyStore(STGM_READWRITE, &properties);
+    if (SUCCEEDED(outcome)) {
+        outcome = S_OK;
         bool changed = false;
         for (const auto& key : {PKEY_AudioEndpoint_PhysicalSpeakers,
                                 PKEY_AudioEndpoint_FullRangeSpeakers}) {
@@ -252,23 +255,34 @@ void configureHapticEndpoint(IMMDevice* endpoint) {
             PropVariantInit(&quad);
             quad.vt = VT_UI4;
             quad.ulVal = kQuadSpeakerMask;
-            changed = SUCCEEDED(properties->SetValue(key, quad)) || changed;
+            const HRESULT written = properties->SetValue(key, quad);
+            if (SUCCEEDED(written)) changed = true;
+            else if (SUCCEEDED(outcome)) outcome = written;
         }
-        if (changed) (void)properties->Commit();
+        if (changed) {
+            const HRESULT committed = properties->Commit();
+            if (FAILED(committed) && SUCCEEDED(outcome)) outcome = committed;
+        }
     }
     ComPtr<IAudioEndpointVolume> volume;
     if (FAILED(endpoint->Activate(__uuidof(IAudioEndpointVolume), CLSCTX_INPROC_SERVER,
-        nullptr, reinterpret_cast<void**>(volume.GetAddressOf())))) return;
+        nullptr, reinterpret_cast<void**>(volume.GetAddressOf())))) return outcome;
     (void)volume->SetMute(FALSE, nullptr);
     (void)volume->SetMasterVolumeLevelScalar(1.0f, nullptr);
+    return outcome;
 }
 
 HapticAudioFormat inspectHapticAudioFormat(
     IMMDeviceEnumerator* enumerator, const std::wstring& endpointId) {
     HapticAudioFormat format{HapticAudioFormatStatus::Unknown};
     ComPtr<IMMDevice> endpoint;
-    if (FAILED(enumerator->GetDevice(endpointId.c_str(), &endpoint))) return format;
-    configureHapticEndpoint(endpoint.Get());
+    const HRESULT found = enumerator->GetDevice(endpointId.c_str(), &endpoint);
+    if (FAILED(found)) {
+        format.configurationResult = static_cast<std::uint32_t>(found);
+        return format;
+    }
+    format.configurationResult =
+        static_cast<std::uint32_t>(configureHapticEndpoint(endpoint.Get()));
     ComPtr<IPropertyStore> properties;
     if (SUCCEEDED(endpoint->OpenPropertyStore(STGM_READ, &properties))) {
         PROPVARIANT value;
@@ -377,6 +391,7 @@ bool VirtualDualSenseAudioEndpointProtection::protectAfterVirtualDualSenseStart(
     std::chrono::milliseconds timeout, std::string& error, bool inspectHapticFormat) noexcept {
     error.clear();
     impl_->restoredRoles = 0;
+    impl_->virtualEndpointId.clear();
     impl_->hapticFormat = {inspectHapticFormat ? HapticAudioFormatStatus::NotObserved
                                             : HapticAudioFormatStatus::NotRequested};
     if (!impl_->captured) {
@@ -403,7 +418,8 @@ bool VirtualDualSenseAudioEndpointProtection::protectAfterVirtualDualSenseStart(
         std::optional<std::chrono::steady_clock::time_point> candidateObservedAt;
         std::optional<std::chrono::steady_clock::time_point> lastRestoreAt;
         bool restored = false;
-        bool hapticFormatInspected = false;
+        bool hapticConfigured = false;
+        bool hapticFinished = false;
 
         while (std::chrono::steady_clock::now() <= deadline ||
                (candidateObservedAt &&
@@ -427,28 +443,42 @@ bool VirtualDualSenseAudioEndpointProtection::protectAfterVirtualDualSenseStart(
             }
 
             const auto now = std::chrono::steady_clock::now();
-            if (inspectHapticFormat && !hapticFormatInspected && candidateObservedAt &&
-                now >= *candidateObservedAt + std::chrono::milliseconds(250) &&
-                !candidates.empty()) {
-                // Do not select a controller by name when multiple new audio
-                // endpoints match. Reading is harmless, but a positive result
-                // for the wrong endpoint would conceal the real configuration.
-                impl_->hapticFormat = {HapticAudioFormatStatus::Unknown};
-                if (candidates.size() == 1) {
-                    const auto endpoint = std::find_if(endpoints.begin(), endpoints.end(),
-                        [&candidates](const auto& info) {
-                            return candidates.contains(normalized(info.id));
-                        });
-                    if (endpoint != endpoints.end()) {
-                        // Endpoint IDs are opaque. Pass the exact GetId value,
-                        // not the normalized key used for identity comparisons.
-                        impl_->hapticFormat = inspectHapticAudioFormat(enumerator.Get(), endpoint->id);
-                    }
-                }
-                hapticFormatInspected = true;
-            }
             if (!candidates.empty() && !candidateObservedAt) {
                 candidateObservedAt = now;
+            }
+            std::optional<std::chrono::milliseconds> sinceObserved;
+            if (candidateObservedAt) {
+                sinceObserved = std::chrono::duration_cast<std::chrono::milliseconds>(
+                    now - *candidateObservedAt);
+            }
+            const auto step = detail::nextHapticSetupStep(
+                inspectHapticFormat, hapticConfigured, hapticFinished,
+                candidates.size(), sinceObserved);
+            if (step == detail::HapticSetupStep::Ambiguous) {
+                // Do not select a controller by name when multiple new audio
+                // endpoints match. A positive result for the wrong endpoint
+                // would conceal the real configuration.
+                impl_->hapticFormat = {HapticAudioFormatStatus::Unknown};
+                hapticFinished = true;
+            } else if (step != detail::HapticSetupStep::Wait) {
+                const auto endpoint = std::find_if(endpoints.begin(), endpoints.end(),
+                    [&candidates](const auto& info) {
+                        return candidates.contains(normalized(info.id));
+                    });
+                if (endpoint != endpoints.end()) {
+                    // Endpoint IDs are opaque. Pass the exact GetId value,
+                    // not the normalized key used for identity comparisons.
+                    const auto format =
+                        inspectHapticAudioFormat(enumerator.Get(), endpoint->id);
+                    hapticConfigured = true;
+                    impl_->hapticFormat = format;
+                    if (step == detail::HapticSetupStep::Verify) {
+                        hapticFinished = true;
+                    } else {
+                        // Not trusted before the settle time has passed.
+                        impl_->hapticFormat.status = HapticAudioFormatStatus::Unknown;
+                    }
+                }
             }
             if (candidates.size() == 1 && impl_->virtualEndpointId.empty()) {
                 for (const auto& endpoint : endpoints) {

@@ -165,7 +165,13 @@ int main() {
         "dualsense_trigger_reports", "dualsense_rumble_reports",
         "dualsense_malformed_feedback_frames", "dualsense_unknown_feedback_frames",
         "audio_haptics_delivered",
-        "audio_haptics_coalesced"};
+        "audio_haptics_coalesced", "dualsense_nonzero_motor_reports",
+        "virtual_audio_format", "virtual_audio_mix_channels", "virtual_audio_channel_mask",
+        "virtual_audio_physical_speaker_mask", "virtual_audio_configuration_result",
+        "ds4_output_reports", "ds4_rumble_reports", "ds4_nonzero_motor_reports",
+        "ds4_last_flags", "ds4_max_small_motor", "ds4_max_large_motor",
+        "xbox360_output_reports", "xbox360_rumble_reports", "xbox360_nonzero_motor_reports",
+        "xbox360_last_flags", "xbox360_max_small_motor", "xbox360_max_large_motor"};
     for (const std::string_view key : requiredKeys) {
         const std::string token = "\"" + std::string(key) + "\":";
         const auto first = json.find(token);

@@ -266,8 +266,29 @@ void writeBridgeTelemetry(std::ostream& output, const BridgeTelemetry& telemetry
                   (1024.0 * 1024.0) << ",\n"
            << "  \"peak_working_set_mib\": "
            << static_cast<double>(telemetry.processUsage.peakWorkingSetBytes) /
-                  (1024.0 * 1024.0) << ",\n"
-           << "  \"audio_haptics_received\": " << virtualStats.audioHapticsFrames << ",\n"
+                  (1024.0 * 1024.0) << ",\n";
+    const auto& virtualAudio = telemetry.virtualAudioFormat;
+    output << "  \"dualsense_nonzero_motor_reports\": " << virtualStats.nonZeroRumbleReports
+           << ",\n  \"virtual_audio_format\": \""
+           << asb::platform::hapticAudioFormatStatusName(virtualAudio.status) << "\""
+           << ",\n  \"virtual_audio_mix_channels\": " << virtualAudio.channels
+           << ",\n  \"virtual_audio_channel_mask\": " << virtualAudio.channelMask
+           << ",\n  \"virtual_audio_physical_speaker_mask\": " << virtualAudio.physicalSpeakerMask
+           << ",\n  \"virtual_audio_configuration_result\": " << virtualAudio.configurationResult << ",\n";
+    const auto writeGamepad = [&output](const char* prefix,
+                                        const asb::controller::GamepadOutputStats& stats) {
+        output << "  \"" << prefix << "_output_reports\": " << stats.reports
+               << ",\n  \"" << prefix << "_rumble_reports\": " << stats.rumbleRequests
+               << ",\n  \"" << prefix << "_nonzero_motor_reports\": " << stats.nonZeroMotorReports
+               << ",\n  \"" << prefix << "_last_flags\": " << static_cast<unsigned>(stats.lastFlags)
+               << ",\n  \"" << prefix << "_max_small_motor\": "
+               << static_cast<unsigned>(stats.maximumSmallMotor)
+               << ",\n  \"" << prefix << "_max_large_motor\": "
+               << static_cast<unsigned>(stats.maximumLargeMotor) << ",\n";
+    };
+    writeGamepad("ds4", telemetry.ds4Output);
+    writeGamepad("xbox360", telemetry.xbox360Output);
+    output << "  \"audio_haptics_received\": " << virtualStats.audioHapticsFrames << ",\n"
            << "  \"dualsense_output_reports\": " << virtualStats.outputReports << ",\n"
            << "  \"dualsense_trigger_reports\": " << virtualStats.triggerReports << ",\n"
            << "  \"dualsense_rumble_reports\": " << virtualStats.rumbleReports << ",\n"

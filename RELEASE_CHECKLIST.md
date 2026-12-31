@@ -148,6 +148,8 @@ Still pending:
 - Automatic Quadraphonic setup: with a virtual DualSense never configured before,
   `apex6_audio_format=quadraphonic` and `apex6_audio_physical_speaker_mask=51` in the
   log, and the default output device and its volume are unchanged.
+- The same on APEX 4 and APEX 5 with grip vibration, at startup and after switching
+  back to the DualSense: `virtual_audio_format=quadraphonic` in the log.
 - APEX 6 Pro stick touchpad, in a game: the left stick still moves the character while
   FN is held, and nothing changes when it is off.
 - APEX 5: a game with gyro aiming (no more "steering wheel"); the axes are confirmed by

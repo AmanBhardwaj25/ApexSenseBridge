@@ -212,6 +212,10 @@ public:
 
     std::string backendVersion() const override { return backendVersion_; }
     std::uint64_t inputUpdates() const noexcept override { return inputUpdates_; }
+    GamepadOutputStats outputStats(ControllerType type) const noexcept override {
+        return type == ControllerType::DualShock4 ? ds4Output_.snapshot()
+                                                  : xboxOutput_.snapshot();
+    }
 
 private:
     bool load(ControllerType type, std::string& error) {
@@ -313,11 +317,16 @@ private:
         callbackTarget() = next;
     }
 
-    static void deliverRumble(ViiperHandle handle, std::uint8_t lowFrequency,
+    static void deliverRumble(ViiperHandle handle, ControllerType type, std::uint8_t flags,
+                              bool requested, std::uint8_t lowFrequency,
                               std::uint8_t highFrequency) noexcept {
         std::lock_guard lock(callbackMutex());
         auto* target = callbackTarget();
-        if (!target || target->device_ != handle || !target->handler_) return;
+        if (!target || target->device_ != handle) return;
+        // Low frequency is the large motor.
+        (type == ControllerType::DualShock4 ? target->ds4Output_ : target->xboxOutput_)
+            .record(flags, requested, highFrequency, lowFrequency);
+        if (!requested || !target->handler_) return;
         dualsense::DualSenseFeedback feedback{};
         feedback.kind = dualsense::FeedbackKind::HidOutput;
         feedback.enableBits1 = 0x01;
@@ -334,12 +343,14 @@ private:
                                  std::uint8_t rumbleSmall, std::uint8_t rumbleLarge,
                                  std::uint8_t, std::uint8_t, std::uint8_t, std::uint8_t,
                                  std::uint8_t) noexcept {
-        if ((flags & 0x01) != 0) deliverRumble(handle, rumbleLarge, rumbleSmall);
+        // As on a real pad, the motor bytes only count when bit 0 is set.
+        deliverRumble(handle, ControllerType::DualShock4, flags, (flags & 0x01) != 0,
+                      rumbleLarge, rumbleSmall);
     }
 
     static void __cdecl xboxThunk(ViiperHandle handle, std::uint8_t leftMotor,
                                   std::uint8_t rightMotor) noexcept {
-        deliverRumble(handle, leftMotor, rightMotor);
+        deliverRumble(handle, ControllerType::Xbox360, 0, true, leftMotor, rightMotor);
     }
 
     std::filesystem::path libraryPath_;
@@ -352,6 +363,8 @@ private:
     ViiperHandle device_ = 0;
     std::atomic_bool connected_{false};
     std::uint64_t inputUpdates_ = 0;
+    GamepadOutputCounters ds4Output_;
+    GamepadOutputCounters xboxOutput_;
     bool createdAny_ = false;
     std::vector<std::wstring> baseline_;
     std::vector<std::wstring> own_;

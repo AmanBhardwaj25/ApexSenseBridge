@@ -1,6 +1,7 @@
 #pragma once
 
 #include "controller/ControllerType.h"
+#include "controller/GamepadOutputStats.h"
 #include "dualsense/DualSenseInput.h"
 #include "dualsense/VirtualDualSense.h"
 
@@ -49,6 +50,8 @@ public:
     virtual bool closeAndConfirm(std::string& error) = 0;
     [[nodiscard]] virtual std::string backendVersion() const = 0;
     [[nodiscard]] virtual std::uint64_t inputUpdates() const noexcept = 0;
+    // Session totals for this pad type.
+    [[nodiscard]] virtual GamepadOutputStats outputStats(ControllerType type) const noexcept = 0;
 };
 
 // An empty path means libVIIPER.dll next to the executable.

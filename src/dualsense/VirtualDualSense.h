@@ -33,6 +33,8 @@ struct VirtualDualSenseStats {
     std::uint64_t outputReports = 0;
     std::uint64_t triggerReports = 0;
     std::uint64_t rumbleReports = 0;
+    // Output reports with a motor byte other than zero, requested or not.
+    std::uint64_t nonZeroRumbleReports = 0;
     std::uint64_t audioHapticsFrames = 0;
     std::uint64_t audioHapticsDelivered = 0;
     std::uint64_t audioHapticsCoalesced = 0;

@@ -589,10 +589,15 @@ int commandBridgeTriggers(int argc, char** argv) {
         };
     std::future<bool> audioProtectionFuture;
     bool audioProtectionOk = true;
+    // Both are written by whoever creates a DualSense. During a controller switch
+    // that is the worker thread, so only read them while no switch is running.
+    bool virtualAudioRequested = false;
+    bool virtualAudioReportPending = false;
     const auto probeFirmware = [&dualSenseBaseline, &dualSenseProbeEnvironment,
                                 &virtualProbeReports, &audioProtection,
                                 &audioProtectionError, &audioProtectionFuture, &startup,
-                                inspectHapticFormat = apex6Pro && options.routeRumble]
+                                &virtualAudioRequested, &virtualAudioReportPending,
+                                inspectHapticFormat = options.routeRumble]
         (std::string& probeError) {
         startup.enter("firmware-check");
         if (audioProtectionFuture.valid()) {
@@ -603,6 +608,8 @@ int commandBridgeTriggers(int argc, char** argv) {
             }
         }
         audioProtectionError.clear();
+        virtualAudioRequested = inspectHapticFormat;
+        virtualAudioReportPending = inspectHapticFormat;
         // Start watching as soon as each virtual controller has accepted its
         // initial state. This covers both the first attach and an automatic
         // recreation without delaying HID readiness verification.
@@ -627,6 +634,40 @@ int commandBridgeTriggers(int argc, char** argv) {
         }
         virtualProbeReports.push_back(std::move(report));
         return readiness;
+    };
+    // The protection thread writes the result: read it only after its future.
+    const auto virtualAudioFormat = [&audioProtection, &virtualAudioRequested]() {
+        auto format = audioProtection.hapticFormat();
+        if (virtualAudioRequested &&
+            format.status == asb::platform::HapticAudioFormatStatus::NotRequested) {
+            format.status = asb::platform::HapticAudioFormatStatus::NotObserved;
+        }
+        return format;
+    };
+    // Never blocks: does nothing until the result is there.
+    const auto reportVirtualAudio = [&]() {
+        if (!virtualAudioReportPending) return;
+        if (audioProtectionFuture.valid()) {
+            if (audioProtectionFuture.wait_for(std::chrono::seconds(0)) !=
+                std::future_status::ready) {
+                return;
+            }
+            if (!audioProtectionFuture.get()) {
+                std::cerr << "Warning: Windows default-audio protection failed: "
+                          << audioProtectionError << '\n';
+            }
+        }
+        virtualAudioReportPending = false;
+        const auto format = virtualAudioFormat();
+        asb::platform::writeVirtualAudioFormat(std::cout, format);
+        std::cout << std::flush;
+        if (asb::platform::hapticAudioFormatNeedsWarning(format)) {
+            std::cerr << "Warning: quadraphonic audio could not be set or verified on the "
+                         "virtual DualSense. Game vibration sent as DualSense audio may be "
+                         "silent. Open mmsys.cpl > Playback > Wireless Controller > Configure "
+                         "> Quadraphonic, keep your normal speakers as default, then restart "
+                         "the game.\n";
+        }
     };
     const auto waitForRemoval = [&dualSenseBaseline, &dualSenseProbeEnvironment,
                                  &startup](std::string& removalError) {
@@ -1021,6 +1062,9 @@ int commandBridgeTriggers(int argc, char** argv) {
                          "Keep your normal speakers as the default output, then restart the game "
                          "after configuration (or after recreating the bridge).\n";
         }
+        // The APEX 6 warning above already covers this result.
+        virtualAudioReportPending = false;
+        asb::platform::writeVirtualAudioFormat(std::cout, format);
     }
     if (apex6Pro && options.routeRumble) {
         std::cout << "apex6_pcm_gain_percent=" << options.apex6HapticGainPercent << std::endl;
@@ -1059,7 +1103,8 @@ int commandBridgeTriggers(int argc, char** argv) {
     }
     const auto startAudioRouting = [&]() {
         if (options.speakerAudioRouting || options.microphoneAudioRouting) {
-            if (options.speakerAudioRouting && audioProtectionFuture.valid()) {
+            // The router asks for the endpoint the protection thread finds.
+            if (audioProtectionFuture.valid()) {
                 audioProtectionOk = audioProtectionFuture.get();
                 if (!audioProtectionOk) {
                     std::cerr << "Warning: Windows default-audio protection failed: "
@@ -1377,6 +1422,8 @@ int commandBridgeTriggers(int argc, char** argv) {
         }
     };
 
+    // Set once the switcher below exists.
+    const asb::controller::ControllerSwitcher* switcher = nullptr;
     const auto neutralizeForSwitch = [&]() {
         asb::dualsense::DualSenseInputState neutral{};
         if (lastPhysicalInput) {
@@ -1389,6 +1436,29 @@ int commandBridgeTriggers(int argc, char** argv) {
         lastForwardedInput = neutral;
         touchpadStickMapper.reset();
         feedbackRouter.detach();
+        // What the controller being removed received; its rumble bridge goes too.
+        const auto leaving = switcher->current();
+        std::cout << "controller_output type=" << asb::controller::controllerTypeName(leaving);
+        if (leaving == ControllerType::DualSense) {
+            const auto stats = virtualDualSense->stats();
+            const auto rumble = rumbleBridge ? rumbleBridge->stats()
+                                             : asb::dualsense::RumbleBridgeStats{};
+            std::cout << " output_reports=" << stats.outputReports
+                      << " rumble_reports=" << stats.rumbleReports
+                      << " nonzero_motor_reports=" << stats.nonZeroRumbleReports
+                      << " audio_haptics_frames=" << stats.audioHapticsFrames
+                      << " audio_max_left_peak=" << rumble.maximumLeftPeak
+                      << " audio_max_right_peak=" << rumble.maximumRightPeak << std::endl;
+        } else {
+            const auto stats = gamepad->outputStats(leaving);
+            std::cout << " output_reports=" << stats.reports
+                      << " rumble_reports=" << stats.rumbleRequests
+                      << " nonzero_motor_reports=" << stats.nonZeroMotorReports
+                      << " last_flags=" << static_cast<unsigned>(stats.lastFlags)
+                      << " max_small_motor=" << static_cast<unsigned>(stats.maximumSmallMotor)
+                      << " max_large_motor=" << static_cast<unsigned>(stats.maximumLargeMotor)
+                      << std::endl;
+        }
         if (audioRouter) {
             audioRouter->stop();
             audioRouter.reset();
@@ -1413,6 +1483,7 @@ int commandBridgeTriggers(int argc, char** argv) {
     };
     asb::controller::ControllerSwitcher controllerSwitcher(
         options.controllerType, switchHooks, neutralizeForSwitch);
+    switcher = &controllerSwitcher;
 
     asb::platform::SessionTuningController controllerState;
     std::uint32_t controllerSwitchFailures = 0;
@@ -1963,6 +2034,7 @@ int commandBridgeTriggers(int argc, char** argv) {
             }
         }
         if (const auto report = controllerSwitcher.tick(); report && !applySwitch(*report)) break;
+        if (!controllerSwitcher.busy()) reportVirtualAudio();
         if (const bool pulse = feedbackPulse.on(std::chrono::steady_clock::now());
             pulse != pulseOn && !controllerSwitcher.busy()) {
             setPulse(pulse);
@@ -2266,17 +2338,17 @@ int commandBridgeTriggers(int argc, char** argv) {
     }
     mappedTouchpadHold.finish(trackingFinishedAt);
     virtualTouchpadHold.finish(trackingFinishedAt);
+    if (const auto report = controllerSwitcher.finish();
+        report && (report->outcome == asb::controller::SwitchOutcome::Switched ||
+                   report->outcome == asb::controller::SwitchOutcome::Reverted)) {
+        activeController = controllerFor(report->active);
+    }
     if (audioProtectionFuture.valid()) audioProtectionOk = audioProtectionFuture.get();
     if (!audioProtectionOk) {
         std::cerr << "Warning: Windows default-audio protection failed: "
                   << audioProtectionError << '\n';
     }
 
-    if (const auto report = controllerSwitcher.finish();
-        report && (report->outcome == asb::controller::SwitchOutcome::Switched ||
-                   report->outcome == asb::controller::SwitchOutcome::Reverted)) {
-        activeController = controllerFor(report->active);
-    }
     if (sessionControl) {
         std::string ignored;
         (void)sessionControl->publish(asb::platform::SessionPhase::Stopping, 0,
@@ -2389,6 +2461,11 @@ int commandBridgeTriggers(int argc, char** argv) {
         if (apex6Pro) {
             telemetry.apex6Stats = apex6Stats;
             telemetry.apex6AudioFormat = audioProtection.hapticFormat();
+        }
+        telemetry.virtualAudioFormat = virtualAudioFormat();
+        if (gamepad) {
+            telemetry.ds4Output = gamepad->outputStats(ControllerType::DualShock4);
+            telemetry.xbox360Output = gamepad->outputStats(ControllerType::Xbox360);
         }
         telemetry.physicalStats = inputSourceStats;
         telemetry.processUsage = processUsageFinished;
@@ -2577,6 +2654,7 @@ int commandBridgeTriggers(int argc, char** argv) {
               << "dualsense_output_reports=" << virtualStats.outputReports << '\n'
               << "dualsense_trigger_reports=" << virtualStats.triggerReports << '\n'
               << "dualsense_rumble_reports=" << virtualStats.rumbleReports << '\n'
+              << "dualsense_nonzero_motor_reports=" << virtualStats.nonZeroRumbleReports << '\n'
               << "dualsense_malformed_feedback_frames=" << virtualStats.malformedFrames << '\n'
               << "dualsense_unknown_feedback_frames=" << virtualStats.unknownFrames << '\n'
               << "audio_haptics_frames=" << virtualStats.audioHapticsFrames << '\n'
@@ -2782,6 +2860,13 @@ int commandBridgeTriggers(int argc, char** argv) {
               << '\n'
               << "apex6_maximum_write_us=" << apex6Stats.maximumWriteDurationUs << '\n';
         writeApex6TriggerTrace(std::cout, apex6Stats);
+    }
+    asb::platform::writeVirtualAudioFormat(std::cout, virtualAudioFormat());
+    if (gamepad) {
+        asb::controller::writeGamepadOutputStats(
+            std::cout, "ds4", gamepad->outputStats(ControllerType::DualShock4));
+        asb::controller::writeGamepadOutputStats(
+            std::cout, "xbox360", gamepad->outputStats(ControllerType::Xbox360));
     }
     std::cout << "rumble_routing="
               << ((rumbleBridge || (apex6Bridge && options.routeRumble))

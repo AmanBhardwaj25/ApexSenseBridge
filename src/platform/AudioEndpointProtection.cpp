@@ -1,6 +1,9 @@
 #include "platform/AudioEndpointProtection.h"
 
 #include <cwctype>
+#include <iomanip>
+#include <ostream>
+#include <sstream>
 #include <string>
 
 namespace asb::platform {
@@ -58,7 +61,35 @@ HapticAudioFormatStatus classifyHapticAudioFormat(
     return HapticAudioFormatStatus::Quadraphonic;
 }
 
+bool hapticAudioFormatNeedsWarning(const HapticAudioFormat& format) noexcept {
+    return format.status != HapticAudioFormatStatus::NotRequested &&
+           format.status != HapticAudioFormatStatus::Quadraphonic;
+}
+
+void writeVirtualAudioFormat(std::ostream& output, const HapticAudioFormat& format) {
+    std::ostringstream result;
+    result << "0x" << std::hex << std::uppercase << std::setw(8) << std::setfill('0')
+           << format.configurationResult;
+    output << "virtual_audio_format=" << hapticAudioFormatStatusName(format.status) << '\n'
+           << "virtual_audio_mix_channels=" << format.channels << '\n'
+           << "virtual_audio_channel_mask=" << format.channelMask << '\n'
+           << "virtual_audio_physical_speaker_mask=" << format.physicalSpeakerMask << '\n'
+           << "virtual_audio_configuration_result=" << result.str() << '\n';
+}
+
 namespace detail {
+
+HapticSetupStep nextHapticSetupStep(
+    bool requested, bool configured, bool finished, std::size_t candidates,
+    std::optional<std::chrono::milliseconds> sinceFirstObserved) noexcept {
+    if (!requested || finished || !sinceFirstObserved || candidates == 0) {
+        return HapticSetupStep::Wait;
+    }
+    const bool settled = *sinceFirstObserved >= kHapticSettleTime;
+    if (candidates > 1) return settled ? HapticSetupStep::Ambiguous : HapticSetupStep::Wait;
+    if (settled) return HapticSetupStep::Verify;
+    return configured ? HapticSetupStep::Wait : HapticSetupStep::Configure;
+}
 
 bool matchesVirtualDualSenseAudioIdentity(
     std::wstring_view deviceInstanceId,

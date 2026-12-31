@@ -1,6 +1,7 @@
 #pragma once
 
 #include "cli/BridgeRuntimeSupport.h"
+#include "controller/GamepadOutputStats.h"
 #include "dualsense/AdaptiveTriggerBridge.h"
 #include "dualsense/Apex6HapticBridge.h"
 #include "dualsense/VirtualDualSense.h"
@@ -21,6 +22,9 @@ struct BridgeTelemetry {
     asb::dualsense::VirtualDualSenseStats virtualStats;
     std::optional<asb::dualsense::Apex6HapticBridgeStats> apex6Stats;
     std::optional<asb::platform::HapticAudioFormat> apex6AudioFormat;
+    asb::platform::HapticAudioFormat virtualAudioFormat;
+    asb::controller::GamepadOutputStats ds4Output;
+    asb::controller::GamepadOutputStats xbox360Output;
     asb::platform::PhysicalInputSourceStats physicalStats;
     ProcessUsageSnapshot processUsage;
     std::string inputBackend;

@@ -488,7 +488,8 @@ if(BUILD_TESTING)
     endif()
     add_test(NAME touchpad_stick_mapper COMMAND ApexSenseBridgeTouchpadStickMapperTests)
 
-    foreach(name IN ITEMS controller_conversion controller_switch mode_button)
+    foreach(name IN ITEMS controller_conversion controller_switch mode_button
+                        gamepad_output_stats)
         add_executable(ApexSenseBridge_${name}_tests tests/test_${name}.cpp)
         target_include_directories(ApexSenseBridge_${name}_tests PRIVATE src)
         if(MSVC)
