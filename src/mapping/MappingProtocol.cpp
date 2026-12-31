@@ -118,6 +118,8 @@ void ProtocolReader::line(std::string_view text, bool tooLong) {
     if (text == "CLEAR") send(ClientCommand::Type::Clear);
     else if (text == "INPUT ON") send(ClientCommand::Type::InputOn);
     else if (text == "INPUT OFF") send(ClientCommand::Type::InputOff);
+    else if (text == "OVERLAY ON") send(ClientCommand::Type::OverlayOn);
+    else if (text == "OVERLAY OFF") send(ClientCommand::Type::OverlayOff);
     else if (text == "RESUME") send(ClientCommand::Type::Resume);
     else reply("ERROR unknown command");
 }
@@ -194,7 +196,7 @@ std::uint64_t OutgoingQueue::push(std::string line, Kind kind) {
         const auto input = std::find_if(entries_.begin(), entries_.end(),
             [](const Entry& entry) { return entry.kind == Kind::Input; });
         if (input != entries_.end()) entries_.erase(input);
-        else if (kind != Kind::Held) return 0;
+        else if (kind != Kind::Held && kind != Kind::Menu) return 0;
     }
     const auto ticket = nextTicket_++;
     entries_.push_back({std::move(line), kind, ticket});

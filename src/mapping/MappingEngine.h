@@ -2,10 +2,12 @@
 
 #include "dualsense/DualSenseInput.h"
 #include "mapping/MappingProfile.h"
+#include "mapping/RadialMenu.h"
 
 #include <array>
 #include <chrono>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -25,6 +27,10 @@ public:
     virtual void mouse(MouseButton button, bool down) = 0;
     virtual void wheel(WheelDirection direction) = 0;
     virtual void run(const std::string& actionId, std::uint32_t revision) = 0;
+    // A MENU line without its first word.
+    virtual void menu(const std::string& line) = 0;
+    // type: an index of kTypeNames.
+    virtual void type(std::uint8_t code) = 0;
 };
 
 // Shortcuts, activators and held outputs. No clock of its own.
@@ -40,7 +46,14 @@ public:
     [[nodiscard]] const Profile* profile() const noexcept { return profile_.get(); }
 
     // down: physical source bits, after the mode button filter.
-    void step(std::uint32_t down, Clock::time_point now);
+    void step(std::uint32_t down, Clock::time_point now, const Sticks& sticks = {});
+    // A menu opens only while the client can draw it; turning this off closes one.
+    void setOverlay(bool on);
+    [[nodiscard]] bool menuOpen() const noexcept { return menu_.menu() != nullptr; }
+    // True while a stick still reads centre to the game.
+    [[nodiscard]] bool hidesStick() const noexcept {
+        return stickHidden(false) || stickHidden(true);
+    }
     // The mode button's own single mapping, fired when it is released.
     void modeTap(unsigned modeSource, Clock::time_point now);
     // Releases every output. Mapped buttons still held do nothing until
@@ -50,8 +63,8 @@ public:
     void resume();
     [[nodiscard]] bool stopped() const noexcept { return stopped_; }
 
-    // Applies held pad outputs and removes mapped buttons. Leaves the state
-    // untouched while stopped.
+    // Applies held pad outputs, removes mapped buttons and centres a stick a
+    // menu owns. Leaves the state untouched while stopped.
     void compose(dualsense::DualSenseInputState& state) const noexcept;
 
     // Buttons held across a profile change that still do nothing.
@@ -80,6 +93,25 @@ private:
         std::array<BindingState, kActivatorCount> bindings{};
     };
 
+    struct MenuRequest {
+        std::size_t control;
+        std::size_t activator;
+        bool held;
+    };
+
+    [[nodiscard]] bool stickHidden(bool right) const noexcept {
+        return (menu_.menu() && menu_.menu()->rightStick == right) || latch_[right ? 1 : 0] > 0;
+    }
+    void openMenu(const MenuRequest& request);
+    void updateMenu(Clock::time_point now);
+    void closeMenu();
+    // Everything that follows a menu closing.
+    void menuClosed(const Menu& menu);
+    // Apply and Back belong to the open menu: hidden, and their mappings quiet.
+    void claimMenuButtons();
+    void fireEntry(std::size_t control, bool held, Clock::time_point now);
+    void releaseApplied(Clock::time_point now);
+    void releaseLatches() noexcept;
     void press(std::size_t index, Clock::time_point pressedAt, Clock::time_point now);
     void release(std::size_t index, Clock::time_point now);
     void update(std::size_t index, Clock::time_point now);
@@ -94,6 +126,20 @@ private:
     [[nodiscard]] bool passesAnalog(unsigned source) const noexcept;
 
     MappingSink& sink_;
+    RadialMenu menu_;
+    std::optional<MenuRequest> menuRequest_;
+    MenuRequest opener_{};
+    std::vector<MenuEvent> menuEvents_;
+    Sticks sticks_;
+    bool overlay_ = false;
+    std::uint32_t openerHeld_ = 0; // opening buttons not yet let go
+    std::uint32_t menuPrevious_ = 0;
+    // Sources whose normal function a menu hides.
+    std::uint32_t hidden_ = 0;
+    // Travel below which a closed menu's stick returns to the game; 0 = free.
+    std::array<double, 2> latch_{};
+    std::optional<std::size_t> applied_; // entry control held by Apply
+    std::uint32_t appliedBy_ = 0;
     std::shared_ptr<const Profile> profile_;
     std::vector<ControlState> controls_;
     std::array<std::uint16_t, kPadOutputCount> pad_{};

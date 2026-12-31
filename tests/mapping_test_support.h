@@ -88,6 +88,15 @@ public:
     void run(const std::string& id, std::uint32_t revision) override {
         log.push_back("run " + id + " " + std::to_string(revision));
     }
+    std::vector<std::string> menus;
+    void menu(const std::string& line) override { menus.push_back(line); }
+    void type(std::uint8_t code) override { log.push_back("type " + std::to_string(code)); }
+    std::string takeMenu() {
+        std::string joined;
+        for (const auto& entry : menus) joined += (joined.empty() ? "" : "; ") + entry;
+        menus.clear();
+        return joined;
+    }
     [[nodiscard]] std::string take() {
         std::string joined;
         for (const auto& entry : log) joined += (joined.empty() ? "" : " ") + entry;

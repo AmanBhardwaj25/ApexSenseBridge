@@ -89,8 +89,9 @@ void MappingRuntime::poll() {
         switch (command.type) {
         case ClientCommand::Type::Hello:
             inputOn_ = false;
-            sendLine(engine_.stopped() ? "HELLO 1 map,tune,keys,input,stopped"
-                                       : "HELLO 1 map,tune,keys,input");
+            engine_.setOverlay(false);
+            sendLine(engine_.stopped() ? "HELLO 1 map,tune,keys,input,menu,stopped"
+                                       : "HELLO 1 map,tune,keys,input,menu");
             if (engine_.stopped()) sendLine("STOPPED");
             dispatcher_.repeatHeld();
             break;
@@ -114,8 +115,17 @@ void MappingRuntime::poll() {
             lastInputLine_.clear();
             break;
         case ClientCommand::Type::InputOff:
+            inputOn_ = false;
+            break;
         case ClientCommand::Type::Disconnected:
             inputOn_ = false;
+            engine_.setOverlay(false);
+            break;
+        case ClientCommand::Type::OverlayOn:
+            engine_.setOverlay(true);
+            break;
+        case ClientCommand::Type::OverlayOff:
+            engine_.setOverlay(false);
             break;
         case ClientCommand::Type::Stop:
             if (!engine_.stopped()) stopPulse_ = true;
@@ -173,7 +183,7 @@ void MappingRuntime::process(dualsense::DualSenseInputState& state,
         : down;
     if (modeSource_) down &= ~sourceBit(*modeSource_);
 
-    engine_.step(down, now);
+    engine_.step(down, now, {state.lx, state.ly, state.rx, state.ry});
     if (engine_.emergencyStops() != seenStops_) {
         seenStops_ = engine_.emergencyStops();
         stopPulse_ = true;
@@ -181,7 +191,7 @@ void MappingRuntime::process(dualsense::DualSenseInputState& state,
     announceStopChange();
 
     const auto* profile = engine_.profile();
-    const bool clearing = !profile && engine_.blocked() != 0;
+    const bool clearing = !profile && (engine_.blocked() != 0 || engine_.hidesStick());
     if (profile || clearing) {
         engine_.compose(state);
         if (profile && !engine_.stopped()) applyTuning(profile->tuning, state);
@@ -214,7 +224,7 @@ void MappingRuntime::process(dualsense::DualSenseInputState& state,
 
 void MappingRuntime::silence(dualsense::DualSenseInputState& state) {
     engine_.releaseAll();
-    if (replacesRearMap()) engine_.compose(state);
+    if (replacesRearMap() || engine_.hidesStick()) engine_.compose(state);
 }
 
 bool MappingRuntime::takeStopPulse() noexcept {
@@ -226,6 +236,21 @@ bool MappingRuntime::takeStopPulse() noexcept {
 MappingCounters MappingRuntime::counters() const noexcept {
     return {profileLoads_, profileErrors_, engine_.actionsFired(), dispatcher_.failures(),
             engine_.emergencyStops()};
+}
+
+TypeRequest MappingRuntime::takeTypeRequest() noexcept {
+    const auto request = typeRequest_;
+    typeRequest_ = {};
+    return request;
+}
+
+void MappingRuntime::menu(const std::string& line) {
+    outgoing_.push("MENU " + line + '\n', OutgoingQueue::Kind::Menu);
+}
+
+void MappingRuntime::type(std::uint8_t code) {
+    if (code == 0) typeRequest_.saveRequested = true;
+    else typeRequest_.requested = controller::controllerTypeFromValue(code);
 }
 
 void MappingRuntime::key(std::uint16_t code, bool down) {

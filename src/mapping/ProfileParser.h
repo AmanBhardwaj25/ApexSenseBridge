@@ -11,7 +11,7 @@
 namespace asb::mapping {
 
 inline constexpr std::size_t kMaximumLineBytes = 1024;
-inline constexpr std::size_t kMaximumProfileLines = 1024;
+inline constexpr std::size_t kMaximumProfileLines = 2048;
 
 struct ParseError {
     std::size_t line = 0; // 1 is the first line after PROFILE BEGIN

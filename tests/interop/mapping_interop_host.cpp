@@ -185,6 +185,10 @@ int main(int argc, char** argv) {
         }
         runtime.process(state, raw, {}, now);
         if (runtime.takeStopPulse()) print("PULSE");
+        // What the bridge would hand to the controller switcher.
+        const auto type = runtime.takeTypeRequest();
+        if (type.requested) print("TYPE " + std::to_string(static_cast<unsigned>(*type.requested)));
+        if (type.saveRequested) print("TYPE save");
         if (state != last) {
             last = state;
             char line[96];

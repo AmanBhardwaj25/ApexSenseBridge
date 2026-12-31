@@ -1560,6 +1560,15 @@ int commandBridgeTriggers(int argc, char** argv) {
     asb::mapping::ModeButtonFilter modeButtonFilter(
         options.modeButton ? asb::platform::rear::kRearButtonMasks[*options.modeButton]
                            : std::uint8_t{0});
+    // From the mode button's combos and from type: actions.
+    const auto applyTypeCommand = [&](std::optional<ControllerType> requested, bool save) {
+        if (requested) requestController(requested);
+        if (save) {
+            ++controllerState.saveRequestCounter;
+            std::cout << "Save of the controller type requested." << std::endl;
+            publishController();
+        }
+    };
     const auto applyModeButton = [&](asb::dualsense::DualSenseInputState& state,
                                      const asb::platform::PhysicalRawButtons& raw,
                                      std::chrono::steady_clock::time_point now) {
@@ -1571,12 +1580,7 @@ int commandBridgeTriggers(int argc, char** argv) {
             mapped ? asb::platform::rear::RearAction{}
                    : options.rearButtonBindings[*options.modeButton], now);
         if (events.tapped && mappingRuntime) mappingRuntime->modeTap(now);
-        if (events.requested) requestController(events.requested);
-        if (events.saveRequested) {
-            ++controllerState.saveRequestCounter;
-            std::cout << "Save of the controller type requested." << std::endl;
-            publishController();
-        }
+        applyTypeCommand(events.requested, events.saveRequested);
     };
     // Mode button, then mapping and tuning when the channel is in use.
     const auto applyMappings = [&](asb::dualsense::DualSenseInputState& state,
@@ -1587,6 +1591,8 @@ int commandBridgeTriggers(int argc, char** argv) {
         if (!mappingRuntime) return;
         mappingRuntime->process(state, raw, options.rearButtonBindings, now);
         if (mappingRuntime->takeStopPulse()) feedbackPulse.start(2, now);
+        const auto type = mappingRuntime->takeTypeRequest();
+        applyTypeCommand(type.requested, type.saveRequested);
     };
 
     const auto attachReturningController = [&](const asb::HidDeviceInfo& lostInterface,

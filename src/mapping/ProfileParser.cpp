@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <bit>
 #include <charconv>
+#include <utility>
 
 namespace asb::mapping {
 namespace {
@@ -78,6 +79,15 @@ bool keyCode(std::string_view text, std::uint16_t& code) {
     return numpad == 0 || code == kNumpadEnter;
 }
 
+// The rules of run: and menu: IDs.
+bool validId(std::string_view value) {
+    return !value.empty() && value.size() <= 32 &&
+           std::all_of(value.begin(), value.end(), [](char c) {
+               return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
+                      (c >= '0' && c <= '9') || c == '_' || c == '-';
+           });
+}
+
 bool parseAction(std::string_view text, Action& action, std::string& error) {
     if (text == "none") return true;
     const auto colon = text.find(':');
@@ -136,26 +146,72 @@ bool parseAction(std::string_view text, Action& action, std::string& error) {
         action.code = static_cast<std::uint8_t>(found - names.begin());
         return true;
     }
-    if (kind == "run") {
-        action.kind = ActionKind::Run;
-        const bool valid = !value.empty() && value.size() <= 32 &&
-            std::all_of(value.begin(), value.end(), [](char c) {
-                return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
-                       (c >= '0' && c <= '9') || c == '_' || c == '-';
-            });
-        if (!valid) {
-            error = "invalid action id";
+    if (kind == "run" || kind == "menu") {
+        action.kind = kind == "run" ? ActionKind::Run : ActionKind::Menu;
+        if (!validId(value)) {
+            error = kind == "run" ? "invalid action id" : "invalid menu id";
             return false;
         }
         action.runId = std::string(value);
+        return true;
+    }
+    if (kind == "type") {
+        action.kind = ActionKind::Type;
+        const auto found = std::find(kTypeNames.begin(), kTypeNames.end(), value);
+        if (found == kTypeNames.end()) {
+            error = "unknown controller type";
+            return false;
+        }
+        action.code = static_cast<std::uint8_t>(found - kTypeNames.begin());
         return true;
     }
     error = "unknown action";
     return false;
 }
 
+// turbo=, toggle= and, for a MAP, hold= from tokens[first] on.
+bool parseOptions(const std::vector<std::string_view>& tokens, std::size_t first,
+                  bool startPress, Binding& binding, std::string& error) {
+    bool seenTurbo = false, seenToggle = false, seenHold = false;
+    for (std::size_t i = first; i < tokens.size(); ++i) {
+        std::string_view key, value;
+        long long parsed = 0;
+        if (!keyValue(tokens[i], key, value)) {
+            error = "unknown option";
+            return false;
+        }
+        if (key == "turbo" && !seenTurbo) {
+            if (!number(value, 40, 2000, parsed)) {
+                error = "turbo must be 40-2000";
+                return false;
+            }
+            binding.turboMs = static_cast<std::uint16_t>(parsed);
+            seenTurbo = true;
+        } else if (key == "toggle" && !seenToggle && number(value, 0, 1, parsed)) {
+            binding.toggle = parsed == 1;
+            seenToggle = true;
+        } else if (key == "hold" && !seenHold && number(value, 0, 1, parsed)) {
+            binding.hold = parsed == 1;
+            seenHold = true;
+            if (binding.hold && !startPress) {
+                error = "hold=1 is only for start";
+                return false;
+            }
+        } else {
+            error = "unknown option";
+            return false;
+        }
+    }
+    if (binding.action.kind == ActionKind::Menu && (seenTurbo || binding.toggle)) {
+        error = "menu: takes no turbo or toggle";
+        return false;
+    }
+    return true;
+}
+
 bool parseMap(const std::vector<std::string_view>& tokens, Profile& profile,
-              std::optional<unsigned> modeSource, std::string& error) {
+              std::optional<unsigned> modeSource, std::string& error,
+              std::vector<std::pair<std::size_t, std::size_t>>& menuMaps, std::size_t line) {
     if (tokens.size() < 4) {
         error = "MAP needs a button, an activator and an action";
         return false;
@@ -188,36 +244,7 @@ bool parseMap(const std::vector<std::string_view>& tokens, Profile& profile,
     Binding binding;
     binding.present = true;
     if (!parseAction(tokens[3], binding.action, error)) return false;
-    bool seenTurbo = false, seenToggle = false, seenHold = false;
-    for (std::size_t i = 4; i < tokens.size(); ++i) {
-        std::string_view key, value;
-        long long parsed = 0;
-        if (!keyValue(tokens[i], key, value)) {
-            error = "unknown option";
-            return false;
-        }
-        if (key == "turbo" && !seenTurbo) {
-            if (!number(value, 40, 2000, parsed)) {
-                error = "turbo must be 40-2000";
-                return false;
-            }
-            binding.turboMs = static_cast<std::uint16_t>(parsed);
-            seenTurbo = true;
-        } else if (key == "toggle" && !seenToggle && number(value, 0, 1, parsed)) {
-            binding.toggle = parsed == 1;
-            seenToggle = true;
-        } else if (key == "hold" && !seenHold && number(value, 0, 1, parsed)) {
-            binding.hold = parsed == 1;
-            seenHold = true;
-            if (binding.hold && activator != Activator::Start) {
-                error = "hold=1 is only for start";
-                return false;
-            }
-        } else {
-            error = "unknown option";
-            return false;
-        }
-    }
+    if (!parseOptions(tokens, 4, activator == Activator::Start, binding, error)) return false;
 
     Control* control = nullptr;
     if (count == 1) {
@@ -239,6 +266,10 @@ bool parseMap(const std::vector<std::string_view>& tokens, Profile& profile,
     }
     slot = std::move(binding);
     profile.managed |= members;
+    if (slot.action.kind == ActionKind::Menu) {
+        const auto index = static_cast<std::size_t>(control - profile.controls.data());
+        menuMaps.emplace_back(index * kActivatorCount + static_cast<std::size_t>(activator), line);
+    }
     return true;
 }
 
@@ -288,6 +319,167 @@ bool settings(const std::vector<std::string_view>& tokens, std::size_t first,
     return true;
 }
 
+struct PendingEntry {
+    bool present = false;
+    bool submenu = false;
+    Binding binding;
+};
+
+struct PendingMenu {
+    Menu menu;
+    std::size_t line = 0; // of its MENU line, 0 while only entries were seen
+    std::size_t firstUse = 0;
+    std::array<PendingEntry, kMaximumMenuItems> items{};
+    std::array<std::array<PendingEntry, kMaximumSubItems>, kMaximumMenuItems> subitems{};
+};
+
+PendingMenu* findMenu(std::vector<std::unique_ptr<PendingMenu>>& menus, std::string_view id) {
+    for (auto& pending : menus) {
+        if (pending->menu.id == id) return pending.get();
+    }
+    return nullptr;
+}
+
+// The menu of that ID, added when it is new; null when there are too many.
+PendingMenu* menuNamed(std::vector<std::unique_ptr<PendingMenu>>& menus, std::string_view id,
+                       std::size_t line, std::string& error) {
+    if (!validId(id)) {
+        error = "invalid menu id";
+        return nullptr;
+    }
+    if (auto* found = findMenu(menus, id)) return found;
+    if (menus.size() == kMaximumMenus) {
+        error = "at most 16 menus";
+        return nullptr;
+    }
+    menus.push_back(std::make_unique<PendingMenu>());
+    menus.back()->menu.id = std::string(id);
+    menus.back()->firstUse = line;
+    return menus.back().get();
+}
+
+bool parseMenu(const std::vector<std::string_view>& tokens, PendingMenu& pending,
+               std::optional<unsigned> modeSource, std::string& error) {
+    auto& menu = pending.menu;
+    const auto choice = [](std::string_view value, std::string_view off, std::string_view on,
+                           bool& target) {
+        target = value == on;
+        return target || value == off;
+    };
+    const auto button = [&](std::string_view value, unsigned& target) {
+        return sourceIndex(value, target) && (!modeSource || target != *modeSource);
+    };
+    if (!settings(tokens, 2, error, [&](std::string_view key, std::string_view value) {
+            if (key == "mode") return choice(value, "hold", "toggle", menu.toggle);
+            if (key == "stick") return choice(value, "left", "right", menu.rightStick);
+            if (key == "zone") return integer(value, 10, 90, menu.zone);
+            if (key == "run") return choice(value, "release", "button", menu.runOnButton);
+            if (key == "apply") return button(value, menu.apply);
+            if (key == "back") return button(value, menu.back);
+            if (key == "close") return flag(value, menu.closeAfter);
+            if (key == "keep") return flag(value, menu.keep);
+            if (key == "subdelay") {
+                int parsed = 0;
+                if (!integer(value, 0, 2000, parsed)) return false;
+                menu.subDelayMs = static_cast<std::uint32_t>(parsed);
+                return true;
+            }
+            return false;
+        })) {
+        return false;
+    }
+    if (menu.apply == menu.back) {
+        error = "apply and back must be different buttons";
+        return false;
+    }
+    return true;
+}
+
+// ITEM <menu> <n> ... or SUBITEM <menu> <item> <n> ...
+bool parseEntry(const std::vector<std::string_view>& tokens, bool nested, PendingMenu& pending,
+                std::string& error) {
+    const std::size_t at = nested ? 4 : 3;
+    long long item = 0, subitem = 0;
+    if (!number(tokens[2], 1, kMaximumMenuItems, item) ||
+        (nested && !number(tokens[3], 1, kMaximumSubItems, subitem))) {
+        error = "invalid item number";
+        return false;
+    }
+    const auto index = static_cast<std::size_t>(item - 1);
+    auto& entry = nested ? pending.subitems[index][static_cast<std::size_t>(subitem - 1)]
+                         : pending.items[index];
+    if (entry.present) {
+        error = "duplicate item";
+        return false;
+    }
+    entry.present = true;
+    if (!nested && tokens[at] == "sub") {
+        entry.submenu = true;
+        if (tokens.size() == at + 1) return true;
+        error = "sub takes no options";
+        return false;
+    }
+    entry.binding.present = true;
+    if (!parseAction(tokens[at], entry.binding.action, error)) return false;
+    if (entry.binding.action.kind == ActionKind::Menu) {
+        error = "a menu entry cannot open a menu";
+        return false;
+    }
+    if (!parseOptions(tokens, at + 1, false, entry.binding, error)) return false;
+    return true;
+}
+
+// Checks the numbering and gives every entry a control of its own.
+bool buildMenu(PendingMenu& pending, Profile& profile, std::string& error) {
+    if (pending.line == 0) {
+        error = "items of an undefined menu " + pending.menu.id;
+        return false;
+    }
+    const auto add = [&profile](Binding& binding) {
+        Control control;
+        control.bindings[static_cast<std::size_t>(Activator::Single)] = std::move(binding);
+        profile.controls.push_back(std::move(control));
+        return profile.controls.size() - 1;
+    };
+    std::size_t count = 0;
+    while (count < kMaximumMenuItems && pending.items[count].present) ++count;
+    for (std::size_t i = 0; i < kMaximumMenuItems; ++i) {
+        std::size_t entries = 0, highest = 0;
+        for (std::size_t s = 0; s < kMaximumSubItems; ++s) {
+            if (!pending.subitems[i][s].present) continue;
+            ++entries;
+            highest = s + 1;
+        }
+        if (entries != highest) {
+            error = "the submenu items have a gap";
+            return false;
+        }
+        const bool submenu = pending.items[i].present && pending.items[i].submenu;
+        if (submenu != (entries != 0)) {
+            error = submenu ? "a sub item needs SUBITEM lines"
+                            : "SUBITEM lines need a sub item";
+            return false;
+        }
+        if (i >= count && pending.items[i].present) {
+            error = "the menu items have a gap";
+            return false;
+        }
+    }
+    if (count < kMinimumMenuItems) {
+        error = "a menu needs 3 to 16 items";
+        return false;
+    }
+    for (std::size_t i = 0; i < count; ++i) {
+        MenuItem item;
+        if (!pending.items[i].submenu) item.control = add(pending.items[i].binding);
+        for (auto& entry : pending.subitems[i]) {
+            if (entry.present) item.sub.push_back(add(entry.binding));
+        }
+        pending.menu.items.push_back(std::move(item));
+    }
+    return true;
+}
+
 } // namespace
 
 std::shared_ptr<const Profile> parseProfile(
@@ -298,6 +490,8 @@ std::shared_ptr<const Profile> parseProfile(
     profile->controls.resize(kSourceCount);
     for (std::size_t i = 0; i < kSourceCount; ++i) profile->controls[i].members = sourceBit(i);
     std::vector<std::string> seenOnce;
+    std::vector<std::unique_ptr<PendingMenu>> menus;
+    std::vector<std::pair<std::size_t, std::size_t>> menuMaps; // binding, line
     error = {};
 
     for (std::size_t index = 0; index < lines.size(); ++index) {
@@ -325,7 +519,19 @@ std::shared_ptr<const Profile> parseProfile(
         auto& tuning = profile->tuning;
         bool valid = true;
         if (keyword == "MAP") {
-            valid = parseMap(tokens, *profile, modeSource, error.text);
+            valid = parseMap(tokens, *profile, modeSource, error.text, menuMaps, index + 1);
+        } else if (keyword == "MENU" && tokens.size() >= 2) {
+            auto* pending = menuNamed(menus, tokens[1], index + 1, error.text);
+            if (pending && pending->line != 0) {
+                error.text = "duplicate MENU";
+                pending = nullptr;
+            }
+            valid = pending && parseMenu(tokens, *pending, modeSource, error.text);
+            if (valid) pending->line = index + 1;
+        } else if ((keyword == "ITEM" && tokens.size() >= 4) ||
+                   (keyword == "SUBITEM" && tokens.size() >= 5)) {
+            auto* pending = menuNamed(menus, tokens[1], index + 1, error.text);
+            valid = pending && parseEntry(tokens, keyword == "SUBITEM", *pending, error.text);
         } else if (keyword == "TIMING") {
             valid = once("TIMING") && settings(tokens, 1, error.text,
                 [&](std::string_view key, std::string_view value) {
@@ -387,6 +593,25 @@ std::shared_ptr<const Profile> parseProfile(
             valid = false;
         }
         if (!valid) return nullptr;
+    }
+
+    // Entries are numbered and named once every line was read.
+    profile->entryBase = profile->controls.size();
+    for (auto& pending : menus) {
+        error.line = pending->line != 0 ? pending->line : pending->firstUse;
+        if (!buildMenu(*pending, *profile, error.text)) return nullptr;
+        profile->menus.push_back(std::move(pending->menu));
+    }
+    for (const auto& [slot, line] : menuMaps) {
+        auto& action = profile->controls[slot / kActivatorCount]
+                           .bindings[slot % kActivatorCount].action;
+        const auto found = std::find_if(profile->menus.begin(), profile->menus.end(),
+            [&action](const Menu& menu) { return menu.id == action.runId; });
+        if (found == profile->menus.end()) {
+            error = {line, "undefined menu " + action.runId};
+            return nullptr;
+        }
+        action.code = static_cast<std::uint8_t>(found - profile->menus.begin());
     }
 
     // A button with mappings but none for single or start keeps its function.

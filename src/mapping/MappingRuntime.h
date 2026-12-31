@@ -1,5 +1,6 @@
 #pragma once
 
+#include "controller/ControllerType.h"
 #include "mapping/InputDispatcher.h"
 #include "mapping/MappingEngine.h"
 #include "mapping/MappingProtocol.h"
@@ -20,6 +21,12 @@ struct MappingCounters {
     std::uint64_t actionsFired = 0;
     std::uint64_t sendFailures = 0;
     std::uint64_t emergencyStops = 0;
+};
+
+// What type: actions asked for, as the mode button's commands.
+struct TypeRequest {
+    std::optional<controller::ControllerType> requested;
+    bool saveRequested = false;
 };
 
 // Joins the mapping channel, the engine, tuning and the keyboard/mouse output
@@ -62,6 +69,9 @@ public:
     void releaseAll() { engine_.releaseAll(); }
     // True once for each emergency stop.
     [[nodiscard]] bool takeStopPulse() noexcept;
+    [[nodiscard]] TypeRequest takeTypeRequest() noexcept;
+    // True while a closed menu's stick still reads centre.
+    [[nodiscard]] bool hidesStick() const noexcept { return engine_.hidesStick(); }
     [[nodiscard]] MappingCounters counters() const noexcept;
     void flushOutput() { dispatcher_.flush(); }
 
@@ -70,6 +80,8 @@ private:
     void mouse(MouseButton button, bool down) override;
     void wheel(WheelDirection direction) override;
     void run(const std::string& actionId, std::uint32_t revision) override;
+    void menu(const std::string& line) override;
+    void type(std::uint8_t code) override;
     void sendLine(std::string line);
     void announceStopChange();
 
@@ -84,6 +96,7 @@ private:
     bool ignoreModeTap_ = false;
     bool announcedStopped_ = false;
     bool stopPulse_ = false;
+    TypeRequest typeRequest_;
     bool inputOn_ = false;
     std::uint8_t lastRear_ = 0;
     bool l2Down_ = false;

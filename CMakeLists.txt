@@ -39,6 +39,7 @@ add_library(asb_core STATIC
     src/mapping/MappingProtocol.cpp
     src/mapping/MappingRuntime.cpp
     src/mapping/ProfileParser.cpp
+    src/mapping/RadialMenu.cpp
     src/mapping/Tuning.cpp
     src/platform/MappingPipeName.cpp
     src/platform/Apex6InputFusion.cpp
@@ -523,6 +524,7 @@ if(BUILD_TESTING)
             src/mapping/MappingProtocol.cpp
             src/mapping/MappingRuntime.cpp
             src/mapping/ProfileParser.cpp
+            src/mapping/RadialMenu.cpp
             src/mapping/Tuning.cpp
             src/platform/MappingPipeName.cpp
             src/platform/SessionControl.cpp
@@ -536,7 +538,7 @@ if(BUILD_TESTING)
     endif()
 
     find_package(Threads REQUIRED)
-    foreach(name IN ITEMS mapping_parser mapping_engine mapping_tuning mapping_runtime)
+    foreach(name IN ITEMS mapping_parser mapping_engine mapping_tuning mapping_runtime mapping_menu)
         add_executable(ApexSenseBridge_${name}_tests tests/test_${name}.cpp)
         target_link_libraries(ApexSenseBridge_${name}_tests PRIVATE asb_core Threads::Threads)
         if(MSVC)

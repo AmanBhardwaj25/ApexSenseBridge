@@ -38,9 +38,18 @@ inline constexpr std::size_t kKeyCodeCount = 0x200;
 enum class Activator : std::uint8_t { Single, Long, Double, Triple, Start, Release };
 inline constexpr std::size_t kActivatorCount = 6;
 
-enum class ActionKind : std::uint8_t { None, Pad, Key, Mouse, Wheel, Run };
+enum class ActionKind : std::uint8_t { None, Pad, Key, Mouse, Wheel, Run, Menu, Type };
 enum class MouseButton : std::uint8_t { Left, Right, Middle, X1, X2 };
 enum class WheelDirection : std::uint8_t { Up, Down, Left, Right };
+
+// type: names, in the order of the controller type values; 0 saves it.
+inline constexpr std::array<std::string_view, 4> kTypeNames{
+    "save", "dualsense", "dualshock4", "xbox"};
+
+inline constexpr std::size_t kMaximumMenus = 16;
+inline constexpr std::size_t kMinimumMenuItems = 3;
+inline constexpr std::size_t kMaximumMenuItems = 16;
+inline constexpr std::size_t kMaximumSubItems = 8;
 
 inline constexpr std::array<std::string_view, 5> kMouseNames{
     "left", "right", "middle", "x1", "x2"};
@@ -51,8 +60,8 @@ struct Action {
     std::uint32_t pad = 0; // standard source bits, and kPadMute
     std::array<std::uint16_t, 6> keys{};
     std::uint8_t keyCount = 0;
-    std::uint8_t code = 0; // MouseButton or WheelDirection
-    std::string runId;
+    std::uint8_t code = 0; // MouseButton, WheelDirection, type or menu index
+    std::string runId; // for run: and menu:
 };
 
 struct Binding {
@@ -120,11 +129,33 @@ struct TuningSettings {
     int gyroSensitivity = 100;
 };
 
+struct MenuItem {
+    std::size_t control = 0;      // unused for a submenu
+    std::vector<std::size_t> sub; // its entries' controls
+};
+
+struct Menu {
+    std::string id;
+    bool toggle = false;
+    bool rightStick = true;
+    int zone = 35;
+    bool runOnButton = false;
+    unsigned apply = 0; // Cross
+    unsigned back = 1;  // Circle
+    bool closeAfter = true;
+    bool keep = false;
+    std::uint32_t subDelayMs = 300;
+    std::vector<MenuItem> items;
+};
+
 struct Profile {
     std::uint32_t revision = 0;
     Timing timing;
-    // controls[0, kSourceCount) are the single buttons, the rest shortcuts.
+    // controls[0, kSourceCount) are the single buttons, then shortcuts up to
+    // entryBase, then one for each menu entry.
     std::vector<Control> controls;
+    std::size_t entryBase = 0;
+    std::vector<Menu> menus;
     // Sources with a mapping of their own or in a shortcut.
     std::uint32_t managed = 0;
     std::uint32_t shortcutMembers = 0;

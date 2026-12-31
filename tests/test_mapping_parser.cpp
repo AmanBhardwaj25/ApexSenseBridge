@@ -204,7 +204,7 @@ void protocolLines() {
     std::string big = "PROFILE BEGIN 6\n";
     for (std::size_t i = 0; i <= kMaximumProfileLines + 5; ++i) big += "\n";
     r.reader.feed(big + "PROFILE END 6\n");
-    assert(r.replies() == "PROFILE ERROR 6 1025 the profile has too many lines\n");
+    assert(r.replies() == "PROFILE ERROR 6 2049 the profile has too many lines\n");
 
     r.commands.clear();
     r.reader.feed(std::string(2000, 'x') + "\nwhat\nPROFILE BEGIN -1\n");

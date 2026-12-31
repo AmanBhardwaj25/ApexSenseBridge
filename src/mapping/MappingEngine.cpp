@@ -35,6 +35,9 @@ void MappingEngine::setProfile(std::shared_ptr<const Profile> profile) {
 }
 
 void MappingEngine::releaseAll() {
+    closeMenu();
+    menuRequest_.reset();
+    applied_.reset();
     for (std::size_t i = controls_.size(); i-- > 0;) {
         for (std::size_t a = kActivatorCount; a-- > 0;) disengage(i, a);
         controls_[i] = ControlState{};
@@ -49,6 +52,9 @@ void MappingEngine::stop() {
     releaseAll();
     stopped_ = true;
     blocked_ = 0;
+    // Plain input passes at once, sticks included.
+    hidden_ = 0;
+    latch_ = {};
     previous_ = lastDown_;
     ++emergencyStops_;
 }
@@ -60,9 +66,14 @@ void MappingEngine::resume() {
     previous_ = lastDown_ & ~blocked_;
 }
 
-void MappingEngine::step(std::uint32_t down, Clock::time_point now) {
+void MappingEngine::step(std::uint32_t down, Clock::time_point now, const Sticks& sticks) {
     lastDown_ = down;
     blocked_ &= down;
+    sticks_ = sticks;
+    openerHeld_ &= down;
+    if (!menuOpen()) hidden_ &= down;
+    releaseLatches();
+    if (applied_ && (down & appliedBy_) == 0) releaseApplied(now);
 
     const bool comboHeld = (down & kEmergencyStopSources) == kEmergencyStopSources;
     if (comboHeld && !stopHeld_) {
@@ -81,6 +92,7 @@ void MappingEngine::step(std::uint32_t down, Clock::time_point now) {
         return;
     }
 
+    if (menuOpen()) claimMenuButtons();
     const std::uint32_t current = down & ~blocked_;
     const std::uint32_t pressed = current & ~previous_;
     const std::uint32_t released = previous_ & ~current;
@@ -111,7 +123,129 @@ void MappingEngine::step(std::uint32_t down, Clock::time_point now) {
     }
 
     for (std::size_t i = 0; i < controls_.size(); ++i) update(i, now);
+    if (menuRequest_) {
+        const auto request = *menuRequest_;
+        menuRequest_.reset();
+        openMenu(request);
+    }
+    updateMenu(now);
     evaluate(now);
+}
+
+void MappingEngine::setOverlay(bool on) {
+    overlay_ = on;
+    if (on) return;
+    menuRequest_.reset();
+    closeMenu();
+    releaseApplied(Clock::time_point{});
+}
+
+void MappingEngine::releaseLatches() noexcept {
+    for (unsigned side = 0; side < 2; ++side) {
+        if (latch_[side] > 0 && stickTravel(sticks_, side == 1) < latch_[side]) latch_[side] = 0;
+    }
+}
+
+void MappingEngine::openMenu(const MenuRequest& request) {
+    const auto& binding = profile_->controls[request.control].bindings[request.activator];
+    const auto& menu = profile_->menus[binding.action.code];
+    if (menu_.menu()) {
+        // Triggering an open menu again closes it; another one is ignored.
+        if (menu_.menu() == &menu && !menu_.held()) closeMenu();
+        return;
+    }
+    if (!overlay_) return;
+    opener_ = request;
+    const auto members = profile_->controls[request.control].members;
+    openerHeld_ = members & lastDown_;
+    hidden_ |= members | sourceBit(menu.apply) | sourceBit(menu.back);
+    menuPrevious_ = lastDown_;
+    menu_.open(menu, request.held && !menu.toggle, sticks_);
+    sink_.menu("OPEN " + menu.id + ' ' + std::to_string(profile_->revision));
+    claimMenuButtons();
+}
+
+void MappingEngine::claimMenuButtons() {
+    const auto& menu = *menu_.menu();
+    const auto claimed = (sourceBit(menu.apply) | sourceBit(menu.back)) &
+                         lastDown_ & ~openerHeld_ & ~blocked_;
+    if (claimed == 0) return;
+    // Held when the menu opened: let go without firing anything.
+    for (std::size_t i = 0; i < profile_->entryBase; ++i) {
+        if ((profile_->controls[i].members & claimed) == 0) continue;
+        auto& state = controls_[i];
+        state.down = state.decided = state.waiting = false;
+        state.count = 0;
+        for (auto& binding : state.bindings) binding.held = binding.tapping = false;
+    }
+    blocked_ |= claimed;
+    previous_ &= ~claimed;
+    pending_ &= ~claimed;
+    consumed_ &= ~claimed;
+}
+
+void MappingEngine::updateMenu(Clock::time_point now) {
+    const auto* menu = menu_.menu();
+    if (!menu) return;
+    const auto pressed = lastDown_ & ~menuPrevious_;
+    menuPrevious_ = lastDown_;
+    const bool released = menu_.held() &&
+        !controls_[opener_.control].bindings[opener_.activator].held;
+    menuEvents_.clear();
+    menu_.update(sticks_, (pressed & sourceBit(menu->apply)) != 0,
+                 (pressed & sourceBit(menu->back)) != 0, released, now, menuEvents_);
+    for (const auto& event : menuEvents_) {
+        const auto place = std::to_string(event.item) + ' ' + std::to_string(event.subitem);
+        switch (event.type) {
+        case MenuEvent::Type::At:
+            sink_.menu("AT " + place);
+            break;
+        case MenuEvent::Type::Sub:
+            sink_.menu("SUB " + std::to_string(event.item));
+            break;
+        case MenuEvent::Type::Fire:
+            sink_.menu("FIRED " + place);
+            if (event.held) appliedBy_ = sourceBit(menu->apply);
+            fireEntry(event.control, event.held, now);
+            break;
+        case MenuEvent::Type::Close:
+            menuClosed(*menu);
+            break;
+        }
+    }
+}
+
+void MappingEngine::closeMenu() {
+    const auto* menu = menu_.menu();
+    if (!menu) return;
+    menu_.close();
+    menuClosed(*menu);
+}
+
+void MappingEngine::menuClosed(const Menu& menu) {
+    latch_[menu.rightStick ? 1 : 0] = (menu.zone - kZoneHysteresisPercent) / 100.0;
+    releaseLatches();
+    hidden_ &= lastDown_;
+    sink_.menu("CLOSE");
+}
+
+void MappingEngine::fireEntry(std::size_t control, bool held, Clock::time_point now) {
+    releaseApplied(now);
+    trigger(control, Activator::Single, held, now);
+    if (held) applied_ = control;
+}
+
+// Apply was let go, or its menu was taken away.
+void MappingEngine::releaseApplied(Clock::time_point now) {
+    if (!applied_) return;
+    auto& state = controls_[*applied_].bindings[static_cast<std::size_t>(Activator::Single)];
+    applied_.reset();
+    if (!state.held) return;
+    state.held = false;
+    if (state.shown || now == Clock::time_point{}) return;
+    state.tapping = true;
+    state.tapUntil = now + kShortTap;
+    state.since = now;
 }
 
 void MappingEngine::commitPending(unsigned source, Clock::time_point now) {
@@ -125,7 +259,7 @@ void MappingEngine::releaseSource(unsigned source, Clock::time_point now) {
     if ((pending_ & bit) != 0) resolveShortcuts(now, true);
     if ((consumed_ & bit) != 0) {
         consumed_ &= ~bit;
-        for (std::size_t i = kSourceCount; i < controls_.size(); ++i) {
+        for (std::size_t i = kSourceCount; i < profile_->entryBase; ++i) {
             if ((profile_->controls[i].members & bit) != 0 && controls_[i].down) release(i, now);
         }
         return;
@@ -144,7 +278,7 @@ void MappingEngine::resolveShortcuts(Clock::time_point now, bool force) {
     for (;;) {
         std::size_t best = 0;
         Clock::time_point bestFirst{}, bestLast{};
-        for (std::size_t i = kSourceCount; i < controls_.size(); ++i) {
+        for (std::size_t i = kSourceCount; i < profile_->entryBase; ++i) {
             const auto members = profile_->controls[i].members;
             if ((pending_ & members) != members) continue;
             auto first = Clock::time_point::max();
@@ -166,7 +300,7 @@ void MappingEngine::resolveShortcuts(Clock::time_point now, bool force) {
         if (best == 0) return;
         const auto members = profile_->controls[best].members;
         if (!force && now - bestFirst <= window) {
-            for (std::size_t i = kSourceCount; i < controls_.size(); ++i) {
+            for (std::size_t i = kSourceCount; i < profile_->entryBase; ++i) {
                 const auto longer = profile_->controls[i].members;
                 if (longer != members && (longer & members) == members &&
                     ((longer & ~members) & (previous_ | blocked_) & ~pending_) == 0) {
@@ -277,10 +411,21 @@ void MappingEngine::trigger(std::size_t index, Activator activator, bool held,
     const auto a = static_cast<std::size_t>(activator);
     const auto& binding = profile_->controls[index].bindings[a];
     auto& state = controls_[index].bindings[a];
+    // An opening button's normal function stays hidden with its menu.
+    if (binding.implicit && (hidden_ & profile_->controls[index].members) != 0) return;
     if (!binding.implicit) ++actionsFired_;
     if (binding.action.kind == ActionKind::None) return;
     if (binding.action.kind == ActionKind::Run) {
         sink_.run(binding.action.runId, profile_->revision);
+        return;
+    }
+    if (binding.action.kind == ActionKind::Type) {
+        sink_.type(binding.action.code);
+        return;
+    }
+    if (binding.action.kind == ActionKind::Menu) {
+        state.held = held;
+        if (!menuRequest_) menuRequest_ = MenuRequest{index, a, held};
         return;
     }
     if (binding.toggle) {
@@ -329,6 +474,8 @@ void MappingEngine::engage(std::size_t index, std::size_t activator) {
         break;
     case ActionKind::None:
     case ActionKind::Run:
+    case ActionKind::Menu:
+    case ActionKind::Type:
         break;
     }
 }
@@ -392,13 +539,17 @@ void MappingEngine::modeTap(unsigned modeSource, Clock::time_point now) {
 }
 
 bool MappingEngine::passesAnalog(unsigned source) const noexcept {
-    if (!profile_ || ((blocked_ | pending_ | consumed_) & sourceBit(source)) != 0) return false;
+    if (!profile_ || ((blocked_ | pending_ | consumed_ | hidden_) & sourceBit(source)) != 0) {
+        return false;
+    }
     const auto& control = profile_->controls[source];
     return control.binding(Activator::Single).implicit && !control.timed();
 }
 
 void MappingEngine::compose(dualsense::DualSenseInputState& state) const noexcept {
     if (stopped_) return;
+    if (stickHidden(false)) state.lx = state.ly = 0x80;
+    if (stickHidden(true)) state.rx = state.ry = 0x80;
     // Mute is never a source, so the controller's own bit is left alone.
     if (pad_[kPadMute] != 0) {
         state.buttons = static_cast<std::uint16_t>(state.buttons | button::kMute);
