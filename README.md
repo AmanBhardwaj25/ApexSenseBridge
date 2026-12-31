@@ -540,7 +540,10 @@ disconnected after three seconds without a report from its vendor stream, its
 onboard slot and motion stream are restored, and a trigger effect that was playing
 comes back with the game's next trigger command. If the controller does not return
 in time or is lost more than six times within 10 minutes, the bridge stops as
-before and the voluntary recovery below applies.
+before and the voluntary recovery below applies. With
+`--reattach-seconds unlimited` there is no time or loss limit: the bridge waits
+until it is stopped, and tries less often when the controller keeps dropping.
+Buttons held at the moment the controller returns do nothing until released.
 
 After a confirmed runtime disconnection that the bridge cannot ride out, Tray pauses automatic activation for
 the interrupted session. The home page offers a voluntary **Resume bridge**

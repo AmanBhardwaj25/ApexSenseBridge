@@ -3,6 +3,7 @@
 #include "core/DeviceInfo.h"
 #include "dualsense/DualSenseInput.h"
 #include "flydigi/Apex5Protocol.h"
+#include "platform/PhysicalInputSource.h"
 
 #include <algorithm>
 #include <array>
@@ -21,6 +22,69 @@ inline constexpr std::chrono::milliseconds kReattachPollInterval{500};
 inline constexpr std::chrono::milliseconds kReattachNeutralKeepalive{100};
 inline constexpr std::chrono::milliseconds kWiredApex5SilenceTolerance{600};
 inline constexpr std::chrono::milliseconds kShortSilence{2000};
+inline constexpr std::chrono::milliseconds kReattachBackoffFirst{5000};
+inline constexpr std::chrono::milliseconds kReattachBackoffMaximum{30000};
+inline constexpr std::uint8_t kReturnHeldTriggerTravel = 30;
+
+// Compares elapsed time, so that no duration is ever added to a time point.
+[[nodiscard]] constexpr bool reattachDeadlinePassed(
+    std::chrono::steady_clock::duration lostFor, std::chrono::seconds window,
+    bool unlimited) noexcept {
+    return !unlimited && lostFor >= window;
+}
+
+// How long to leave a returning controller alone. strikes counts the losses
+// over the budget and the failures that would otherwise have ended the session.
+[[nodiscard]] constexpr std::chrono::milliseconds reattachBackoff(unsigned int strikes) noexcept {
+    if (strikes == 0) return std::chrono::milliseconds(0);
+    const auto wait = kReattachBackoffFirst * (1 << (std::min)(strikes - 1U, 3U));
+    return (std::min)(wait, kReattachBackoffMaximum);
+}
+
+// Buttons, D-pad directions and triggers held when the controller comes back do
+// nothing until they are released.
+class ReturnHeldInput {
+public:
+    void arm() noexcept { armed_ = true; }
+
+    void apply(dualsense::DualSenseInputState& state,
+               platform::PhysicalRawButtons& raw) noexcept {
+        const auto buttons = static_cast<std::uint16_t>(state.buttons | raw.physical);
+        const auto dpad = static_cast<std::uint8_t>(state.dpad | raw.dpad);
+        const bool l2 = (std::max)(state.l2, raw.l2) > kReturnHeldTriggerTravel;
+        const bool r2 = (std::max)(state.r2, raw.r2) > kReturnHeldTriggerTravel;
+        if (armed_) {
+            armed_ = false;
+            buttons_ = buttons;
+            dpad_ = dpad;
+            rear_ = raw.rear;
+            l2_ = l2;
+            r2_ = r2;
+        } else {
+            buttons_ = static_cast<std::uint16_t>(buttons_ & buttons);
+            dpad_ = static_cast<std::uint8_t>(dpad_ & dpad);
+            rear_ = static_cast<std::uint8_t>(rear_ & raw.rear);
+            l2_ = l2_ && l2;
+            r2_ = r2_ && r2;
+        }
+        state.buttons = static_cast<std::uint16_t>(state.buttons & ~buttons_);
+        raw.physical = static_cast<std::uint16_t>(raw.physical & ~buttons_);
+        raw.mapped = static_cast<std::uint16_t>(raw.mapped & ~buttons_);
+        state.dpad = static_cast<std::uint8_t>(state.dpad & ~dpad_);
+        raw.dpad = static_cast<std::uint8_t>(raw.dpad & ~dpad_);
+        raw.rear = static_cast<std::uint8_t>(raw.rear & ~rear_);
+        if (l2_) state.l2 = raw.l2 = 0;
+        if (r2_) state.r2 = raw.r2 = 0;
+    }
+
+private:
+    bool armed_ = false;
+    std::uint16_t buttons_ = 0;
+    std::uint8_t dpad_ = 0;
+    std::uint8_t rear_ = 0;
+    bool l2_ = false;
+    bool r2_ = false;
+};
 
 enum class PhysicalLossCause {
     InputDisconnected,

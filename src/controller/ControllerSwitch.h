@@ -95,6 +95,10 @@ public:
     }
 
     [[nodiscard]] bool busy() const noexcept { return worker_.valid(); }
+    // A request for another type that tick() has not started yet.
+    [[nodiscard]] bool changePending() const noexcept {
+        return pending_ && *pending_ != current_;
+    }
     // The type in use. While busy this is still the type being replaced.
     [[nodiscard]] ControllerType current() const noexcept { return current_; }
 

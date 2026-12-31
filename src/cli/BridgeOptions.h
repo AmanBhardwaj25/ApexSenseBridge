@@ -36,6 +36,8 @@ struct BridgeCommandOptions {
     std::optional<std::size_t> deviceIndex;
     std::optional<std::chrono::seconds> duration;
     std::chrono::seconds reattachWindow = kDefaultReattachWindow;
+    // No deadline and no loss limit; reattachWindow is then unused.
+    bool reattachUnlimited = false;
     std::filesystem::path viiperExecutable;
     asb::dualsense::VirtualDualSenseBackend virtualBackend =
         asb::dualsense::VirtualDualSenseBackend::Auto;

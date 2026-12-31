@@ -9,6 +9,8 @@
 #include <iostream>
 #include <optional>
 #include <string>
+#include <tuple>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -202,6 +204,58 @@ void testApex6BackendCompatibility() {
     static_assert(!compatibleApex6ReattachBackend("apex6-hid+xinput-triggers", withXInput));
 }
 
+void testUnlimitedHasNoDeadline() {
+    using asb::cli::reattachDeadlinePassed;
+    static_assert(!reattachDeadlinePassed(599s, 600s, false));
+    static_assert(reattachDeadlinePassed(600s, 600s, false));
+    static_assert(!reattachDeadlinePassed(600s, 600s, true));
+    static_assert(!reattachDeadlinePassed(std::chrono::hours(24 * 365), 600s, true));
+    static_assert(!reattachDeadlinePassed(std::chrono::steady_clock::duration::max(), 600s, true));
+}
+
+void testBackoffGrowsAndIsBounded() {
+    using asb::cli::reattachBackoff;
+    static_assert(reattachBackoff(0) == 0ms);
+    static_assert(reattachBackoff(1) == 5s);
+    static_assert(reattachBackoff(2) == 10s);
+    static_assert(reattachBackoff(3) == 20s);
+    static_assert(reattachBackoff(4) == 30s);
+    static_assert(reattachBackoff(0xFFFFFFFFU) == 30s);
+}
+
+void testInputHeldAtReturnDoesNotFire() {
+    namespace button = asb::dualsense::button;
+    asb::cli::ReturnHeldInput held;
+    const auto run = [&held](std::uint16_t buttons, std::uint8_t dpad, std::uint8_t rear,
+                             std::uint8_t l2) {
+        asb::dualsense::DualSenseInputState state{};
+        asb::platform::PhysicalRawButtons raw{};
+        state.buttons = raw.physical = buttons;
+        state.dpad = raw.dpad = dpad;
+        state.l2 = raw.l2 = l2;
+        raw.rear = rear;
+        raw.valid = true;
+        held.apply(state, raw);
+        assert(state.buttons == raw.physical && state.dpad == raw.dpad && state.l2 == raw.l2);
+        return std::pair{state, raw};
+    };
+    // Nothing is withheld until armed.
+    assert(run(button::kCross, 1, 2, 200).first.buttons == button::kCross);
+
+    held.arm();
+    auto [state, raw] = run(button::kCross, 1, 2, 200);
+    assert(state.buttons == 0 && state.dpad == 0 && state.l2 == 0 && raw.rear == 0);
+    // New presses work while the old ones are still held.
+    std::tie(state, raw) = run(button::kCross | button::kCircle, 3, 6, 200);
+    assert(state.buttons == button::kCircle && state.dpad == 2 && raw.rear == 4 &&
+           state.l2 == 0);
+    // Released, then pressed again.
+    std::tie(state, raw) = run(0, 0, 0, 0);
+    std::tie(state, raw) = run(button::kCross, 1, 2, 200);
+    assert(state.buttons == button::kCross && state.dpad == 1 && raw.rear == 2 &&
+           state.l2 == 200);
+}
+
 void testLossCauseNames() {
     using asb::cli::PhysicalLossCause;
     using asb::cli::describePhysicalLossCause;
@@ -228,6 +282,9 @@ int main() {
     testFamilyCheck();
     testApex6BackendCompatibility();
     testLossCauseNames();
+    testUnlimitedHasNoDeadline();
+    testBackoffGrowsAndIsBounded();
+    testInputHeldAtReturnDoesNotFire();
     std::cout << "Physical reattach tests passed\n";
     return 0;
 }

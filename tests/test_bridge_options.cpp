@@ -151,6 +151,14 @@ int main() {
     assert(!parse({"--reattach-seconds", "-5"}).succeeded);
     assert(!parse({"--reattach-seconds", "12junk"}).succeeded);
     assert(!parse({"--reattach-seconds"}).succeeded);
+    assert(!parse({"--reattach-seconds", "90"}).options.reattachUnlimited);
+    assert(parse({"--reattach-seconds", "unlimited"}).succeeded);
+    assert(parse({"--reattach-seconds", "unlimited"}).options.reattachUnlimited);
+    assert(parse({"--reattach-seconds", "unlimited", "--rumble"}).options.routeRumble);
+    assert(!parse({"--reattach-seconds", "unlimited", "--reattach-seconds", "0"})
+                .options.reattachUnlimited);
+    assert(!parse({"--reattach-seconds", "Unlimited"}).succeeded);
+    assert(!parse({"--reattach-seconds", "unlimited5"}).succeeded);
     assert(!parse({"--xinput-index", "2junk"}).succeeded);
     assert(!parse({"7junk"}).succeeded);
     assert(!parse({"--apex-profile", "0"}).succeeded);

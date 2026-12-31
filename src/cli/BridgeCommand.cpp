@@ -1352,7 +1352,8 @@ int commandBridgeTriggers(int argc, char** argv) {
 
     enum class LossOutcome { Resumed, Stopped, GaveUp };
     const bool reattachSupported =
-        options.reattachWindow.count() > 0 && device->identity().has_value();
+        (options.reattachUnlimited || options.reattachWindow.count() > 0) &&
+        device->identity().has_value();
     const bool singleControllerSession = candidateSelection.candidates <= 1;
     std::optional<asb::flydigi::Apex5Identity> lastIdentity = device->identity();
     asb::cli::PhysicalReattachBudget reattachBudget;
@@ -1582,10 +1583,12 @@ int commandBridgeTriggers(int argc, char** argv) {
         if (events.tapped && mappingRuntime) mappingRuntime->modeTap(now);
         applyTypeCommand(events.requested, events.saveRequested);
     };
+    asb::cli::ReturnHeldInput returnHeld;
     // Mode button, then mapping and tuning when the channel is in use.
     const auto applyMappings = [&](asb::dualsense::DualSenseInputState& state,
                                    std::chrono::steady_clock::time_point now) {
         auto raw = inputSource->rawButtons();
+        returnHeld.apply(state, raw);
         if (mappingRuntime) mappingRuntime->restorePhysical(state, raw);
         applyModeButton(state, raw, now);
         if (!mappingRuntime) return;
@@ -1595,23 +1598,99 @@ int commandBridgeTriggers(int argc, char** argv) {
         applyTypeCommand(type.requested, type.saveRequested);
     };
 
-    const auto attachReturningController = [&](const asb::HidDeviceInfo& lostInterface,
-                                               std::string& attachError) -> bool {
+    const auto publishTuning = [&](std::uint32_t requestSequence) {
+        if (!sessionTuning) return;
+        asb::platform::SessionTuningApplied applied;
+        applied.requestSequence = requestSequence;
+        applied.triggerStrengthPercent = options.triggerStrengthPercent;
+        applied.vibrationStrengthPercent = options.vibrationStrengthPercent;
+        applied.gripMute = liveGripMute ? 1U : 0U;
+        applied.triggerEffectsOff = liveTriggerEffectsOff ? 1U : 0U;
+        applied.touchpadProfile = static_cast<std::uint32_t>(options.touchpadProfile);
+        applied.apexProfileSlot = options.apexProfileSlot
+            ? static_cast<std::uint32_t>(*options.apexProfileSlot)
+            : asb::platform::kSessionTuningNoSlot;
+        applied.sampleRateHz = apex6Pro ? (options.routeRumble ? options.apex6SampleRateHz : 1000U) : 0U;
+        applied.controllerModel = apex6Pro ? 6U : apex4 ? 4U : 5U;
+        applied.rearButtonMap = rearMapAccepted
+            ? asb::platform::encodeSessionTuningRearMap(options.rearButtonBindings)
+            : 0U;
+        sessionTuning->publishApplied(applied);
+    };
+    const auto applyTuning = [&](const asb::platform::SessionTuningRequest& request) {
+        asb::platform::SessionTuningLimits limits;
+        limits.maxTriggerPercent = apex6Pro ? 200U : 100U;
+        limits.maxVibrationPercent = 200U;
+        limits.maxTouchpadProfile = static_cast<std::uint32_t>(
+            asb::dualsense::TouchpadGestureProfile::AlanWake2);
+        const auto change = asb::platform::interpretSessionTuningRequest(request, limits);
+        if (change.triggerStrengthPercent) options.triggerStrengthPercent = *change.triggerStrengthPercent;
+        if (change.vibrationStrengthPercent) options.vibrationStrengthPercent = *change.vibrationStrengthPercent;
+        if (change.gripMute) liveGripMute = *change.gripMute;
+        if (change.triggerEffectsOff) liveTriggerEffectsOff = *change.triggerEffectsOff;
+        if (change.touchpadProfile) {
+            options.touchpadProfile =
+                static_cast<asb::dualsense::TouchpadGestureProfile>(*change.touchpadProfile);
+            touchpadGestureMapper.setProfile(options.touchpadProfile);
+        }
+        if (change.triggerStrengthPercent || change.triggerEffectsOff) {
+            if (apex6Bridge) {
+                apex6Bridge->setTriggerStrengthPercent(options.triggerStrengthPercent);
+                apex6Bridge->setTriggerEffectsOff(liveTriggerEffectsOff);
+            }
+            if (adaptiveBridge) adaptiveBridge->setStrengthPercent(effectiveTriggerStrength());
+        }
+        if (change.vibrationStrengthPercent || change.gripMute) {
+            if (apex6Bridge) {
+                apex6Bridge->setVibrationStrengthPercent(options.vibrationStrengthPercent);
+                apex6Bridge->setGripMute(liveGripMute);
+            }
+            if (rumbleBridge) rumbleBridge->setStrengthPercent(effectiveVibrationStrength());
+        }
+        if (change.rearButtonBindings && rearMapAccepted) {
+            // Kept in the options so that a reopened input source gets it too.
+            asb::platform::rear::replaceBackButtons(*change.rearButtonBindings,
+                                                    options.rearButtonBindings);
+            if (inputSource) inputSource->setRearButtonBindings(sourceRearBindings());
+        }
+        publishTuning(request.sequence);
+    };
+    // The interface isolation was last refreshed for during this wait.
+    std::wstring hiddenReturnInstance;
+    // Hides a returning controller as soon as Windows lists it: its instance
+    // path can differ, and attaching it takes a while.
+    const auto findReturningController =
+        [&](const asb::HidDeviceInfo& lostInterface,
+            std::string& attachError) -> std::optional<asb::HidDeviceInfo> {
         std::string findError;
         const auto candidates = asb::flydigi::Apex5Device::findCandidates(findError);
         const auto selected = asb::cli::selectReturningController(
             lostInterface, candidates, singleControllerSession && !apex6Pro);
         if (!selected) {
             attachError = findError.empty() ? "the controller is not visible yet" : findError;
-            return false;
+            return std::nullopt;
         }
         const auto& candidate = candidates[*selected];
         if (apex6Pro && !lostInterface.serial.empty() && !candidate.serial.empty() &&
             lostInterface.serial != candidate.serial) {
             attachError = "the returning controller has a different serial number";
-            return false;
+            return std::nullopt;
         }
-        if (!device->reopen(candidate, attachError)) return false;
+        if (candidate.instanceId != hiddenReturnInstance) {
+            // A failure here is retried, and bring-up requires it to succeed.
+            std::string isolationError;
+            if (physicalIsolation.refreshTargets(candidate, isolationError)) {
+                hiddenReturnInstance = candidate.instanceId;
+            }
+        }
+        return candidate;
+    };
+
+    const auto attachReturningController = [&](const asb::HidDeviceInfo& lostInterface,
+                                               std::string& attachError) -> bool {
+        const auto candidate = findReturningController(lostInterface, attachError);
+        if (!candidate) return false;
+        if (!device->reopen(*candidate, attachError)) return false;
         if (!device->verifyIdentity(attachError, stopRequested)) {
             device->closeTransport();
             return false;
@@ -1735,7 +1814,8 @@ int commandBridgeTriggers(int argc, char** argv) {
             }
         }
         reopened->setRearButtonBindings(sourceRearBindings());
-        if ((controllerSwitcher.current() != ControllerType::DualSense || options.modeButton) &&
+        if ((controllerSwitcher.current() != ControllerType::DualSense || options.modeButton ||
+             controllerSwitcher.changePending()) &&
             !canSwitchWith(reopened->backendName())) {
             bringUpError = "waiting for the APEX 4 DInput input stream";
             return false;
@@ -1810,15 +1890,38 @@ int commandBridgeTriggers(int argc, char** argv) {
         return true;
     };
 
+    // The Tray keeps being served while there is no controller. A type change it
+    // asks for waits in the switcher until the controller is back.
+    const auto serveSessionWhileAbsent = [&]() {
+        if (sessionTuning) {
+            asb::platform::SessionTuningRequest tuningRequest;
+            if (sessionTuning->poll(tuningRequest)) applyTuning(tuningRequest);
+            if (const auto requested = sessionTuning->takeControllerRequest(); requested != 0) {
+                requestController(asb::controller::controllerTypeFromValue(requested));
+            }
+        }
+        if (mappingRuntime) {
+            mappingRuntime->poll();
+            if (mappingRuntime->takeProfileChange()) modeButtonFilter.forgetAction();
+            // There is no controller to rumble.
+            (void)mappingRuntime->takeStopPulse();
+        }
+    };
+
+    // Losses over the budget in an unlimited session, for the back-off.
+    unsigned int reattachStrikes = 0;
     const auto resumeAfterPhysicalLoss =
         [&](asb::cli::PhysicalLossCause cause, std::string& failureMessage) -> LossOutcome {
         const auto lostAt = std::chrono::steady_clock::now();
-        if (!reattachBudget.allows(lostAt)) {
+        const bool overBudget = !reattachBudget.allows(lostAt);
+        if (overBudget && !options.reattachUnlimited) {
             failureMessage = "The physical APEX was lost too many times within 10 minutes; "
                              "automatic reattachment stopped.";
             return LossOutcome::GaveUp;
         }
         reattachBudget.record(lostAt);
+        reattachStrikes = overBudget ? reattachStrikes + 1U : 0U;
+        hiddenReturnInstance.clear();
         isolationRefreshGrace.reset();
         outputRestartBudget.reset();
         // Let a running type change finish; the loss handling needs its device.
@@ -1831,8 +1934,13 @@ int commandBridgeTriggers(int argc, char** argv) {
         modeButtonFilter.reset();
         std::cout << "Physical APEX lost ("
                   << asb::cli::describePhysicalLossCause(cause)
-                  << "); the virtual DualSense stays connected. Waiting up to "
-                  << options.reattachWindow.count() << " s for the controller." << std::endl;
+                  << "); the virtual DualSense stays connected. ";
+        if (options.reattachUnlimited) {
+            std::cout << "Waiting for the controller with no time limit." << std::endl;
+        } else {
+            std::cout << "Waiting up to " << options.reattachWindow.count()
+                      << " s for the controller." << std::endl;
+        }
         if (sessionControl) sessionControl->markProgress(asb::platform::SessionProgress::PhysicalLost);
 
         asb::dualsense::DualSenseInputState neutral{};
@@ -1863,15 +1971,21 @@ int commandBridgeTriggers(int argc, char** argv) {
         device->closeTransport();
         physicalAbsent = true;
 
-        const auto deadline = lostAt + options.reattachWindow;
         auto nextKeepalive = lostAt;
         auto nextScan = lostAt;
+        auto nextAttempt = lostAt + asb::cli::reattachBackoff(reattachStrikes);
+        if (reattachStrikes > 0) {
+            std::cout << "The APEX keeps dropping; next reattach attempt in "
+                      << asb::cli::reattachBackoff(reattachStrikes).count() / 1000 << " s."
+                      << std::endl;
+        }
         std::string lastReported;
         for (;;) {
             if (stopRequested()) return LossOutcome::Stopped;
             const auto now = std::chrono::steady_clock::now();
             if (options.duration && now - started >= *options.duration) return LossOutcome::Stopped;
-            if (now >= deadline) {
+            if (asb::cli::reattachDeadlinePassed(now - lostAt, options.reattachWindow,
+                                                 options.reattachUnlimited)) {
                 failureMessage = "The physical APEX did not return within " +
                                  std::to_string(options.reattachWindow.count()) + " seconds.";
                 return LossOutcome::GaveUp;
@@ -1886,6 +2000,13 @@ int commandBridgeTriggers(int argc, char** argv) {
             if (now >= nextKeepalive) {
                 nextKeepalive = now + asb::cli::kReattachNeutralKeepalive;
                 (void)activeController->updateInput(neutral, neutralError);
+            }
+            serveSessionWhileAbsent();
+            if (now >= nextScan && now < nextAttempt) {
+                // Backing off, but a controller that reappears is still hidden.
+                std::string ignored;
+                (void)findReturningController(lostInterface, ignored);
+                nextScan = std::chrono::steady_clock::now() + asb::cli::kReattachPollInterval;
             }
             if (now >= nextScan) {
                 std::string attachError;
@@ -1905,8 +2026,14 @@ int commandBridgeTriggers(int argc, char** argv) {
                     }
                 }
                 if (fatal) {
-                    failureMessage = "Could not reattach the physical APEX: " + bringUpError;
-                    return LossOutcome::GaveUp;
+                    if (!options.reattachUnlimited) {
+                        failureMessage = "Could not reattach the physical APEX: " + bringUpError;
+                        return LossOutcome::GaveUp;
+                    }
+                    // Never resumed without isolation or a recovery marker; try later.
+                    isolationRefreshGrace.reset();
+                    nextAttempt = std::chrono::steady_clock::now() +
+                                  asb::cli::reattachBackoff(++reattachStrikes);
                 }
                 if (attached) {
                     adaptiveBridge =
@@ -1916,6 +2043,7 @@ int commandBridgeTriggers(int argc, char** argv) {
                     if (!apex6Pro && options.routeRumble) rumbleBridge = makeRumbleBridge();
                     if (lightbarBridge) (void)lightbarBridge->resume();
                     feedbackRouter.attach(makeFeedbackSink(), !apex6Pro);
+                    returnHeld.arm();
                     auto resumed = fresh;
                     applyMappings(resumed, std::chrono::steady_clock::now());
                     if (!activeController->updateInput(resumed, neutralError)) {
@@ -1986,63 +2114,6 @@ int commandBridgeTriggers(int argc, char** argv) {
                device->takeAsyncWriteError(asyncWriteError);
     };
 
-    const auto publishTuning = [&](std::uint32_t requestSequence) {
-        if (!sessionTuning) return;
-        asb::platform::SessionTuningApplied applied;
-        applied.requestSequence = requestSequence;
-        applied.triggerStrengthPercent = options.triggerStrengthPercent;
-        applied.vibrationStrengthPercent = options.vibrationStrengthPercent;
-        applied.gripMute = liveGripMute ? 1U : 0U;
-        applied.triggerEffectsOff = liveTriggerEffectsOff ? 1U : 0U;
-        applied.touchpadProfile = static_cast<std::uint32_t>(options.touchpadProfile);
-        applied.apexProfileSlot = options.apexProfileSlot
-            ? static_cast<std::uint32_t>(*options.apexProfileSlot)
-            : asb::platform::kSessionTuningNoSlot;
-        applied.sampleRateHz = apex6Pro ? (options.routeRumble ? options.apex6SampleRateHz : 1000U) : 0U;
-        applied.controllerModel = apex6Pro ? 6U : apex4 ? 4U : 5U;
-        applied.rearButtonMap = rearMapAccepted
-            ? asb::platform::encodeSessionTuningRearMap(options.rearButtonBindings)
-            : 0U;
-        sessionTuning->publishApplied(applied);
-    };
-    const auto applyTuning = [&](const asb::platform::SessionTuningRequest& request) {
-        asb::platform::SessionTuningLimits limits;
-        limits.maxTriggerPercent = apex6Pro ? 200U : 100U;
-        limits.maxVibrationPercent = 200U;
-        limits.maxTouchpadProfile = static_cast<std::uint32_t>(
-            asb::dualsense::TouchpadGestureProfile::AlanWake2);
-        const auto change = asb::platform::interpretSessionTuningRequest(request, limits);
-        if (change.triggerStrengthPercent) options.triggerStrengthPercent = *change.triggerStrengthPercent;
-        if (change.vibrationStrengthPercent) options.vibrationStrengthPercent = *change.vibrationStrengthPercent;
-        if (change.gripMute) liveGripMute = *change.gripMute;
-        if (change.triggerEffectsOff) liveTriggerEffectsOff = *change.triggerEffectsOff;
-        if (change.touchpadProfile) {
-            options.touchpadProfile =
-                static_cast<asb::dualsense::TouchpadGestureProfile>(*change.touchpadProfile);
-            touchpadGestureMapper.setProfile(options.touchpadProfile);
-        }
-        if (change.triggerStrengthPercent || change.triggerEffectsOff) {
-            if (apex6Bridge) {
-                apex6Bridge->setTriggerStrengthPercent(options.triggerStrengthPercent);
-                apex6Bridge->setTriggerEffectsOff(liveTriggerEffectsOff);
-            }
-            if (adaptiveBridge) adaptiveBridge->setStrengthPercent(effectiveTriggerStrength());
-        }
-        if (change.vibrationStrengthPercent || change.gripMute) {
-            if (apex6Bridge) {
-                apex6Bridge->setVibrationStrengthPercent(options.vibrationStrengthPercent);
-                apex6Bridge->setGripMute(liveGripMute);
-            }
-            if (rumbleBridge) rumbleBridge->setStrengthPercent(effectiveVibrationStrength());
-        }
-        if (change.rearButtonBindings && rearMapAccepted) {
-            // Kept in the options so that a reopened input source gets it too.
-            asb::platform::rear::replaceBackButtons(*change.rearButtonBindings,
-                                                    options.rearButtonBindings);
-            inputSource->setRearButtonBindings(sourceRearBindings());
-        }
-        publishTuning(request.sequence);
-    };
     publishTuning(0);
     publishController();
     if (sessionControl && options.sessionToken) {
@@ -2156,7 +2227,7 @@ int commandBridgeTriggers(int argc, char** argv) {
                 neutral.batteryPercent = input.batteryPercent;
                 neutral.chargeState = input.chargeState;
                 if (mappingRuntime) mappingRuntime->releaseAll();
-                if (virtualDualSense->updateInput(neutral, inputProxyError)) {
+                if (activeController->updateInput(neutral, inputProxyError)) {
                     lastForwardedInput = neutral;
                     touchpadStickMapper.reset();
                     recovered = restartIndependentTriggerStream(input, inputProxyError);
@@ -2165,6 +2236,17 @@ int commandBridgeTriggers(int argc, char** argv) {
                 inputProxyError = "The independent Apex 5 LT/RT stream stayed unavailable after " +
                     std::to_string(asb::platform::IndependentTriggerLossPolicy::kMaximumRecoveriesPerWindow) +
                     " recoveries within 10 minutes.";
+            }
+            // An unlimited session treats a stream that stays away as a lost controller.
+            if (!recovered && options.reattachUnlimited && reattachSupported) {
+                if (handleLoss(asb::cli::PhysicalLossCause::InputFailed,
+                               asb::platform::SessionInterruption::InputStreamLost,
+                               "Independent Apex 5 LT/RT recovery failed.") ==
+                    LossOutcome::Resumed) {
+                    inputProxyError.clear();
+                    continue;
+                }
+                break;
             }
             if (!recovered) {
                 inputProxyFailed = true;
@@ -2247,6 +2329,8 @@ int commandBridgeTriggers(int argc, char** argv) {
                 input = silent ? asb::cli::holdDuringSilence(*lastPhysicalInput)
                                : *lastPhysicalInput;
                 if (silent && mappingRuntime) {
+                    auto raw = inputSource->rawButtons();
+                    returnHeld.apply(input, raw);
                     mappingRuntime->silence(input);
                 } else {
                     applyMappings(input, inputObservedAt);

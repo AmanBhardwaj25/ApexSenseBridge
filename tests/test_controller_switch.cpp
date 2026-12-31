@@ -115,7 +115,11 @@ void testCoalescing() {
 
     // Repeating the current type does nothing.
     switcher.request(DS);
+    assert(!switcher.changePending());
     assert(!switcher.tick() && !switcher.busy() && neutralized == 0);
+    // A request that has not been started yet, as during a controller absence.
+    switcher.request(XB);
+    assert(switcher.changePending() && !switcher.busy() && switcher.current() == DS);
 
     // Only the last of several requests counts.
     switcher.request(XB);
