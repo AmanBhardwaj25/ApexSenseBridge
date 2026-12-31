@@ -15,11 +15,16 @@ namespace ApexSenseBridgeTray.InteropTests
         internal static int Passed;
         internal static int Failed;
 
+        private static readonly object Counting = new object();
+
         internal static void That(bool condition, string what, string detail = null)
         {
-            if (condition) { Passed++; return; }
-            Failed++;
-            Console.WriteLine("FAIL " + what + (detail == null ? "" : ": " + detail));
+            lock (Counting)
+            {
+                if (condition) { Passed++; return; }
+                Failed++;
+                Console.WriteLine("FAIL " + what + (detail == null ? "" : ": " + detail));
+            }
         }
 
         internal static bool Wait(Func<bool> condition, int milliseconds = 3000)
@@ -73,6 +78,14 @@ namespace ApexSenseBridgeTray.InteropTests
         // .NET Framework builds StandardInput from Console.InputEncoding and writes
         // its preamble during Start: with UTF-8 the first command would get a BOM.
         private static void StartWithoutPreamble(Process process)
+        {
+            lock (Starting) Start(process);
+        }
+
+        // Console.InputEncoding is shared by every host started in parallel.
+        private static readonly object Starting = new object();
+
+        private static void Start(Process process)
         {
             var previous = Console.InputEncoding;
             if (previous.GetPreamble().Length == 0) { process.Start(); return; }

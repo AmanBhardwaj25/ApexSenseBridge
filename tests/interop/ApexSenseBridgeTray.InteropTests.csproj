@@ -27,6 +27,7 @@
     <Compile Include="InteropSupport.cs" />
     <Compile Include="SessionTests.cs" />
     <Compile Include="AgreementTests.cs" />
+    <Compile Include="FeatureTests.cs" />
     <!-- The same production sources as ApexSenseBridgeTray.LearningTests.csproj. -->
     <Compile Include="..\..\ApexSenseBridgeTray\Services\SessionRecoveryState.cs">
       <Link>Production\SessionRecoveryState.cs</Link>
