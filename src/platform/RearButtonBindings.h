@@ -159,4 +159,33 @@ constexpr void applyRearButtons(std::uint8_t pressed,
     }
 }
 
+// Replaces M1-M4 and leaves the remaining buttons as they were.
+constexpr void replaceBackButtons(const RearButtonBindings& source,
+                                  RearButtonBindings& target) noexcept {
+    for (std::size_t i = 0; i < 4; ++i) target[i] = source[i];
+}
+
+// Applies bindings that can change while buttons are down: a held button keeps
+// the action it was pressed with until it is released.
+class RearButtonMapper {
+public:
+    constexpr void setBindings(const RearButtonBindings& bindings) noexcept {
+        next_ = bindings;
+    }
+
+    constexpr void apply(std::uint8_t pressed,
+                         dualsense::DualSenseInputState& state) noexcept {
+        for (std::size_t i = 0; i < kRearButtonCount; ++i) {
+            if ((held_ & kRearButtonMasks[i]) == 0) active_[i] = next_[i];
+        }
+        held_ = pressed;
+        applyRearButtons(pressed, active_, state);
+    }
+
+private:
+    RearButtonBindings next_{};
+    RearButtonBindings active_{};
+    std::uint8_t held_ = 0;
+};
+
 } // namespace asb::platform::rear

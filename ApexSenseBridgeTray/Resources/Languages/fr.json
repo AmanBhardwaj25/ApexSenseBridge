@@ -524,7 +524,7 @@
   "Loc_AudioDeviceUnavailable": "Le périphérique enregistré n'est pas connecté",
   "Loc_AudioDevicesFailed": "Impossible de charger les périphériques audio",
   "Loc_BackButtons": "Boutons arrière",
-  "Loc_BackButtonsHint": "Pour l'APEX 4. Les changements s'appliquent au prochain lancement du jeu. Avec la manette, appuyez à droite sur la croix directionnelle pour modifier.",
+  "Loc_BackButtonsHint": "Pour l'APEX 4. Les changements s'appliquent immédiatement pendant que le jeu est lancé. Avec la manette, appuyez à droite sur la croix directionnelle pour modifier.",
   "Loc_BackButtonsClear": "Tout effacer",
   "Loc_BackButtonAction_None": "Aucun",
   "Loc_BackButtonAction_Cross": "Croix",

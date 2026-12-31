@@ -524,7 +524,7 @@
   "Loc_AudioDeviceUnavailable": "保存的设备未连接",
   "Loc_AudioDevicesFailed": "无法加载音频设备",
   "Loc_BackButtons": "背键",
-  "Loc_BackButtonsHint": "适用于 APEX 4。更改将在下次启动游戏时生效。使用手柄时，按方向键右即可编辑。",
+  "Loc_BackButtonsHint": "适用于 APEX 4。游戏运行时，更改会立即生效。使用手柄时，按方向键右即可编辑。",
   "Loc_BackButtonsClear": "全部清除",
   "Loc_BackButtonAction_None": "无",
   "Loc_BackButtonAction_Cross": "叉键",

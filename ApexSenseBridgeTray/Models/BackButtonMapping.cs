@@ -79,6 +79,16 @@ namespace ApexSenseBridgeTray.Models
                 .ToArray());
         }
 
+        // The whole M1-M4 map for a running session: a present bit, then 5 bits
+        // per button holding its index in ActionNames. See SessionTuning.h.
+        internal uint ToTuningWord()
+        {
+            uint word = 1u;
+            for (int i = 0; i < ButtonNames.Length; i++)
+                word |= (uint)Array.IndexOf(ActionNames, GetAction(ButtonNames[i])) << (1 + i * 5);
+            return word;
+        }
+
         private static string Canonical(string action)
         {
             return ActionNames.FirstOrDefault(

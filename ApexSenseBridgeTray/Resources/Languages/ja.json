@@ -524,7 +524,7 @@
   "Loc_AudioDeviceUnavailable": "保存されたデバイスは接続されていません",
   "Loc_AudioDevicesFailed": "オーディオデバイスを読み込めませんでした",
   "Loc_BackButtons": "背面ボタン",
-  "Loc_BackButtonsHint": "APEX 4用です。変更は次回ゲームを起動したときに適用されます。コントローラーでは十字キーの右を押すと編集できます。",
+  "Loc_BackButtonsHint": "APEX 4用です。ゲームの実行中は、変更がすぐに適用されます。コントローラーでは十字キーの右を押すと編集できます。",
   "Loc_BackButtonsClear": "すべて解除",
   "Loc_BackButtonAction_None": "なし",
   "Loc_BackButtonAction_Cross": "×ボタン",

@@ -9,6 +9,7 @@
 
 #include <atomic>
 #include <cassert>
+#include <cstddef>
 #include <string>
 #include <string_view>
 
@@ -33,6 +34,7 @@ void writeRequest(SessionTuningBlock* block, const SessionTuningRequest& request
     block->request.triggerEffectsOff = request.triggerEffectsOff;
     block->request.touchpadProfile = request.touchpadProfile;
     block->request.apexProfileSlot = request.apexProfileSlot;
+    block->request.rearButtonMap = request.rearButtonMap;
     sequence.store(expected + 2U);
 }
 
@@ -79,6 +81,103 @@ void testInterpretation() {
     assert(interpretSessionTuningRequest(wide, limits).triggerStrengthPercent == 200U);
     wide.triggerStrengthPercent = 201;
     assert(!interpretSessionTuningRequest(wide, limits).triggerStrengthPercent);
+}
+
+rear::RearButtonBindings backButtons(std::string_view spec) {
+    rear::RearButtonBindings bindings{};
+    assert(rear::parseRearMap(spec, bindings));
+    return bindings;
+}
+
+void testRearMapWord() {
+    static_assert(sizeof(SessionTuningBlock) == 128);
+    static_assert(offsetof(SessionTuningBlock, request) == 8);
+    static_assert(offsetof(SessionTuningBlock, applied) == 40);
+    static_assert(offsetof(SessionTuningRequest, rearButtonMap) == 28);
+    static_assert(offsetof(SessionTuningApplied, rearButtonMap) == 40);
+
+    // The C# client test expects the same word for the same map.
+    const auto bindings = backButtons("M1=Cross,M2=DpadRight,M4=Options");
+    assert(encodeSessionTuningRearMap(bindings) == 787651U);
+    assert(decodeSessionTuningRearMap(787651U) == bindings);
+
+    for (std::size_t action = 0; action < rear::kActionTable.size(); ++action) {
+        rear::RearButtonBindings all{};
+        for (std::size_t i = 0; i < 4; ++i) all[i] = rear::kActionTable[action].action;
+        assert(decodeSessionTuningRearMap(encodeSessionTuningRearMap(all)) == all);
+    }
+
+    // "All None" is a change; zero and keep are not.
+    assert(encodeSessionTuningRearMap({}) == kSessionTuningRearMapPresent);
+    assert(decodeSessionTuningRearMap(kSessionTuningRearMapPresent) == rear::RearButtonBindings{});
+    assert(!decodeSessionTuningRearMap(0U));
+    assert(!decodeSessionTuningRearMap(kSessionTuningKeep));
+    assert(!decodeSessionTuningRearMap(787650U));
+
+    // One bad index or a stray high bit rejects the whole map.
+    for (std::size_t button = 0; button < 4; ++button) {
+        assert(!decodeSessionTuningRearMap(787651U | (31U << (1U + button * 5U))));
+        assert(!decodeSessionTuningRearMap(1U | (20U << (1U + button * 5U))));
+    }
+    assert(!decodeSessionTuningRearMap(787651U | (1U << 21U)));
+
+    SessionTuningRequest request;
+    assert(!interpretSessionTuningRequest(request, {}).any());
+    request.rearButtonMap = kSessionTuningKeep;
+    assert(!interpretSessionTuningRequest(request, {}).any());
+    request.rearButtonMap = 787651U;
+    assert(interpretSessionTuningRequest(request, {}).rearButtonBindings == bindings);
+}
+
+void testHeldButtonChange() {
+    using asb::dualsense::DualSenseInputState;
+    namespace button = asb::dualsense::button;
+    rear::RearButtonMapper mapper;
+    const auto press = [&](std::uint8_t pressed) {
+        DualSenseInputState state{};
+        mapper.apply(pressed, state);
+        return state;
+    };
+    constexpr std::uint8_t m1 = 0x04;
+    constexpr std::uint8_t m2 = 0x08;
+
+    mapper.setBindings(backButtons("M1=Cross,M2=L2"));
+    assert(press(m1).buttons == button::kCross);
+
+    // Held M1 keeps Cross; M2, pressed after the change, is new already.
+    mapper.setBindings(backButtons("M1=Circle,M2=R2"));
+    assert(press(m1).buttons == button::kCross);
+    auto state = press(m1 | m2);
+    assert(state.buttons == (button::kCross | button::kR2));
+    assert(state.r2 == 0xFF && state.l2 == DualSenseInputState{}.l2);
+    assert(press(0).buttons == 0);
+    assert(press(m1).buttons == button::kCircle);
+
+    // Changed to None while held: released cleanly, then silent.
+    mapper.setBindings({});
+    assert(press(m1).buttons == button::kCircle);
+    assert(press(0).buttons == 0);
+    assert(press(m1).buttons == 0);
+
+    // Mapped while held: nothing appears until the next press.
+    mapper.setBindings(backButtons("M1=PS"));
+    assert(press(m1).buttons == 0);
+    assert(press(0).buttons == 0);
+    assert(press(m1).buttons == button::kPs);
+}
+
+void testReopenedSourceGetsNewMap() {
+    // What the engine does: the change goes into the options, and a reopened
+    // input source is configured from the options.
+    auto options = backButtons("M1=Cross,LM=L1,RM=R1");
+    rear::replaceBackButtons(backButtons("M2=Options"), options);
+    assert(options == backButtons("M2=Options,LM=L1,RM=R1"));
+
+    rear::RearButtonMapper reopened;
+    reopened.setBindings(options);
+    asb::dualsense::DualSenseInputState state{};
+    reopened.apply(0x08, state);
+    assert(state.buttons == asb::dualsense::button::kOptions);
 }
 
 void testNaming() {
@@ -134,6 +233,12 @@ void testRoundTrip() {
     assert(polled.sequence == 6U);
     assert(polled.triggerStrengthPercent == 10U);
 
+    SessionTuningRequest mapped;
+    mapped.rearButtonMap = 787651U;
+    writeRequest(block, mapped);
+    assert(tuning->poll(polled));
+    assert(polled.rearButtonMap == 787651U);
+
     SessionTuningApplied applied;
     applied.requestSequence = polled.sequence;
     applied.triggerStrengthPercent = 10;
@@ -143,10 +248,11 @@ void testRoundTrip() {
     applied.apexProfileSlot = 1;
     applied.sampleRateHz = 2000;
     applied.controllerModel = 6;
+    applied.rearButtonMap = 787651U;
     tuning->publishApplied(applied);
     const auto firstSequence = block->applied.sequence;
     assert((firstSequence & 1U) == 0U);
-    assert(block->applied.requestSequence == 6U);
+    assert(block->applied.requestSequence == 8U);
     assert(block->applied.triggerStrengthPercent == 10U);
     assert(block->applied.vibrationStrengthPercent == 55U);
     assert(block->applied.gripMute == 1U);
@@ -154,6 +260,7 @@ void testRoundTrip() {
     assert(block->applied.apexProfileSlot == 1U);
     assert(block->applied.sampleRateHz == 2000U);
     assert(block->applied.controllerModel == 6U);
+    assert(block->applied.rearButtonMap == 787651U);
 
     tuning->publishApplied(applied);
     assert(block->applied.sequence == firstSequence + 2U);
@@ -171,6 +278,9 @@ void testRoundTrip() {
 int main() {
     testNaming();
     testInterpretation();
+    testRearMapWord();
+    testHeldButtonChange();
+    testReopenedSourceGetsNewMap();
     testRoundTrip();
     return 0;
 }

@@ -73,6 +73,8 @@ internal static class TrayLearningTests
             TestAudioRoutingSettings();
             TestStickTouchpadSettings();
             TestBackButtonMappings();
+            TestLiveBackButtonEncoding();
+            TestLiveBackButtons();
             TestCustomAppStorageAndRules();
             TestCustomAppDetection();
             TestForegroundTracking();
@@ -2382,6 +2384,105 @@ internal static class TrayLearningTests
         finally { manager.Dispose(); }
     }
 
+    private static void TestLiveBackButtonEncoding()
+    {
+        var root = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "..", ".."));
+        var header = File.ReadAllText(Path.Combine(root, "src", "platform", "RearButtonBindings.h"), Encoding.UTF8);
+        var table = header.Substring(header.IndexOf("kActionTable{{", StringComparison.Ordinal));
+        table = table.Substring(0, table.IndexOf("}};", StringComparison.Ordinal));
+        var engineActions = System.Text.RegularExpressions.Regex.Matches(table, "\\{\"(\\w+)\",")
+            .Cast<System.Text.RegularExpressions.Match>().Select(match => match.Groups[1].Value).ToArray();
+        Assert(engineActions.SequenceEqual(BackButtonMapping.ActionNames),
+            "The Tray and engine action lists differ: " + string.Join(",", engineActions));
+
+        // The engine test decodes the same word for the same map.
+        var mapping = new BackButtonMapping();
+        Assert(mapping.ToTuningWord() == 1u, "An all-None map was not expressible.");
+        mapping.SetAction("M1", "Cross");
+        mapping.SetAction("M2", "DpadRight");
+        mapping.SetAction("M4", "Options");
+        Assert(mapping.ToTuningWord() == 787651u, "The word does not match the engine's: " + mapping.ToTuningWord());
+
+        foreach (var language in new[] { "en", "es", "fr", "ja", "ko", "pt", "ru", "vi", "zh" })
+        {
+            var entries = new System.Web.Script.Serialization.JavaScriptSerializer { MaxJsonLength = int.MaxValue }
+                .Deserialize<Dictionary<string, object>>(File.ReadAllText(Path.Combine(
+                    root, "ApexSenseBridgeTray", "Resources", "Languages", language + ".json"), Encoding.UTF8));
+            object hint;
+            Assert(entries.TryGetValue("Loc_BackButtonsHint", out hint) && !string.IsNullOrWhiteSpace(hint as string),
+                language + " has no back-button hint.");
+        }
+    }
+
+    private static void TestLiveBackButtons()
+    {
+        var executable = Assembly.GetExecutingAssembly().Location;
+        var settings = new TraySettings();
+        var custom = SaveCustom(settings, null, "Alpha Game", true, @"C:\Fake\Alpha Game\Alpha.exe");
+        Action<string, string, string> save = (key, title, action) =>
+        {
+            var mapping = new BackButtonMapping();
+            mapping.SetAction("M1", action);
+            settings.SetBackButtonMapping(key, title, mapping);
+        };
+        save("alphagame", "Alpha Game", "Cross");
+        save("betagame", "Beta Game", "Circle");
+        save(custom, null, "PS");
+
+        foreach (var sessionKey in new[] { null, custom })
+        {
+            var discovery = "Local\\ASB.LiveBackTest." + Guid.NewGuid().ToString("N");
+            var manager = new EngineSessionManager(() => executable, discovery, () => false);
+            try
+            {
+                Assert(!manager.ApplyLiveBackButtons(settings, "alphagame", "Alpha Game"),
+                    "Back buttons were sent without a session.");
+                string error;
+                int exitCode;
+                Assert(sessionKey == null
+                        ? manager.StartSession("Alpha Game", "standard", settings, 0, out error)
+                        : manager.StartSessionForKey(sessionKey, "Alpha Game", "standard", settings, 0, null, out error, out exitCode),
+                    "The fake session did not start: " + error);
+                var token = BridgeSession.ReadActiveSession(discovery).Token;
+                using (var mapping = System.IO.MemoryMappedFiles.MemoryMappedFile.CreateNew(
+                    SessionTuningClient.MappingName(token), 128))
+                using (var view = mapping.CreateViewAccessor(0, 128))
+                {
+                    view.Write(0, 0x54425341u);
+                    view.Write(4, 1u);
+
+                    // Neither another game nor the same-named entry of the other kind.
+                    Assert(!manager.ApplyLiveBackButtons(settings, "betagame", "Beta Game") &&
+                        !(sessionKey == null
+                            ? manager.ApplyLiveBackButtons(settings, custom, null)
+                            : manager.ApplyLiveBackButtons(settings, "alphagame", "Alpha Game")) &&
+                        view.ReadUInt32(8) == 0u, "An edit to another game reached the running session.");
+
+                    Assert(sessionKey == null
+                            ? manager.ApplyLiveBackButtons(settings, "alphagame", "Alpha Game")
+                            : manager.ApplyLiveBackButtons(settings, custom, null),
+                        "The running game's back buttons were not sent.");
+                    var expected = settings.GetBackButtonMapping(sessionKey ?? "Alpha Game").ToTuningWord();
+                    Assert(view.ReadUInt32(8) == 2u && view.ReadUInt32(36) == expected &&
+                        view.ReadUInt32(12) == 0xFFFFFFFFu && view.ReadUInt32(16) == 0xFFFFFFFFu,
+                        "The request did not carry only the running game's back buttons.");
+
+                    // "Clear all" sends an explicit empty map.
+                    var cleared = new TraySettings();
+                    Assert((sessionKey == null
+                            ? manager.ApplyLiveBackButtons(cleared, "alphagame", "Alpha Game")
+                            : manager.ApplyLiveBackButtons(cleared, custom, null)) &&
+                        view.ReadUInt32(36) == 1u, "Clearing did not send an all-None map.");
+                }
+            }
+            finally
+            {
+                manager.StopSession("test");
+                manager.Dispose();
+            }
+        }
+    }
+
     private static void TestInstallerStatisticsChoice()
     {
         var settings = new TraySettings();
@@ -2560,6 +2661,7 @@ internal static class TrayLearningTests
                     view.ReadUInt32(16) == 42u && view.ReadUInt32(20) == 1u && view.ReadUInt32(24) == 0xFFFFFFFFu &&
                     view.ReadUInt32(28) == 0xFFFFFFFFu && view.ReadUInt32(32) == 0xFFFFFFFFu,
                     "The first request did not match the engine layout.");
+                view.Write(44, 2u);
                 Assert(client.Submit(new SessionTuningChange
                 {
                     TriggerStrengthPercent = 10, TriggerEffectsOff = false, TouchpadProfile = 3, ApexProfileSlot = 2
@@ -2587,6 +2689,24 @@ internal static class TrayLearningTests
                     applied.ControllerModel == 6u, "The applied state was not read back correctly.");
                 view.Write(68, 0xFFu);
                 Assert(client.ReadApplied().ApexProfileSlot == null, "An unset APEX slot was reported as a slot.");
+
+                // Request 4 is acknowledged. Two more arrive before the engine polls again.
+                Assert(client.Submit(new SessionTuningChange { BackButtonMap = 787651u, TriggerStrengthPercent = 30 }),
+                    "A back-button request was not written.");
+                Assert(view.ReadUInt32(36) == 787651u && view.ReadUInt32(16) == 0xFFFFFFFFu,
+                    "The back-button word was not written to the spare field.");
+                Assert(client.Submit(new SessionTuningChange { VibrationStrengthPercent = 60, TriggerStrengthPercent = 35 }),
+                    "A follow-up request was not written.");
+                Assert(view.ReadUInt32(8) == 8u && view.ReadUInt32(12) == 35u && view.ReadUInt32(16) == 60u &&
+                    view.ReadUInt32(36) == 787651u && view.ReadUInt32(20) == 0xFFFFFFFFu,
+                    "Pending fields were lost or a newer value did not win.");
+                view.Write(44, 8u);
+                Assert(client.Submit(new SessionTuningChange { GripMute = false }), "A request was not written.");
+                Assert(view.ReadUInt32(12) == 0xFFFFFFFFu && view.ReadUInt32(16) == 0xFFFFFFFFu &&
+                    view.ReadUInt32(36) == 0xFFFFFFFFu && view.ReadUInt32(20) == 0u,
+                    "Acknowledged fields were sent again.");
+                view.Write(80, 787651u);
+                Assert(client.ReadApplied().BackButtonMap == 787651u, "The applied back-button map was not read.");
             }
         }
     }

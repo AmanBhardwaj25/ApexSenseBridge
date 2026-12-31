@@ -524,7 +524,7 @@
   "Loc_AudioDeviceUnavailable": "Thiết bị đã lưu chưa được kết nối",
   "Loc_AudioDevicesFailed": "Không thể tải thiết bị âm thanh",
   "Loc_BackButtons": "Nút mặt sau",
-  "Loc_BackButtonsHint": "Dành cho APEX 4. Thay đổi được áp dụng ở lần khởi động trò chơi tiếp theo. Trên tay cầm, nhấn phải trên phím điều hướng để chỉnh sửa.",
+  "Loc_BackButtonsHint": "Dành cho APEX 4. Thay đổi được áp dụng ngay khi trò chơi đang chạy. Trên tay cầm, nhấn phải trên phím điều hướng để chỉnh sửa.",
   "Loc_BackButtonsClear": "Xóa tất cả",
   "Loc_BackButtonAction_None": "Không",
   "Loc_BackButtonAction_Cross": "Nút chéo (×)",

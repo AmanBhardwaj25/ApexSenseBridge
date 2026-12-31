@@ -524,7 +524,7 @@
   "Loc_AudioDeviceUnavailable": "Saved device is not connected",
   "Loc_AudioDevicesFailed": "Could not load audio devices",
   "Loc_BackButtons": "Back buttons",
-  "Loc_BackButtonsHint": "For the APEX 4. Changes apply the next time the game starts. With the controller, press right on the D-pad to edit.",
+  "Loc_BackButtonsHint": "For the APEX 4. Changes apply immediately while the game is running. With the controller, press right on the D-pad to edit.",
   "Loc_BackButtonsClear": "Clear all",
   "Loc_BackButtonAction_None": "None",
   "Loc_BackButtonAction_Cross": "Cross",

@@ -304,6 +304,51 @@ namespace ApexSenseBridgeTray.Services
             }
         }
 
+        private readonly object backButtonLock = new object();
+
+        // Sends the saved back buttons to the running session when that session
+        // uses the edited game's settings. A custom entry is edited by its ID.
+        internal bool ApplyLiveBackButtons(TraySettings settings, string editedKey, string editedTitle)
+        {
+            if (settings == null) return false;
+            // The map is read inside the lock, so the last submission holds the latest edit.
+            lock (backButtonLock)
+            {
+                int processId;
+                string key;
+                lock (syncLock)
+                {
+                    if (activeSession == null || isStopping) return false;
+                    processId = activeSession.ProcessId;
+                    key = SettingsKeyFor(activeGameTitle);
+                }
+                if (processId == 0 || key == null || !IsSameSettingsKey(key, editedKey, editedTitle)) return false;
+                try
+                {
+                    var discovered = BridgeSession.ReadActiveSession(sessionDiscoveryName);
+                    if (discovered == null || discovered.EngineProcessId != processId) return false;
+                    using (var client = SessionTuningClient.Open(discovered.Token))
+                    {
+                        var mapping = settings.GetBackButtonMapping(key) ?? new BackButtonMapping();
+                        return client != null && client.Submit(
+                            new SessionTuningChange { BackButtonMap = mapping.ToTuningWord() });
+                    }
+                }
+                catch (Exception ex)
+                {
+                    RaiseLogMessage("Live back buttons: " + ex.Message);
+                    return false;
+                }
+            }
+        }
+
+        private static bool IsSameSettingsKey(string sessionKey, string editedKey, string editedTitle)
+        {
+            return string.Equals(sessionKey, editedKey, StringComparison.OrdinalIgnoreCase) ||
+                   string.Equals(sessionKey, editedTitle, StringComparison.OrdinalIgnoreCase) ||
+                   string.Equals(CloudGameListService.Normalize(sessionKey), editedKey, StringComparison.OrdinalIgnoreCase);
+        }
+
         public bool IsSessionHealthy
         {
             get
@@ -438,6 +483,8 @@ namespace ApexSenseBridgeTray.Services
                     return false;
                 }
 
+                var backButtons = settings != null
+                    ? settings.BuildBackButtonArguments(SettingsKeyFor(gameTitle)) : string.Empty;
                 var args = BuildArguments(profileName, settings, apexProfileSlot, SettingsKeyFor(gameTitle)) +
                     ControllerSelection.DeviceIndexArgument(settings != null ? settings.SelectedControllerKey : null);
                 RaiseLogMessage(string.Format("Starting bridge: {0} {1}", enginePath, args));
@@ -484,6 +531,11 @@ namespace ApexSenseBridgeTray.Services
                     error = "Loc_ErrStartCancelled";
                     return false;
                 }
+
+                // An edit made while the engine was starting is not on its command line.
+                if (settings != null &&
+                    settings.BuildBackButtonArguments(SettingsKeyFor(gameTitle)) != backButtons)
+                    ApplyLiveBackButtons(settings, SettingsKeyFor(gameTitle), null);
 
                 try
                 {

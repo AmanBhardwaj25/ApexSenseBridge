@@ -524,7 +524,7 @@
   "Loc_AudioDeviceUnavailable": "Сохранённое устройство не подключено",
   "Loc_AudioDevicesFailed": "Не удалось загрузить аудиоустройства",
   "Loc_BackButtons": "Задние кнопки",
-  "Loc_BackButtonsHint": "Для APEX 4. Изменения применяются при следующем запуске игры. На геймпаде нажмите вправо на крестовине, чтобы изменить.",
+  "Loc_BackButtonsHint": "Для APEX 4. Пока игра запущена, изменения применяются сразу. На геймпаде нажмите вправо на крестовине, чтобы изменить.",
   "Loc_BackButtonsClear": "Очистить всё",
   "Loc_BackButtonAction_None": "Нет",
   "Loc_BackButtonAction_Cross": "Крест",

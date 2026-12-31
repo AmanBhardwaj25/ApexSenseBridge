@@ -524,7 +524,7 @@
   "Loc_AudioDeviceUnavailable": "El dispositivo guardado no está conectado",
   "Loc_AudioDevicesFailed": "No se pudieron cargar los dispositivos de audio",
   "Loc_BackButtons": "Botones traseros",
-  "Loc_BackButtonsHint": "Para el APEX 4. Los cambios se aplican la próxima vez que se inicie el juego. Con el mando, pulsa la cruceta a la derecha para editar.",
+  "Loc_BackButtonsHint": "Para el APEX 4. Los cambios se aplican de inmediato mientras el juego está en marcha. Con el mando, pulsa la cruceta a la derecha para editar.",
   "Loc_BackButtonsClear": "Borrar todo",
   "Loc_BackButtonAction_None": "Ninguno",
   "Loc_BackButtonAction_Cross": "Cruz",

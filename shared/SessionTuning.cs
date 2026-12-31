@@ -13,6 +13,8 @@ namespace ApexSenseBridge.Common
         public bool? TriggerEffectsOff { get; set; }
         public uint? TouchpadProfile { get; set; }
         public uint? ApexProfileSlot { get; set; }
+        // Present bit, then 5 bits per M1-M4; see src/platform/SessionTuning.h.
+        public uint? BackButtonMap { get; set; }
     }
 
     internal sealed class SessionTuningState
@@ -26,6 +28,7 @@ namespace ApexSenseBridge.Common
         public uint? ApexProfileSlot { get; set; }
         public uint SampleRateHz { get; set; }
         public uint ControllerModel { get; set; }
+        public uint BackButtonMap { get; set; }
     }
 
     internal sealed class SessionTuningClient : IDisposable
@@ -97,15 +100,20 @@ namespace ApexSenseBridge.Common
                 try
                 {
                     var current = view.ReadUInt32(RequestOffset);
+                    // Overwriting a request the engine has not acknowledged would lose it,
+                    // so the fields left unset here keep their pending values.
+                    var pending = current != 0u && (current & 1u) == 0u &&
+                        view.ReadUInt32(AppliedOffset + 4) != current;
                     var odd = (current & ~1u) + 1u;
                     view.Write(RequestOffset, odd);
                     Thread.MemoryBarrier();
-                    view.Write(RequestOffset + 4, change.TriggerStrengthPercent ?? Keep);
-                    view.Write(RequestOffset + 8, change.VibrationStrengthPercent ?? Keep);
-                    view.Write(RequestOffset + 12, FlagValue(change.GripMute));
-                    view.Write(RequestOffset + 16, FlagValue(change.TriggerEffectsOff));
-                    view.Write(RequestOffset + 20, change.TouchpadProfile ?? Keep);
-                    view.Write(RequestOffset + 24, change.ApexProfileSlot ?? Keep);
+                    WriteField(4, change.TriggerStrengthPercent, pending);
+                    WriteField(8, change.VibrationStrengthPercent, pending);
+                    WriteField(12, FlagValue(change.GripMute), pending);
+                    WriteField(16, FlagValue(change.TriggerEffectsOff), pending);
+                    WriteField(20, change.TouchpadProfile, pending);
+                    WriteField(24, change.ApexProfileSlot, pending);
+                    WriteField(28, change.BackButtonMap, pending);
                     Thread.MemoryBarrier();
                     view.Write(RequestOffset, odd + 1u);
                     return true;
@@ -131,7 +139,8 @@ namespace ApexSenseBridge.Common
                     TriggerEffectsOff = view.ReadUInt32(AppliedOffset + 20) == 1u,
                     TouchpadProfile = view.ReadUInt32(AppliedOffset + 24),
                     SampleRateHz = view.ReadUInt32(AppliedOffset + 32),
-                    ControllerModel = view.ReadUInt32(AppliedOffset + 36)
+                    ControllerModel = view.ReadUInt32(AppliedOffset + 36),
+                    BackButtonMap = view.ReadUInt32(AppliedOffset + 40)
                 };
                 var slot = view.ReadUInt32(AppliedOffset + 28);
                 state.ApexProfileSlot = slot == NoSlot ? (uint?)null : slot;
@@ -150,9 +159,15 @@ namespace ApexSenseBridge.Common
             mapping.Dispose();
         }
 
-        private static uint FlagValue(bool? value)
+        private void WriteField(int offset, uint? value, bool pending)
         {
-            if (!value.HasValue) return Keep;
+            if (value.HasValue) view.Write(RequestOffset + offset, value.Value);
+            else if (!pending) view.Write(RequestOffset + offset, Keep);
+        }
+
+        private static uint? FlagValue(bool? value)
+        {
+            if (!value.HasValue) return null;
             return value.Value ? 1u : 0u;
         }
     }

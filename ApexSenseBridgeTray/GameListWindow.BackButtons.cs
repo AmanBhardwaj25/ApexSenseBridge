@@ -3,6 +3,7 @@ using ApexSenseBridgeTray.Models;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -131,6 +132,15 @@ namespace ApexSenseBridgeTray
             }
             settings.SetBackButtonMapping(backButtonGame, backButtonTitle, mapping);
             settings.Save();
+            PushBackButtons(backButtonGame, backButtonTitle);
+        }
+
+        // Off the UI thread: submitting can wait for the tuning writer lock.
+        private void PushBackButtons(string game, string title)
+        {
+            var manager = sessionManager;
+            var current = settings;
+            if (manager != null) Task.Run(() => manager.ApplyLiveBackButtons(current, game, title));
         }
 
         private void OnClearBackButtonsClick(object sender, RoutedEventArgs e)

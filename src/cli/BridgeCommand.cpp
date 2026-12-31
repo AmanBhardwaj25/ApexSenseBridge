@@ -1632,6 +1632,9 @@ int commandBridgeTriggers(int argc, char** argv) {
             : asb::platform::kSessionTuningNoSlot;
         applied.sampleRateHz = apex6Pro ? (options.routeRumble ? options.apex6SampleRateHz : 1000U) : 0U;
         applied.controllerModel = apex6Pro ? 6U : apex4 ? 4U : 5U;
+        applied.rearButtonMap = rearMapAccepted
+            ? asb::platform::encodeSessionTuningRearMap(options.rearButtonBindings)
+            : 0U;
         sessionTuning->publishApplied(applied);
     };
     const auto applyTuning = [&](const asb::platform::SessionTuningRequest& request) {
@@ -1663,6 +1666,12 @@ int commandBridgeTriggers(int argc, char** argv) {
                 apex6Bridge->setGripMute(liveGripMute);
             }
             if (rumbleBridge) rumbleBridge->setStrengthPercent(effectiveVibrationStrength());
+        }
+        if (change.rearButtonBindings && rearMapAccepted) {
+            // Kept in the options so that a reopened input source gets it too.
+            asb::platform::rear::replaceBackButtons(*change.rearButtonBindings,
+                                                    options.rearButtonBindings);
+            inputSource->setRearButtonBindings(options.rearButtonBindings);
         }
         publishTuning(request.sequence);
     };

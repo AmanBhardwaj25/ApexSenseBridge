@@ -43,6 +43,7 @@ public:
         copy.triggerEffectsOff = loadField(source.triggerEffectsOff);
         copy.touchpadProfile = loadField(source.touchpadProfile);
         copy.apexProfileSlot = loadField(source.apexProfileSlot);
+        copy.rearButtonMap = loadField(source.rearButtonMap);
         std::atomic_thread_fence(std::memory_order_acquire);
         if (sequence.load(std::memory_order_relaxed) != before) return false;
 
@@ -67,6 +68,7 @@ public:
         storeField(target.apexProfileSlot, applied.apexProfileSlot);
         storeField(target.sampleRateHz, applied.sampleRateHz);
         storeField(target.controllerModel, applied.controllerModel);
+        storeField(target.rearButtonMap, applied.rearButtonMap);
         sequence.store(odd + 1U, std::memory_order_release);
     }
 

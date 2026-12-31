@@ -1,5 +1,7 @@
 #pragma once
 
+#include "platform/RearButtonBindings.h"
+
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -13,6 +15,14 @@ inline constexpr std::uint32_t kSessionTuningVersion = 1;
 inline constexpr std::uint32_t kSessionTuningKeep = 0xFFFFFFFFU;
 inline constexpr std::uint32_t kSessionTuningNoSlot = 0xFFU;
 
+// Back-button map word: bit 0 marks a map as present, then 5 bits each for
+// M1-M4 holding an index in rear::kActionTable. Bits 21-31 are zero. A word of
+// 0 or kSessionTuningKeep means "no change".
+inline constexpr std::uint32_t kSessionTuningRearMapPresent = 1U;
+inline constexpr std::size_t kSessionTuningRearButtons = 4;
+inline constexpr unsigned int kSessionTuningRearActionBits = 5;
+static_assert(rear::kActionTable.size() <= (1U << kSessionTuningRearActionBits));
+
 struct SessionTuningRequest {
     std::uint32_t sequence = 0;
     std::uint32_t triggerStrengthPercent = kSessionTuningKeep;
@@ -21,7 +31,7 @@ struct SessionTuningRequest {
     std::uint32_t triggerEffectsOff = kSessionTuningKeep;
     std::uint32_t touchpadProfile = kSessionTuningKeep;
     std::uint32_t apexProfileSlot = kSessionTuningKeep;
-    std::uint32_t reserved = 0;
+    std::uint32_t rearButtonMap = 0;
 };
 static_assert(sizeof(SessionTuningRequest) == 32);
 
@@ -36,7 +46,9 @@ struct SessionTuningApplied {
     std::uint32_t apexProfileSlot = kSessionTuningNoSlot;
     std::uint32_t sampleRateHz = 0;
     std::uint32_t controllerModel = 0;
-    std::uint32_t reserved[2] = {};
+    // 0 when the controller has no mappable back buttons.
+    std::uint32_t rearButtonMap = 0;
+    std::uint32_t reserved = 0;
 };
 static_assert(sizeof(SessionTuningApplied) == 48);
 
@@ -65,12 +77,22 @@ struct SessionTuningChange {
     std::optional<bool> triggerEffectsOff;
     std::optional<std::uint32_t> touchpadProfile;
     std::optional<std::uint32_t> apexProfileSlot;
+    // M1-M4 only; the other entries are empty.
+    std::optional<rear::RearButtonBindings> rearButtonBindings;
 
     [[nodiscard]] bool any() const noexcept {
         return triggerStrengthPercent || vibrationStrengthPercent || gripMute ||
-               triggerEffectsOff || touchpadProfile || apexProfileSlot;
+               triggerEffectsOff || touchpadProfile || apexProfileSlot ||
+               rearButtonBindings;
     }
 };
+
+[[nodiscard]] std::uint32_t encodeSessionTuningRearMap(
+    const rear::RearButtonBindings& bindings) noexcept;
+
+// Empty for "no change" and for a word with any invalid part.
+[[nodiscard]] std::optional<rear::RearButtonBindings> decodeSessionTuningRearMap(
+    std::uint32_t word) noexcept;
 
 [[nodiscard]] std::string sessionTuningMappingName(std::string_view token);
 
