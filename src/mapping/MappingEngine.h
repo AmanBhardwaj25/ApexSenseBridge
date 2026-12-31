@@ -96,7 +96,7 @@ private:
     MappingSink& sink_;
     std::shared_ptr<const Profile> profile_;
     std::vector<ControlState> controls_;
-    std::array<std::uint16_t, kStandardSourceCount> pad_{};
+    std::array<std::uint16_t, kPadOutputCount> pad_{};
     std::array<std::uint16_t, kKeyCodeCount> keys_{};
     std::array<std::uint16_t, 5> mouse_{};
     std::array<Clock::time_point, kSourceCount> pendingSince_{};

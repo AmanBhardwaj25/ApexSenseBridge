@@ -89,7 +89,8 @@ void MappingRuntime::poll() {
         switch (command.type) {
         case ClientCommand::Type::Hello:
             inputOn_ = false;
-            sendLine("HELLO 1 map,tune,keys,input");
+            sendLine(engine_.stopped() ? "HELLO 1 map,tune,keys,input,stopped"
+                                       : "HELLO 1 map,tune,keys,input");
             if (engine_.stopped()) sendLine("STOPPED");
             dispatcher_.repeatHeld();
             break;

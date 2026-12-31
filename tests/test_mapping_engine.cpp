@@ -362,6 +362,39 @@ void blockedSurvivesReleaseAll() {
     assert(rig.output(pressing(button::kCross)).buttons == button::kCross);
 }
 
+void mutePadOutput() {
+    Rig rig({"MAP M1 single pad:Mute+Cross", "MAP M2 single pad:Mute", "MAP M3 single pad:Mute toggle=1",
+             "MAP M4 single pad:Mute turbo=100"});
+    rig.set({"M1", "M2"});
+    assert(rig.output().buttons == (button::kMute | button::kCross));
+    rig.set({"M2"});
+    assert(rig.output().buttons == button::kMute); // still held by M2
+    rig.set(0);
+    assert(rig.output().buttons == 0);
+
+    rig.set({"M3"});
+    rig.set(0);
+    assert(rig.output().buttons == button::kMute);
+    rig.engine.releaseAll();
+    assert(rig.output().buttons == 0);
+
+    rig.set({"M4"});
+    assert(rig.output().buttons == button::kMute);
+    rig.wait(50ms);
+    assert(rig.output().buttons == 0);
+    rig.wait(50ms);
+    assert(rig.output().buttons == button::kMute);
+    rig.set(0);
+
+    // The controller's own mute bit is never removed.
+    rig.set({"M2"});
+    assert(rig.output(pressing(button::kMute)).buttons == button::kMute);
+    rig.set(0);
+    assert(rig.output(pressing(button::kMute)).buttons == button::kMute);
+    rig.engine.setProfile(profile({"MAP Cross single none"}));
+    assert(rig.output(pressing(button::kMute | button::kCross)).buttons == button::kMute);
+}
+
 void releaseAllPaths() {
     Rig rig({"MAP M1 single key:41 toggle=1", "MAP M2 long mouse:left", "MAP M3 single key:42 turbo=80"});
     rig.set({"M1", "M2", "M3"});
@@ -460,6 +493,7 @@ int main() {
     emergencyStop();
     profileSwapWithHeldButtons();
     blockedSurvivesReleaseAll();
+    mutePadOutput();
     releaseAllPaths();
     modeTap();
     randomEvents();

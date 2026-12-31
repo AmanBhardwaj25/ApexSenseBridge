@@ -40,7 +40,9 @@ void everyErrorKind() {
         "STICK left sens=9", "STICK left sens=401", "STICK left rotate=181",
         "STICK left invertx=2", "STICK left inner=50 outer=46", "STICK left curve=1,2,3",
         "STICK left curve=20,20,20,40,60,60,80,80", "STICK left curve=20,40,40,30,60,60,80,80",
-        "STICK left curve=20,20,40,40,60,60,80,101", "STICKSWAP", "STICKSWAP 2",
+        "STICK left curve=20,20,40,40,60,60,80,101", "STICKSWAP",
+        "STICK left curve=0,20,40,40,60,60,80,80", "TRIGGER left curve=20,20,40,40,60,60,100,80",
+        "MAP Mute single none", "MAP M1+Mute single none", "MAP M1 single pad:Mute+Mute", "STICKSWAP 2",
         "TRIGGER left start=91", "TRIGGER left end=9", "TRIGGER left start=50 end=54",
         "TRIGGER left deadzone=1", "GYRO sens=24", "GYRO sens=401", "GYRO pitch=100"};
     for (const auto& line : bad) assert(failure({line}).line == 1);
@@ -78,7 +80,7 @@ void acceptedProfile() {
         "MAP M1+M2 release wheel:left",
         "MAP Cross long run:open_app-1",
         "MAP Triangle start pad:L1+R1 hold=1",
-        "STICK left inner=10 outer=5 anti=3 sens=150 curve=0,10,30,30,60,70,100,100 invertx=1 inverty=1 rotate=-180",
+        "STICK left inner=10 outer=5 anti=3 sens=150 curve=1,10,30,30,60,70,99,100 invertx=1 inverty=1 rotate=-180",
         "STICK right",
         "STICKSWAP 1",
         "TRIGGER right start=10 end=90",

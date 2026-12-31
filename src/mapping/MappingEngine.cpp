@@ -399,6 +399,10 @@ bool MappingEngine::passesAnalog(unsigned source) const noexcept {
 
 void MappingEngine::compose(dualsense::DualSenseInputState& state) const noexcept {
     if (stopped_) return;
+    // Mute is never a source, so the controller's own bit is left alone.
+    if (pad_[kPadMute] != 0) {
+        state.buttons = static_cast<std::uint16_t>(state.buttons | button::kMute);
+    }
     const std::uint32_t strip = (profile_ ? profile_->managed : 0U) | blocked_;
     for (unsigned i = 0; i < kStandardSourceCount; ++i) {
         const bool stripped = (strip & sourceBit(i)) != 0;

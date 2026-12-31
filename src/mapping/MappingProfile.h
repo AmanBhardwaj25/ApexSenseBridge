@@ -26,6 +26,10 @@ inline constexpr unsigned kL1 = 4, kR1 = 5, kL2 = 6, kR2 = 7, kCreate = 10, kOpt
     return std::uint32_t{1} << index;
 }
 
+// The mute button can be pressed by pad: but is not a source.
+inline constexpr std::size_t kPadMute = kSourceCount;
+inline constexpr std::size_t kPadOutputCount = kPadMute + 1;
+
 // A key code is a virtual key; number pad Enter is VK_RETURN with this bit.
 inline constexpr std::uint16_t kNumpadBit = 0x100;
 inline constexpr std::uint16_t kNumpadEnter = kNumpadBit | 0x0D;
@@ -44,7 +48,7 @@ inline constexpr std::array<std::string_view, 4> kWheelNames{"up", "down", "left
 
 struct Action {
     ActionKind kind = ActionKind::None;
-    std::uint32_t pad = 0; // source bits, standard buttons only
+    std::uint32_t pad = 0; // standard source bits, and kPadMute
     std::array<std::uint16_t, 6> keys{};
     std::uint8_t keyCount = 0;
     std::uint8_t code = 0; // MouseButton or WheelDirection

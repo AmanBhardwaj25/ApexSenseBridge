@@ -185,6 +185,8 @@ void heldRunsAndStop() {
     h.send("STOP");
     h.step();
     assert(h.lines().find("STOPPED\n") != std::string::npos);
+    h.send("HELLO 1");
+    assert(h.lines().starts_with("HELLO 1 map,tune,keys,input,stopped\nSTOPPED\n"));
     assert(h.runtime.takeStopPulse() && !h.runtime.takeStopPulse());
     assert(h.keyboard.take() == "-m0 -10D -11");
     h.send("RESUME");

@@ -72,7 +72,7 @@ void curveAndSensitivity() {
     assert(applyCurve(flat, 0.9) == 0.0 && applyCurve(flat, 1.0) == 0.0);
 
     // A curve that starts high must not move a resting stick.
-    const auto high = tuning({"STICK left curve=0,100,40,100,60,100,80,100"});
+    const auto high = tuning({"STICK left curve=1,100,40,100,60,100,80,100"});
     assert(tuned(high, sticks(128, 128)) == sticks(128, 128));
     assert(tuned(high, sticks(130, 128)).lx == 255);
 
@@ -110,6 +110,7 @@ void triggerTravelAndGyro() {
 
     state.gyroX = 1000;
     state.gyroY = -30000;
+    assert(tuned(tuning({}), state) == state);
     output = tuned(tuning({"GYRO sens=200"}), state);
     assert(output.gyroX == 2000 && output.gyroY == -32768);
 }

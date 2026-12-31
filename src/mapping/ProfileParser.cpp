@@ -42,11 +42,14 @@ bool sourceIndex(std::string_view name, unsigned& index) {
     return true;
 }
 
-bool sourceSet(std::string_view text, std::uint32_t& mask, std::string& error) {
+bool sourceSet(std::string_view text, std::uint32_t& mask, std::string& error,
+               bool output = false) {
     mask = 0;
     for (const auto name : split(text, '+', false)) {
         unsigned index = 0;
-        if (!sourceIndex(name, index)) {
+        if (output && name == "Mute") {
+            index = static_cast<unsigned>(kPadMute);
+        } else if (!sourceIndex(name, index)) {
             error = "unknown button";
             return false;
         }
@@ -84,8 +87,9 @@ bool parseAction(std::string_view text, Action& action, std::string& error) {
     const auto value = text.substr(colon + 1);
     if (kind == "pad") {
         action.kind = ActionKind::Pad;
-        if (!sourceSet(value, action.pad, error)) return false;
-        if ((action.pad >> kStandardSourceCount) != 0) {
+        if (!sourceSet(value, action.pad, error, true)) return false;
+        const auto rear = (sourceBit(kSourceCount) - 1) & ~(sourceBit(kStandardSourceCount) - 1);
+        if ((action.pad & rear) != 0) {
             error = "pad: cannot press M1-M4";
             return false;
         }
@@ -240,6 +244,7 @@ bool parseCurve(std::string_view value, Curve& curve) {
         if (!number(parts[i], 0, 100, parsed)) return false;
         curve[i] = static_cast<std::uint8_t>(parsed);
     }
+    if (curve.front() == 0 || curve[curve.size() - 2] == 100) return false;
     for (std::size_t i = 2; i < curve.size(); i += 2) {
         if (curve[i] <= curve[i - 2] || curve[i + 1] < curve[i - 1]) return false;
     }
