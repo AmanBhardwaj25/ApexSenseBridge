@@ -111,6 +111,13 @@ namespace ApexSenseBridgeTray.ControllerSetup
 
         internal Button this[string source] { get { return parts[source].Button; } }
 
+        // Where a control sits, in drawing units.
+        internal Point Centre(string source)
+        {
+            var button = parts[source].Button;
+            return new Point(GetLeft(button) + button.Width / 2, GetTop(button) + button.Height / 2);
+        }
+
         private ICollection<string> lastSelected, lastPressed;
 
         // For the picker, where the controls are reached with the keyboard too.

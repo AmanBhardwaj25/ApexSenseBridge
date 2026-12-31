@@ -118,7 +118,7 @@ namespace ApexSenseBridgeTray.InteropTests
                 Func<List<PadCommand>> seen = () => { lock (commands) return commands.ToList(); };
                 var closed = false;
                 var blocked = false;
-                var panel = new QuickPanelSession(c => { lock (commands) commands.Add(c); }, coordinator, true, work => work());
+                var panel = new PadSession(e => { if (e.Command.HasValue) lock (commands) commands.Add(e.Command.Value); }, coordinator, true, work => work());
                 panel.Closed = () => closed = true;
                 panel.BlockedChanged = value => blocked = value;
                 panel.Start();
@@ -158,7 +158,7 @@ namespace ApexSenseBridgeTray.InteropTests
 
                 // A type switch keeps the panel; the emergency stop closes it.
                 closed = false;
-                var again = new QuickPanelSession(c => { }, coordinator, true, work => work());
+                var again = new PadSession(e => { }, coordinator, true, work => work());
                 again.Closed = () => closed = true;
                 again.Start();
                 rig.That(Check.Wait(() => Neutral(host.Latest())), "captured again");

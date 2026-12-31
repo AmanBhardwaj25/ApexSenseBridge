@@ -102,6 +102,73 @@ namespace ApexSenseBridgeTray.ControllerSetup
         }
     }
 
+    // One number of the stick, trigger or gyro tuning, with its range.
+    internal sealed class TuningField
+    {
+        internal string Key, Label, Unit = "%";
+        internal int Minimum, Maximum;
+        internal Func<RemapProfile, int> Get;
+        // Returns what was kept.
+        internal Func<RemapProfile, int, int> Set;
+    }
+
+    // What both setup views offer for a stick ("L3", "R3") or trigger ("L2", "R2").
+    internal static class TuningFields
+    {
+        internal static readonly TuningField Gyro = Field("gyro", "Loc_Setup_Gyro", 25, 400,
+            p => p.GyroSensitivity, (p, v) => p.GyroSensitivity = v);
+
+        internal static StickTuning Stick(RemapProfile p, string analog) { return analog == "L3" ? p.LeftStick : p.RightStick; }
+        internal static TriggerTuning Trigger(RemapProfile p, string analog) { return analog == "L2" ? p.LeftTrigger : p.RightTrigger; }
+
+        private static TuningField Field(string key, string label, int minimum, int maximum,
+            Func<RemapProfile, int> get, Func<RemapProfile, int, int> set, string unit = "%")
+        {
+            return new TuningField
+            { Key = key, Label = label, Minimum = minimum, Maximum = maximum, Get = get, Set = set, Unit = unit };
+        }
+
+        internal static IList<TuningField> Of(string analog)
+        {
+            if (analog == "L2" || analog == "R2")
+            {
+                Func<RemapProfile, TriggerTuning> t = p => Trigger(p, analog);
+                return new[]
+                {
+                    Field("start", "Loc_Setup_TriggerStart", 0, 90, p => t(p).Start,
+                        (p, v) => t(p).Start = Math.Min(v, t(p).End - 5)),
+                    Field("end", "Loc_Setup_TriggerEnd", 10, 100, p => t(p).End,
+                        (p, v) => t(p).End = Math.Max(v, t(p).Start + 5))
+                };
+            }
+            Func<RemapProfile, StickTuning> s = p => Stick(p, analog);
+            return new[]
+            {
+                Field("inner", "Loc_Setup_Inner", 0, 90, p => s(p).Inner,
+                    (p, v) => s(p).Inner = CurveMath.LimitDeadZone(v, s(p).Outer)),
+                Field("outer", "Loc_Setup_Outer", 0, 90, p => s(p).Outer,
+                    (p, v) => s(p).Outer = CurveMath.LimitDeadZone(v, s(p).Inner)),
+                Field("anti", "Loc_Setup_Anti", 0, 90, p => s(p).Anti, (p, v) => s(p).Anti = v),
+                Field("sens", "Loc_Setup_Sensitivity", 10, 400, p => s(p).Sensitivity, (p, v) => s(p).Sensitivity = v),
+                Field("rotate", "Loc_Setup_Rotate", -180, 180, p => s(p).Rotate, (p, v) => s(p).Rotate = v, "\u00B0")
+            };
+        }
+
+        internal static void SetCurve(RemapProfile p, string analog, List<int> curve)
+        {
+            if (analog == "L2" || analog == "R2") Trigger(p, analog).Curve = curve;
+            else Stick(p, analog).Curve = curve;
+        }
+
+        internal static void Reset(RemapProfile p, string analog)
+        {
+            if (analog == "L2") p.LeftTrigger = new TriggerTuning();
+            else if (analog == "R2") p.RightTrigger = new TriggerTuning();
+            else if (analog == "L3") p.LeftStick = new StickTuning();
+            else p.RightStick = new StickTuning();
+        }
+    }
+
     // The response curve's four points and the preview of the engine's tuning.
     internal static class CurveMath
     {

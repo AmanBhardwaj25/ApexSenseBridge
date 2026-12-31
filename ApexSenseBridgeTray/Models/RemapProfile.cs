@@ -549,15 +549,31 @@ namespace ApexSenseBridgeTray.Models
     {
         internal const string MenuId = "general";
         private const string PanelCommand = "controllerSettings";
+        private const string KeyboardCommand = "keyboard";
 
-        // The global profile as it came before "Controller settings" was added. A saved
-        // profile that still is exactly this was never edited.
+        // Every global profile that came built in before this one. A saved profile
+        // that still is exactly one of them was never edited.
+        internal static IEnumerable<RemapProfile> Earlier(Func<string, string> get)
+        {
+            // Before "Keyboard" was added, and before "Controller settings" was.
+            yield return Without(get, KeyboardCommand);
+            yield return Original(get);
+        }
+
+        // The first one.
         internal static RemapProfile Original(Func<string, string> get)
         {
+            return Without(get, KeyboardCommand, PanelCommand);
+        }
+
+        private static RemapProfile Without(Func<string, string> get, params string[] commands)
+        {
             var profile = Profile(get);
-            var menu = profile.Menus[0];
-            menu.Items.RemoveAll(item => item.Action == "run:general-" + PanelCommand);
-            profile.Actions.Remove("general-" + PanelCommand);
+            foreach (var command in commands)
+            {
+                profile.Menus[0].Items.RemoveAll(item => item.Action == "run:general-" + command);
+                profile.Actions.Remove("general-" + command);
+            }
             return profile;
         }
 
@@ -578,6 +594,7 @@ namespace ApexSenseBridgeTray.Models
                 case "Loc_Setup_Media_mute": return "Mute";
                 case "Loc_Setup_Media_playPause": return "Play or pause";
                 case "Loc_Setup_System_controllerSettings": return "Controller settings";
+                case "Loc_Setup_System_keyboard": return "Keyboard";
                 default: return key;
             }
         }
@@ -594,6 +611,12 @@ namespace ApexSenseBridgeTray.Models
             menu.Items.Add(new RadialItem
             {
                 Label = get("Loc_Setup_System_controllerSettings"), Icon = "settings", Action = "run:" + panelId
+            });
+            var keyboardId = "general-" + KeyboardCommand;
+            profile.Actions[keyboardId] = new TrayAction { Type = "system", Command = KeyboardCommand };
+            menu.Items.Add(new RadialItem
+            {
+                Label = get("Loc_Setup_System_keyboard"), Icon = "keyboard", Action = "run:" + keyboardId
             });
             // Top left holds the menu, bottom left switches windows.
             profile.Mappings.Add(RemapMapping.Single("M4", "menu:" + MenuId));

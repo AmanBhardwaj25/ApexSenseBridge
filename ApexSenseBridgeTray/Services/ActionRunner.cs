@@ -44,6 +44,8 @@ namespace ApexSenseBridgeTray.Services
         private bool confirming;
         // Opens the quick settings panel; null when the Tray cannot.
         internal Action OpenControllerSettings;
+        // Opens or closes the on-screen keyboard; null when the Tray cannot.
+        internal Action OpenKeyboard;
 
         internal ActionRunner(IActionPlatform platform, Func<TrayAction, bool> confirm)
         {
@@ -194,6 +196,9 @@ namespace ApexSenseBridgeTray.Services
                 case "screenshot": platform.TapKeys(windows, 0x2C); break;
                 case "closeApp": platform.CloseForegroundWindow(); break;
                 case "taskManager": platform.TapKeys(control, shift, escape); break;
+                case "keyboard":
+                    if (OpenKeyboard != null) OpenKeyboard();
+                    break;
                 case "controllerSettings":
                     if (OpenControllerSettings != null) OpenControllerSettings();
                     break;

@@ -44,11 +44,7 @@ namespace ApexSenseBridgeTray.ControllerSetup
 
         private void SetCurve(List<int> curve)
         {
-            Draft(p =>
-            {
-                if (IsTrigger) Trigger(p).Curve = curve;
-                else Stick(p).Curve = curve;
-            });
+            Draft(p => TuningFields.SetCurve(p, analog, curve));
             DrawCurve();
         }
 
@@ -82,13 +78,7 @@ namespace ApexSenseBridgeTray.ControllerSetup
             }
             var reset = Id(SetupUi.Button(text.Format("Loc_Setup_Reset", AnalogName(analog)), () =>
             {
-                Commit(p =>
-                {
-                    if (IsTrigger && Side == 0) p.LeftTrigger = new TriggerTuning();
-                    else if (IsTrigger) p.RightTrigger = new TriggerTuning();
-                    else if (Side == 0) p.LeftStick = new StickTuning();
-                    else p.RightStick = new StickTuning();
-                });
+                Commit(p => TuningFields.Reset(p, analog));
                 Reload();
                 Render();
             }), "reset");
@@ -388,26 +378,15 @@ namespace ApexSenseBridgeTray.ControllerSetup
         private StackPanel SettingsColumn()
         {
             var own = new StackPanel();
-            if (IsTrigger)
+            foreach (var value in TuningFields.Of(analog))
             {
-                var t = Trigger(profile);
-                own.Children.Add(Slider("start", text.Get("Loc_Setup_TriggerStart"), t.Start, 0, 90, "%",
-                    (p, v) => Trigger(p).Start = Math.Min(v, Trigger(p).End - 5)));
-                own.Children.Add(Slider("end", text.Get("Loc_Setup_TriggerEnd"), t.End, 10, 100, "%",
-                    (p, v) => Trigger(p).End = Math.Max(v, Trigger(p).Start + 5)));
+                var field = value;
+                own.Children.Add(Slider(field.Key, text.Get(field.Label), field.Get(profile), field.Minimum, field.Maximum,
+                    field.Unit, field.Set));
             }
-            else
+            if (!IsTrigger)
             {
                 var s = Stick(profile);
-                own.Children.Add(Slider("inner", text.Get("Loc_Setup_Inner"), s.Inner, 0, 90, "%",
-                    (p, v) => Stick(p).Inner = CurveMath.LimitDeadZone(v, Stick(p).Outer)));
-                own.Children.Add(Slider("outer", text.Get("Loc_Setup_Outer"), s.Outer, 0, 90, "%",
-                    (p, v) => Stick(p).Outer = CurveMath.LimitDeadZone(v, Stick(p).Inner)));
-                own.Children.Add(Slider("anti", text.Get("Loc_Setup_Anti"), s.Anti, 0, 90, "%", (p, v) => Stick(p).Anti = v));
-                own.Children.Add(Slider("sens", text.Get("Loc_Setup_Sensitivity"), s.Sensitivity, 10, 400, "%",
-                    (p, v) => Stick(p).Sensitivity = v));
-                own.Children.Add(Slider("rotate", text.Get("Loc_Setup_Rotate"), s.Rotate, -180, 180, "\u00B0",
-                    (p, v) => Stick(p).Rotate = v));
                 Func<string, string, bool, Action<RemapProfile, bool>, CheckBox> flag = (id, label, value, set) =>
                 {
                     var box = Id(SetupUi.Switch(label, value, on =>
@@ -436,8 +415,9 @@ namespace ApexSenseBridgeTray.ControllerSetup
             both.Children.Add(swap);
             var swapOrigin = Origin("swap", text.Get("Loc_Setup_Swap"));
             if (swapOrigin != null) both.Children.Add(swapOrigin);
-            both.Children.Add(Slider("gyro", text.Get("Loc_Setup_Gyro"), profile.GyroSensitivity, 25, 400, "%",
-                (p, v) => p.GyroSensitivity = v));
+            var gyro = TuningFields.Gyro;
+            both.Children.Add(Slider(gyro.Key, text.Get(gyro.Label), gyro.Get(profile), gyro.Minimum, gyro.Maximum,
+                gyro.Unit, gyro.Set));
             var gyroOrigin = Origin("gyro", text.Get("Loc_Setup_Gyro"));
             if (gyroOrigin != null) both.Children.Add(gyroOrigin);
             var card = SetupUi.Card(own, 12);

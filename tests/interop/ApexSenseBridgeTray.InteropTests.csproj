@@ -29,8 +29,11 @@
     <Compile Include="AgreementTests.cs" />
     <Compile Include="FeatureTests.cs" />
     <Compile Include="CaptureTests.cs" />
-    <Compile Include="..\..\ApexSenseBridgeTray\ControllerSetup\QuickPanelSession.cs">
-      <Link>Production\QuickPanelSession.cs</Link>
+    <Compile Include="..\..\ApexSenseBridgeTray\ControllerSetup\PadReader.cs">
+      <Link>Production\PadReader.cs</Link>
+    </Compile>
+    <Compile Include="..\..\ApexSenseBridgeTray\ControllerSetup\PadSession.cs">
+      <Link>Production\PadSession.cs</Link>
     </Compile>
     <!-- The same production sources as ApexSenseBridgeTray.LearningTests.csproj. -->
     <Compile Include="..\..\ApexSenseBridgeTray\Services\SessionRecoveryState.cs">

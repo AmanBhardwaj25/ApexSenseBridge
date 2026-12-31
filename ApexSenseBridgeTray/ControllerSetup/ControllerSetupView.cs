@@ -462,10 +462,7 @@ namespace ApexSenseBridgeTray.ControllerSetup
 
         private RemapProfile Edited(string key)
         {
-            var next = host.Profiles.Read(key);
-            // A first profile is named after the app, not after its settings key.
-            if (key != RemapProfile.GlobalKey && !host.Profiles.HasProfile(key)) next.Name = app.Name;
-            return next;
+            return host.Profiles.Edit(key, app.Name);
         }
 
         private bool Apply(RemapProfile next)

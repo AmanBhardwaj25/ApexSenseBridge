@@ -64,8 +64,11 @@
     <Compile Include="..\ApexSenseBridgeTray\ControllerSetup\GameSettingsModel.cs">
       <Link>Production\GameSettingsModel.cs</Link>
     </Compile>
-    <Compile Include="..\ApexSenseBridgeTray\ControllerSetup\QuickPanelSession.cs">
-      <Link>Production\QuickPanelSession.cs</Link>
+    <Compile Include="..\ApexSenseBridgeTray\ControllerSetup\PadReader.cs">
+      <Link>Production\PadReader.cs</Link>
+    </Compile>
+    <Compile Include="..\ApexSenseBridgeTray\ControllerSetup\PadSession.cs">
+      <Link>Production\PadSession.cs</Link>
     </Compile>
     <Compile Include="..\shared\UpdatePackage.cs">
       <Link>Production\UpdatePackage.cs</Link>

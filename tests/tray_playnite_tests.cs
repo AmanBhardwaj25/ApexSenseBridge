@@ -362,46 +362,59 @@ internal static partial class TrayLearningTests
         return new byte[] { 128, leftY, 128, rightY, 0, 0 };
     }
 
+    private static IList<PadCommand> Commands(IList<PadEvent> events)
+    {
+        return events.Where(e => e.Command.HasValue).Select(e => e.Command.Value).ToList();
+    }
+
     private static void TestPadReader()
     {
         const uint cross = 1, down = 1u << 15;
         var reader = new PadReader();
         var now = new DateTime(2026, 1, 1);
         // The stick that opened the panel is still up.
-        Assert(reader.Feed(0, Sticks(128, 0), now).Count == 0 && !reader.IsNeutral, "Held stick.");
-        Assert(reader.Feed(cross, Sticks(128, 0), now).Count == 0, "Pressed before rest.");
-        Assert(reader.Feed(0, Sticks(), now).Count == 0 && reader.IsNeutral, "Rest.");
-        Assert(reader.Feed(cross, Sticks(), now).SequenceEqual(new[] { PadCommand.Select }), "A.");
-        reader.Feed(0, Sticks(), now);
-        Assert(reader.Feed(down, Sticks(), now).SequenceEqual(new[] { PadCommand.Down }), "Down.");
-        Assert(!reader.Tick(now.AddMilliseconds(100)).Any() &&
-               reader.Tick(now.AddMilliseconds(400)).SequenceEqual(new[] { PadCommand.Down }), "Repeat.");
-        reader.Feed(0, Sticks(), now);
-        Assert(!reader.Tick(now.AddSeconds(2)).Any(), "Released.");
-        Assert(reader.Feed(0, Sticks(255), now).SequenceEqual(new[] { PadCommand.Down }), "Stick.");
+        Assert(Commands(reader.Feed(0, Sticks(128, 0), now)).Count == 0 && !reader.IsNeutral, "Held stick.");
+        Assert(Commands(reader.Feed(cross, Sticks(128, 0), now)).Count == 0, "Pressed before rest.");
+        Assert(Commands(reader.Feed(0, Sticks(), now)).Count == 0 && reader.IsNeutral, "Rest.");
+        Assert(Commands(reader.Feed(cross, Sticks(), now)).SequenceEqual(new[] { PadCommand.Select }), "A.");
+        Commands(reader.Feed(0, Sticks(), now));
+        Assert(Commands(reader.Feed(down, Sticks(), now)).SequenceEqual(new[] { PadCommand.Down }), "Down.");
+        Assert(!Commands(reader.Tick(now.AddMilliseconds(100))).Any() &&
+               Commands(reader.Tick(now.AddMilliseconds(400))).SequenceEqual(new[] { PadCommand.Down }), "Repeat.");
+        Commands(reader.Feed(0, Sticks(), now));
+        Assert(!Commands(reader.Tick(now.AddSeconds(2))).Any(), "Released.");
+        Assert(Commands(reader.Feed(0, Sticks(255), now)).SequenceEqual(new[] { PadCommand.Down }), "Stick.");
     }
 
     private sealed class Panel
     {
         internal readonly List<PadCommand> Commands = new List<PadCommand>();
-        internal readonly QuickPanelSession Session;
+        internal readonly PadSession Session;
+        internal readonly List<string> Events = new List<string>();
         internal int Closed;
         internal bool Connected = true;
-        internal bool XInputNeutral = true;
         internal DateTime Now = new DateTime(2026, 1, 1);
 
         internal Panel(RemappingCoordinator remapping = null)
         {
-            Session = new QuickPanelSession(command => { lock (Commands) Commands.Add(command); },
-                remapping, false, work => work());
+            Session = new PadSession(input =>
+            {
+                Events.Add(input.ToString());
+                if (input.Command.HasValue) lock (Commands) Commands.Add(input.Command.Value);
+            }, remapping, false, work => work());
             Session.Closed = () => Closed++;
             Session.PlayniteConnected = () => Connected;
-            Session.PadNeutral = () => XInputNeutral;
             Session.Start();
         }
 
         internal void Down(string button) { Session.Playnite(button, true, Now); }
         internal void Up(string button) { Session.Playnite(button, false, Now); }
+        // A state read from XInput.
+        internal void Pad(uint buttons = 0, byte[] raw = null)
+        {
+            Session.XInput(buttons, raw ?? Sticks(), Now);
+        }
+
         internal void Tick(int milliseconds = 0)
         {
             Now = Now.AddMilliseconds(milliseconds);
@@ -483,28 +496,30 @@ internal static partial class TrayLearningTests
     private static void TestPanelSources(string root)
     {
         // Playnite before XInput: the same press seen by both counts once.
+        const uint cross = 1, down = 1u << 15;
         var panel = new Panel();
         panel.Down("A");
-        panel.Session.XInput(PadCommand.Select);
+        panel.Pad(cross);
         Assert(panel.Took() == "Select", "Counted twice.");
         panel.Up("A");
+        panel.Pad();
 
         // Playnite gone: XInput, but only once it has been at rest.
         panel.Down("DPadDown");
         panel.Took();
         panel.Connected = false;
-        panel.XInputNeutral = false;
+        panel.Pad(down);
         panel.Session.PlayniteGone(panel.Now);
         panel.Tick();
-        panel.Session.XInput(PadCommand.Down);
+        panel.Pad(down);
         Assert(panel.Took() == "", "XInput counted before it was at rest.");
-        panel.XInputNeutral = true;
-        panel.Tick();
-        panel.Session.XInput(PadCommand.Down);
-        Assert(panel.Took() == "Down", "No XInput.");
+        panel.Pad();
+        panel.Pad(down);
+        Assert(panel.Took() == "Down" && !panel.Session.HasBackButtons, "No XInput.");
+        panel.Pad();
 
         // Back to Playnite with a button down: ignored until it is up.
-        panel.Session.Playnite("A", true, panel.Now);
+        panel.Down("A");
         panel.Connected = true;
         panel.Tick();
         panel.Down("B");
@@ -514,6 +529,23 @@ internal static partial class TrayLearningTests
         panel.Down("B");
         Assert(panel.Took() == "Back", "Not armed again.");
         panel.Up("B");
+
+        // Every button reports press and release, and a source change releases.
+        panel.Events.Clear();
+        foreach (var name in new[] { "X", "Y", "Start", "Back", "TriggerLeft", "TriggerRight", "RightStickUp" })
+        {
+            panel.Down(name);
+            panel.Up(name);
+        }
+        Assert(string.Join(",", panel.Events.ToArray()) == "X Press,X Release,Y Press,Y Release,Menu Press,Menu Release," +
+               "View Press,View Release,LT Press,LT Release,RT Press,RT Release,RightUp Press,RightUp Release",
+            string.Join(",", panel.Events.ToArray()));
+        panel.Down("TriggerLeft");
+        Assert(panel.Session.HeldSources.SequenceEqual(new[] { "L2" }) && panel.Session.Raw[4] == 255, "Held sources.");
+        panel.Events.Clear();
+        panel.Connected = false;
+        panel.Tick();
+        Assert(panel.Events.Contains("LT Release"), "A source change left a button held.");
 
         // The engine's stream before both.
         var settings = new TraySettings();
@@ -536,7 +568,7 @@ internal static partial class TrayLearningTests
                 WaitUntil(() => { lock (streamed.Commands) return streamed.Commands.Count == 1; },
                     TimeSpan.FromSeconds(5), "No stream input.");
                 streamed.Down("A");
-                streamed.Session.XInput(PadCommand.Select);
+                streamed.Pad(1);
                 Assert(streamed.Took() == "Select", "Another source counted beside the stream.");
                 streamed.Up("A");
                 streamed.Session.End();
@@ -595,7 +627,7 @@ internal static partial class TrayLearningTests
                     WaitUntil(() => coordinator.ChannelReady, TimeSpan.FromSeconds(5), "No channel.");
                     var commands = new List<PadCommand>();
                     var closed = 0;
-                    var session = new QuickPanelSession(command => { lock (commands) commands.Add(command); },
+                    var session = new PadSession(input => { if (input.Command.HasValue) lock (commands) commands.Add(input.Command.Value); },
                         coordinator, true, work => work());
                     session.Closed = () => closed++;
                     session.Start();
@@ -629,7 +661,7 @@ internal static partial class TrayLearningTests
                     if (!captures) continue;
                     // Ended by the engine: asked once more, then given up.
                     var blocked = false;
-                    var again = new QuickPanelSession(command => { }, coordinator, true, work => work());
+                    var again = new PadSession(input => { }, coordinator, true, work => work());
                     again.BlockedChanged = value => blocked = value;
                     again.Closed = () => closed++;
                     again.Start();

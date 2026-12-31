@@ -171,6 +171,27 @@ namespace ApexSenseBridgeTray.ControllerSetup
             return string.Join(", ", parts.ToArray());
         }
 
+        // One part of a profile that an app sets itself, such as "map:M1" or "swap".
+        internal string ItemName(string item, RemapProfile effective, RemapProfile global)
+        {
+            var colon = item.IndexOf(':');
+            var kind = colon < 0 ? item : item.Substring(0, colon);
+            var value = colon < 0 ? string.Empty : item.Substring(colon + 1);
+            if (kind == "map")
+            {
+                var sources = value.Split('+');
+                return sources.Length == 1 ? SourceName(sources[0]) : ComboName(sources);
+            }
+            if (kind == "menu")
+            {
+                var menu = effective.FindMenu(value) ?? global.FindMenu(value);
+                return get("Loc_Setup_Section_Radial") + (menu != null ? ": " + menu.Name : string.Empty);
+            }
+            if (kind == "swap") return get("Loc_Setup_Swap");
+            if (kind == "gyro") return get("Loc_Setup_Gyro");
+            return get("Loc_Item_" + item.Replace(':', '_'));
+        }
+
         // What an unmapped control does.
         internal string Unassigned(string source)
         {

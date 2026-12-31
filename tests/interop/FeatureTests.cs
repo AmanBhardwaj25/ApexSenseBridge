@@ -206,7 +206,7 @@ namespace ApexSenseBridgeTray.InteropTests
                 int m = host.Mark(), menu = rig.MenuMark;
                 host.Press("M4");
                 rig.Menu(menu, "OPEN general " + rig.Coordinator.LoadedRevision);
-                rig.Aim(true, 1, 7);
+                rig.Aim(true, 1, 8);
                 rig.Menu(menu, "AT 1 0");
                 host.Release("M4");
                 rig.Menu(menu, "FIRED 1 0");
@@ -217,7 +217,7 @@ namespace ApexSenseBridgeTray.InteropTests
                 menu = rig.MenuMark;
                 host.Press("M4");
                 rig.Menu(menu, "OPEN general " + rig.Coordinator.LoadedRevision);
-                rig.Aim(true, 2, 7);
+                rig.Aim(true, 2, 8);
                 rig.Menu(menu, "AT 2 0");
                 host.Release("M4");
                 rig.That(Check.Wait(() => rig.Runs.Contains("general-screenshot " + rig.Coordinator.LoadedRevision)),
@@ -227,7 +227,7 @@ namespace ApexSenseBridgeTray.InteropTests
                 menu = rig.MenuMark;
                 m = host.Mark();
                 host.Press("M4");
-                rig.Aim(true, 6, 7);
+                rig.Aim(true, 6, 8);
                 rig.Menu(menu, "SUB 6");
                 // The stick still points into the first third, which therefore does not count yet.
                 rig.Aim(true, 2, 3);
@@ -239,11 +239,21 @@ namespace ApexSenseBridgeTray.InteropTests
                 menu = rig.MenuMark;
                 host.Press("M4");
                 rig.Menu(menu, "OPEN general " + rig.Coordinator.LoadedRevision);
-                rig.Aim(true, 7, 7);
+                rig.Aim(true, 7, 8);
                 rig.Menu(menu, "AT 7 0");
                 host.Release("M4");
                 rig.That(Check.Wait(() => rig.Runs.Contains("general-controllerSettings " + rig.Coordinator.LoadedRevision)),
                     "controller settings RUN", string.Join(";", rig.Runs.ToArray()));
+                rig.Centre();
+
+                menu = rig.MenuMark;
+                host.Press("M4");
+                rig.Menu(menu, "OPEN general " + rig.Coordinator.LoadedRevision);
+                rig.Aim(true, 8, 8);
+                rig.Menu(menu, "AT 8 0");
+                host.Release("M4");
+                rig.That(Check.Wait(() => rig.Runs.Contains("general-keyboard " + rig.Coordinator.LoadedRevision)),
+                    "keyboard RUN", string.Join(";", rig.Runs.ToArray()));
                 rig.Centre();
 
                 m = host.Mark();

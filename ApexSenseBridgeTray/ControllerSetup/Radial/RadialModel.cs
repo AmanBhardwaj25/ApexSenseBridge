@@ -102,6 +102,27 @@ namespace ApexSenseBridgeTray.ControllerSetup
             SetupModel.SetAction(profile, sources, activator, ActionChoice.Of(MenuAction + id), modeButton);
         }
 
+        // The button that applies or goes back. Taking the other one's place swaps them.
+        internal static void SetMenuButton(RadialMenu menu, bool apply, string button)
+        {
+            if (apply)
+            {
+                if (button == menu.Back) menu.Back = menu.Apply;
+                menu.Apply = button;
+            }
+            else
+            {
+                if (button == menu.Apply) menu.Apply = menu.Back;
+                menu.Back = button;
+            }
+        }
+
+        // Turbo and toggle of an entry.
+        internal static bool CanRepeat(RadialItem item)
+        {
+            return item.Action != null && item.Action != "none" && ProfileText.Repeats(item.Action);
+        }
+
         // ── Entries ──
 
         // The main ring (submenu 0) or the ring of an entry's submenu; null when it has none.

@@ -34,7 +34,7 @@ namespace ApexSenseBridgeTray
                 {
                     var target = foregroundTracker.Current;
                     return target != null ? target.Id : remapping.ActiveAppKey;
-                }, OpenFullSetup);
+                });
                 playniteServer.OpenRequested += id => Dispatcher.BeginInvoke(new Action(() => OpenQuickPanel(id)));
                 actionRunner.OpenControllerSettings = () => Dispatcher.BeginInvoke(new Action(() => OpenQuickPanel(null)));
                 playniteLibrary.Start();
@@ -46,18 +46,12 @@ namespace ApexSenseBridgeTray
 
         private void OpenQuickPanel(string playniteId)
         {
+            if (CloseKeyboardThen(() => OpenQuickPanel(playniteId))) return;
             try
             {
                 if (quickPanel != null) quickPanel.Open(playniteId);
             }
             catch (Exception error) { AppLog.WriteLine("tray_playnite.log", "panel: " + error); }
-        }
-
-        private void OpenFullSetup(string appKey)
-        {
-            ShowMainWindow();
-            if (dashboardWindow == null) return;
-            dashboardWindow.OpenControllerSetup(appKey);
         }
 
         // Before remapping goes away.

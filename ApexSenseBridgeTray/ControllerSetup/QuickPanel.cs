@@ -48,8 +48,9 @@ namespace ApexSenseBridgeTray.ControllerSetup
         private readonly bool takeFocus;
         private readonly IntPtr behind;
         private readonly TextBlock note;
-        private readonly Grid layout = new Grid();
+        private readonly Grid layout;
         private readonly Border card;
+        private FrameworkElement cover;
 
         internal QuickPanelWindow(GameSettingsView view, GameCard game, bool takeFocus, IntPtr behind)
         {
@@ -67,7 +68,7 @@ namespace ApexSenseBridgeTray.ControllerSetup
             Resources.MergedDictionaries.Add(new ResourceDictionary
             { Source = new Uri("/ApexSenseBridgeTray;component/Themes/ConsoleTheme.xaml", UriKind.Relative) });
             FontFamily = new FontFamily("Segoe UI Variable Display, Segoe UI, sans-serif");
-            Content = Compose(view, game, out note, out card);
+            Content = layout = Compose(view, game, out note, out card);
         }
 
         // The window's content, on its own so that it can be drawn without a window.
@@ -107,6 +108,15 @@ namespace ApexSenseBridgeTray.ControllerSetup
                 Text = text, FontSize = size, FontWeight = weight, Foreground = SetupUi.Color(colour),
                 TextWrapping = TextWrapping.Wrap
             };
+        }
+
+        // The full setup covers the whole monitor in place of the panel; null brings the panel back.
+        internal void Cover(FrameworkElement view)
+        {
+            if (cover != null) layout.Children.Remove(cover);
+            cover = view;
+            card.Visibility = view == null ? Visibility.Visible : Visibility.Collapsed;
+            if (view != null) layout.Children.Add(view);
         }
 
         internal void SetNote(string text)
@@ -173,18 +183,16 @@ namespace ApexSenseBridgeTray.ControllerSetup
         private readonly RemappingCoordinator remapping;
         private readonly PlayniteServer server;
         private readonly Func<string> gameInFront;
-        private readonly Action<string> fullSetup;
         private readonly Dispatcher dispatcher = Dispatcher.CurrentDispatcher;
-        private QuickPanelSession session;
+        private PadSession session;
 
         internal QuickPanelHost(GameSettingsModel model, RemappingCoordinator remapping, PlayniteServer server,
-            Func<string> gameInFront, Action<string> fullSetup)
+            Func<string> gameInFront)
         {
             this.model = model;
             this.remapping = remapping;
             this.server = server;
             this.gameInFront = gameInFront;
-            this.fullSetup = fullSetup;
         }
 
         internal bool IsOpen { get { return session != null; } }
@@ -212,57 +220,41 @@ namespace ApexSenseBridgeTray.ControllerSetup
             var view = new GameSettingsView(model, true);
             view.Show(game);
             var window = new QuickPanelWindow(view, game, takeFocus, GetForegroundWindow());
-            var current = new QuickPanelSession(command => view.Handle(command), remapping, !overPlaynite && sessionActive,
-                work => dispatcher.BeginInvoke(work));
+            FullSetupView full = null;
+            var current = new PadSession(input =>
+            {
+                if (full != null) full.Handle(input);
+                else if (input.Command.HasValue) view.Handle(input.Command.Value);
+            }, remapping, !overPlaynite && sessionActive, work => dispatcher.BeginInvoke(work));
             view.Leave = current.RequestClose;
             current.ControllerAbsent = () => model.Sessions != null && model.Sessions.ControllerLost;
-            current.PlayniteConnected = () => server.IsConnected;
-            // The add-on's events arrive on worker threads.
-            Action<string, bool> button = (name, down) =>
-                dispatcher.BeginInvoke(new Action(() => current.Playnite(name, down, DateTime.UtcNow)));
-            Action connection = () =>
-            {
-                if (!server.IsConnected)
-                    dispatcher.BeginInvoke(new Action(() => current.PlayniteGone(DateTime.UtcNow)));
-            };
-            server.PadButton += button;
-            server.ConnectionChanged += connection;
-            var timer = new DispatcherTimer(DispatcherPriority.Input, dispatcher) { Interval = TimeSpan.FromMilliseconds(30) };
-            GamepadNavigationService pad = null;
-            // With neither a session nor the add-on the pad is read directly, which works
-            // while the window is active.
-            if (takeFocus)
-            {
-                pad = new GamepadNavigationService(window) { WaitForNeutral = true };
-                pad.UpPressed += () => current.XInput(PadCommand.Up);
-                pad.DownPressed += () => current.XInput(PadCommand.Down);
-                pad.LeftPressed += () => current.XInput(PadCommand.Left);
-                pad.RightPressed += () => current.XInput(PadCommand.Right);
-                pad.DirectionNavigated += direction => { };
-                pad.TabCycleRequested += by => current.XInput(by < 0 ? PadCommand.PreviousSection : PadCommand.NextSection);
-                pad.ActionPressed += action =>
-                {
-                    if (action == GamepadButtonAction.Select) current.XInput(PadCommand.Select);
-                    else if (action == GamepadButtonAction.Back) current.XInput(PadCommand.Back);
-                };
-                var reading = pad;
-                current.PadNeutral = () => !window.IsActive || !reading.IsControllerConnected || reading.IsNeutral;
-            }
+            var feed = new PadFeed(current, server, dispatcher);
+            // The full setup's countdown, pending saves and live graph.
+            var timer = new DispatcherTimer(DispatcherPriority.Input, dispatcher) { Interval = TimeSpan.FromMilliseconds(50) };
+            timer.Tick += (s, e) => { if (full != null) full.Tick(); };
             window.PreviewKeyDown += (s, e) =>
             {
+                if (full != null)
+                {
+                    e.Handled = full.HandleKey(e.Key);
+                    return;
+                }
                 var command = KeyCommand(e.Key);
                 if (!command.HasValue) return;
                 e.Handled = true;
                 view.Handle(command.Value);
             };
             current.BlockedChanged = blocked =>
+            {
                 window.SetNote(blocked ? LocalizationManager.Get("Loc_Panel_NotBlocked") : null);
+                if (blocked && full != null) full.Interrupted();
+            };
             current.Closed = () =>
             {
                 timer.Stop();
-                server.PadButton -= button;
-                server.ConnectionChanged -= connection;
-                if (pad != null) pad.Dispose();
+                if (full != null) full.Close();
+                full = null;
+                feed.Dispose();
                 session = null;
                 window.GiveBack();
                 window.Close();
@@ -272,18 +264,29 @@ namespace ApexSenseBridgeTray.ControllerSetup
             };
             view.FullSetup = key =>
             {
-                current.End();
-                fullSetup(key);
+                full = new FullSetupView(model, key == RemapProfile.GlobalKey && view.Card == null ? null : view.Card ?? model.Find(key))
+                {
+                    Held = () => current.HeldSources,
+                    Raw = () => current.Raw,
+                    Source = () => current.Source
+                };
+                full.Leave = () =>
+                {
+                    timer.Stop();
+                    full.Close();
+                    full = null;
+                    window.Cover(null);
+                    view.Refresh();
+                };
+                window.Cover(full);
+                timer.Start();
             };
             // Alt+F4 and the like.
             window.Closed += (s, e) => current.End();
-            timer.Tick += (s, e) => current.Tick(DateTime.UtcNow);
-
             session = current;
             server.SetPanelOpen(true);
             window.Open();
             current.Start();
-            timer.Start();
         }
 
         internal static PadCommand? KeyCommand(Key key)

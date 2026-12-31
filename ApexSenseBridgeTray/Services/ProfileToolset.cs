@@ -149,8 +149,8 @@ namespace ApexSenseBridgeTray.Services
         private bool IsOriginalGlobal(RemapProfile stored)
         {
             var text = Comparable(stored);
-            return text == Comparable(GlobalDefaults.Original(Localize)) ||
-                   text == Comparable(GlobalDefaults.Original(GlobalDefaults.English));
+            return GlobalDefaults.Earlier(Localize).Concat(GlobalDefaults.Earlier(GlobalDefaults.English))
+                .Any(earlier => text == Comparable(earlier));
         }
 
         private static string Comparable(RemapProfile profile)
@@ -190,6 +190,16 @@ namespace ApexSenseBridgeTray.Services
         {
             var key = RemapProfile.AppKey(keyOrTitle);
             return key == null ? null : Effective(key, Stored(key));
+        }
+
+        // A copy to change and apply. A first profile is named after the app,
+        // not after its settings key.
+        internal RemapProfile Edit(string keyOrTitle, string appName)
+        {
+            var next = Read(keyOrTitle);
+            var key = RemapProfile.AppKey(keyOrTitle);
+            if (key != null && key != RemapProfile.GlobalKey && appName != null && !HasProfile(key)) next.Name = appName;
+            return next;
         }
 
         // The parts an app sets itself; the rest is inherited. Empty for global.

@@ -43,6 +43,13 @@ namespace ApexSenseBridgeTray.ControllerSetup
         internal const int DefaultTurbo = 100;
         internal const int MaximumComboButtons = 4;
 
+        // Key token and name of each media key.
+        internal static readonly string[][] MediaKeys =
+        {
+            new[] { "AF", "volumeUp" }, new[] { "AE", "volumeDown" }, new[] { "AD", "mute" },
+            new[] { "B3", "playPause" }, new[] { "B0", "next" }, new[] { "B1", "previous" }
+        };
+
         // Everything on the APEX 4 that can be mapped, in the order rows are listed.
         internal static readonly string[] Controls =
         {

@@ -386,7 +386,7 @@ namespace ApexSenseBridgeTray.ControllerSetup
             foreach (var item in items)
             {
                 var part = item;
-                Reset(part, ItemName(part, text, effective, global), () => model.ResetItem(card, part));
+                Reset(part, text.ItemName(part, effective, global), () => model.ResetItem(card, part));
             }
             if (!any)
             {
@@ -407,26 +407,6 @@ namespace ApexSenseBridgeTray.ControllerSetup
                 Id = "reset:" + item, Section = 3, Label = name, Value = Get("Loc_Global_Reset"),
                 Press = () => Do(reset())
             });
-        }
-
-        private static string ItemName(string item, SetupText text, RemapProfile effective, RemapProfile global)
-        {
-            var colon = item.IndexOf(':');
-            var kind = colon < 0 ? item : item.Substring(0, colon);
-            var value = colon < 0 ? string.Empty : item.Substring(colon + 1);
-            if (kind == "map")
-            {
-                var sources = value.Split('+');
-                return sources.Length == 1 ? text.SourceName(sources[0]) : text.ComboName(sources);
-            }
-            if (kind == "menu")
-            {
-                var menu = effective.FindMenu(value) ?? global.FindMenu(value);
-                return Get("Loc_Setup_Section_Radial") + (menu != null ? ": " + menu.Name : string.Empty);
-            }
-            if (kind == "swap") return Get("Loc_Setup_Swap");
-            if (kind == "gyro") return Get("Loc_Setup_Gyro");
-            return Get("Loc_Item_" + item.Replace(':', '_'));
         }
 
         private void Do(bool done)

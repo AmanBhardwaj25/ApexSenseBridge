@@ -144,12 +144,6 @@ namespace ApexSenseBridgeTray.Common
             }
         }
 
-        // Set to ignore whatever is held now: nothing fires until every button is up
-        // and both sticks are centred. Cleared by that first neutral reading.
-        public bool WaitForNeutral { get; set; }
-        // The last reading had no button down and both sticks near the centre.
-        public bool IsNeutral { get; private set; }
-
         public bool IsControllerConnected
         {
             get { return isControllerConnected; }
@@ -395,15 +389,6 @@ namespace ApexSenseBridgeTray.Common
             int absLY = Math.Abs((int)thumbLY);
             int absRX = Math.Abs((int)thumbRX);
             int absRY = Math.Abs((int)thumbRY);
-            IsNeutral = buttons == 0 && absLX < LEFT_STICK_RELEASE_ZONE && absLY < LEFT_STICK_RELEASE_ZONE &&
-                        absRX < RIGHT_STICK_DEADZONE && absRY < RIGHT_STICK_DEADZONE;
-            if (WaitForNeutral)
-            {
-                lastButtons = buttons;
-                activeDirection = null;
-                if (IsNeutral) WaitForNeutral = false;
-                return;
-            }
             bool hasActivity = (buttons != 0) ||
                                absLX > LEFT_STICK_DEADZONE ||
                                absLY > LEFT_STICK_DEADZONE ||

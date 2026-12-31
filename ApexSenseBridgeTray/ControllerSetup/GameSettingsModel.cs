@@ -176,6 +176,17 @@ namespace ApexSenseBridgeTray.ControllerSetup
             return count;
         }
 
+        // A profile of this game was saved; engines without the mapping channel need telling.
+        internal void ProfileSaved(GameCard card)
+        {
+            var key = card.Key;
+            if (key == null) return;
+            var title = card.SettingsTitle;
+            var manager = Sessions;
+            if (manager != null) Dispatch(() => manager.ApplyLiveBackButtons(Settings, key, title));
+            Done();
+        }
+
         // ── Controller type ──
 
         internal string ControllerType(GameCard card)

@@ -65,6 +65,7 @@ namespace ApexSenseBridgeTray
                 foregroundTracker.Refresh();
             });
             sessionManager.SessionStopped += reason => ThreadPool.QueueUserWorkItem(_ => remapping.SessionChanged());
+            InitializeKeyboard();
         }
 
         private MappingChannel CreateMappingChannel(SessionEndpoint endpoint, IHeldInputReleaser releaser)
@@ -114,6 +115,7 @@ namespace ApexSenseBridgeTray
         // At exit, after the session stopped.
         private void DisposeRemapping()
         {
+            DisposeKeyboard();
             if (radialMenus != null) radialMenus.Dispose();
             radialMenus = null;
             if (remapping != null) remapping.Dispose();

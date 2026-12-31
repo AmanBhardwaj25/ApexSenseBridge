@@ -363,16 +363,10 @@ namespace ApexSenseBridgeTray.ControllerSetup
             ShowPage();
         }
 
-        private static readonly string[][] MediaKeys =
-        {
-            new[] { "AF", "volumeUp" }, new[] { "AE", "volumeDown" }, new[] { "AD", "mute" },
-            new[] { "B3", "playPause" }, new[] { "B0", "next" }, new[] { "B1", "previous" }
-        };
-
         private UIElement MediaPage()
         {
             var panel = new WrapPanel();
-            foreach (var pair in MediaKeys)
+            foreach (var pair in SetupModel.MediaKeys)
             {
                 var token = pair[0];
                 panel.Children.Add(Option(text.Get("Loc_Setup_Media_" + pair[1]),

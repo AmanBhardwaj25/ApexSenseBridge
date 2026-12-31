@@ -196,8 +196,7 @@ namespace ApexSenseBridgeTray.ControllerSetup
             FlushPending();
             var menu = CurrentMenu();
             if (menu == null || target == null) return false;
-            var next = host.Profiles.Read(target.Key);
-            if (target.Key != RemapProfile.GlobalKey && !host.Profiles.HasProfile(target.Key)) next.Name = target.Name;
+            var next = host.Profiles.Edit(target.Key, target.Name);
             if (RadialModel.Copy(profile, menu, next) == null)
             {
                 error = text.Get("Loc_Radial_Error_TooMany");
@@ -600,7 +599,7 @@ namespace ApexSenseBridgeTray.ControllerSetup
                 }), "entry-make-submenu"));
             panel.Children.Add(SetupUi.Wrap(change, make));
 
-            bool repeat = item.Action != null && item.Action != "none" && ProfileText.Repeats(item.Action);
+            bool repeat = RadialModel.CanRepeat(item);
             var turbo = Id(SetupUi.Switch(text.Get("Loc_Setup_Turbo"), item.Turbo != 0,
                 on => ChangeEntry((p, i) => i.Turbo = on ? SetupModel.DefaultTurbo : 0)), "entry-turbo");
             turbo.IsEnabled = repeat;
@@ -776,18 +775,9 @@ namespace ApexSenseBridgeTray.ControllerSetup
                 panel.Children.Add(SetupUi.At(SetupUi.Text("\u26A0 " + text.Get("Loc_Radial_Error_ModeButton"), 12,
                     "SetupWarn"), 0, 10));
             panel.Children.Add(Choice(text.Get("Loc_Radial_ApplyButton"), "menu-apply", buttons, menu.Apply,
-                value => ChangeMenu((p, m) =>
-                {
-                    // Taking the other button's place swaps them.
-                    if (value == m.Back) m.Back = m.Apply;
-                    m.Apply = value;
-                })));
+                value => ChangeMenu((p, m) => RadialModel.SetMenuButton(m, true, value))));
             panel.Children.Add(Choice(text.Get("Loc_Radial_BackButton"), "menu-back", buttons, menu.Back,
-                value => ChangeMenu((p, m) =>
-                {
-                    if (value == m.Apply) m.Apply = m.Back;
-                    m.Back = value;
-                })));
+                value => ChangeMenu((p, m) => RadialModel.SetMenuButton(m, false, value))));
 
             panel.Children.Add(Flag("Loc_Radial_CloseAfter", "menu-close", menu.Close,
                 on => ChangeMenu((p, m) => m.Close = on)));

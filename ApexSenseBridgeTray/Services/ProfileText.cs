@@ -29,7 +29,7 @@ namespace ApexSenseBridgeTray.Services
         internal static readonly string[] SystemCommands =
         {
             "lock", "sleep", "hibernate", "logOut", "shutDown", "minimiseAll", "mute", "screenshot",
-            "closeApp", "taskManager", "controllerSettings"
+            "closeApp", "taskManager", "controllerSettings", "keyboard"
         };
         internal static readonly string[] TypeCommands = { "xbox", "dualsense", "dualshock4", "save" };
         internal static readonly Regex Colour = new Regex(@"\A#[0-9A-Fa-f]{6}\z", RegexOptions.CultureInvariant);

@@ -1,0 +1,246 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Built by scripts/test-tray-keyboard.ps1, which puts the output in a temporary folder. -->
+<Project ToolsVersion="15.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <Import Project="$(MSBuildExtensionsPath)\$(MSBuildToolsVersion)\Microsoft.Common.props" Condition="Exists('$(MSBuildExtensionsPath)\$(MSBuildToolsVersion)\Microsoft.Common.props')" />
+  <PropertyGroup>
+    <Configuration Condition=" '$(Configuration)' == '' ">Release</Configuration>
+    <Platform Condition=" '$(Platform)' == '' ">AnyCPU</Platform>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>ApexSenseBridgeTray.KeyboardTests</RootNamespace>
+    <AssemblyName>ApexSenseBridgeTray.KeyboardTests</AssemblyName>
+    <TargetFrameworkVersion>v4.6.2</TargetFrameworkVersion>
+    <Optimize>true</Optimize>
+    <DebugType>none</DebugType>
+    <WarningLevel>4</WarningLevel>
+    <OutputPath Condition=" '$(OutputPath)' == '' ">bin\Release\</OutputPath>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="System" />
+    <Reference Include="System.Core" />
+    <Reference Include="System.Management" />
+    <Reference Include="System.Net.Http" />
+    <Reference Include="System.Web.Extensions" />
+    <Reference Include="System.IO.Compression" />
+    <Reference Include="System.Xaml" />
+    <Reference Include="PresentationCore" />
+    <Reference Include="PresentationFramework" />
+    <Reference Include="WindowsBase" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="KeyboardTests.cs" />
+    <Compile Include="..\..\ApexSenseBridgeTray\Common\VirtualKeyboardService.cs">
+      <Link>Production\VirtualKeyboardService.cs</Link>
+    </Compile>
+    <Compile Include="..\..\ApexSenseBridgeTray\ControllerSetup\PadReader.cs">
+      <Link>Production\PadReader.cs</Link>
+    </Compile>
+    <Compile Include="..\..\ApexSenseBridgeTray\ControllerSetup\PadSession.cs">
+      <Link>Production\PadSession.cs</Link>
+    </Compile>
+    <Compile Include="..\..\ApexSenseBridgeTray\Services\SessionRecoveryState.cs">
+      <Link>Production\SessionRecoveryState.cs</Link>
+    </Compile>
+    <Compile Include="..\..\ApexSenseBridgeTray\Services\StartRetryPolicy.cs">
+      <Link>Production\StartRetryPolicy.cs</Link>
+    </Compile>
+    <Compile Include="..\..\ApexSenseBridgeTray\Services\EngineSessionManager.cs">
+      <Link>Production\EngineSessionManager.cs</Link>
+    </Compile>
+    <Compile Include="..\..\ApexSenseBridgeTray\Services\EngineSessionManager.ControllerType.cs">
+      <Link>Production\EngineSessionManager.ControllerType.cs</Link>
+    </Compile>
+    <Compile Include="..\..\ApexSenseBridgeTray\Services\ControllerTypeSaver.cs">
+      <Link>Production\ControllerTypeSaver.cs</Link>
+    </Compile>
+    <Compile Include="..\..\ApexSenseBridgeTray\Models\ControllerTypes.cs">
+      <Link>Production\ControllerTypes.cs</Link>
+    </Compile>
+    <Compile Include="..\..\ApexSenseBridgeTray\Services\WidgetControlServer.cs">
+      <Link>Production\WidgetControlServer.cs</Link>
+    </Compile>
+    <Compile Include="..\..\ApexSenseBridgeTray\Services\WidgetControlService.cs">
+      <Link>Production\WidgetControlService.cs</Link>
+    </Compile>
+    <Compile Include="..\..\ApexSenseBridgeTray\Services\TrayWidgetTuningStore.cs">
+      <Link>Production\TrayWidgetTuningStore.cs</Link>
+    </Compile>
+    <Compile Include="..\..\ApexSenseBridgeTray\Services\WidgetPackageLocator.cs">
+      <Link>Production\WidgetPackageLocator.cs</Link>
+    </Compile>
+    <Compile Include="..\..\ApexSenseBridgeTray\Services\SteamProcessChecker.cs">
+      <Link>Production\SteamProcessChecker.cs</Link>
+    </Compile>
+    <Compile Include="..\..\ApexSenseBridgeTray\Services\ControllerDetectionService.cs">
+      <Link>Production\ControllerDetectionService.cs</Link>
+    </Compile>
+    <Compile Include="..\..\ApexSenseBridgeTray\Services\AudioDeviceService.cs">
+      <Link>Production\AudioDeviceService.cs</Link>
+    </Compile>
+    <Compile Include="..\..\ApexSenseBridgeTray\Services\ControllerSelection.cs">
+      <Link>Production\ControllerSelection.cs</Link>
+    </Compile>
+    <Compile Include="..\..\ApexSenseBridgeTray\Services\ProcessMonitorService.cs">
+      <Link>Production\ProcessMonitorService.cs</Link>
+    </Compile>
+    <Compile Include="..\..\shared\UpdatePackage.cs">
+      <Link>Production\UpdatePackage.cs</Link>
+    </Compile>
+    <Compile Include="..\..\shared\ReleaseSecurity.cs">
+      <Link>Production\ReleaseSecurity.cs</Link>
+    </Compile>
+    <Compile Include="..\..\ApexSenseBridgeTray\Models\LearnedExecutableBinding.cs">
+      <Link>Production\LearnedExecutableBinding.cs</Link>
+    </Compile>
+    <Compile Include="..\..\ApexSenseBridgeTray\Models\SupportedGame.cs">
+      <Link>Production\SupportedGame.cs</Link>
+    </Compile>
+    <Compile Include="..\..\ApexSenseBridgeTray\Models\TraySettings.cs">
+      <Link>Production\TraySettings.cs</Link>
+    </Compile>
+    <Compile Include="..\..\ApexSenseBridgeTray\Models\BackButtonMapping.cs">
+      <Link>Production\BackButtonMapping.cs</Link>
+    </Compile>
+    <Compile Include="..\..\ApexSenseBridgeTray\Models\CustomApp.cs">
+      <Link>Production\CustomApp.cs</Link>
+    </Compile>
+    <Compile Include="..\..\ApexSenseBridgeTray\Services\CustomAppRules.cs">
+      <Link>Production\CustomAppRules.cs</Link>
+    </Compile>
+    <Compile Include="..\..\ApexSenseBridgeTray\Services\CustomAppPrivacy.cs">
+      <Link>Production\CustomAppPrivacy.cs</Link>
+    </Compile>
+    <Compile Include="..\..\ApexSenseBridgeTray\Services\ForegroundTargetResolver.cs">
+      <Link>Production\ForegroundTargetResolver.cs</Link>
+    </Compile>
+    <Compile Include="..\..\ApexSenseBridgeTray\Models\KeyCatalogue.cs">
+      <Link>Production\KeyCatalogue.cs</Link>
+    </Compile>
+    <Compile Include="..\..\ApexSenseBridgeTray\Models\RemapProfile.cs">
+      <Link>Production\RemapProfile.cs</Link>
+    </Compile>
+    <Compile Include="..\..\ApexSenseBridgeTray\Services\ProfileText.cs">
+      <Link>Production\ProfileText.cs</Link>
+    </Compile>
+    <Compile Include="..\..\ApexSenseBridgeTray\Services\ProfileStore.cs">
+      <Link>Production\ProfileStore.cs</Link>
+    </Compile>
+    <Compile Include="..\..\ApexSenseBridgeTray\Services\ProfileToolset.cs">
+      <Link>Production\ProfileToolset.cs</Link>
+    </Compile>
+    <Compile Include="..\..\ApexSenseBridgeTray\Services\MappingChannel.cs">
+      <Link>Production\MappingChannel.cs</Link>
+    </Compile>
+    <Compile Include="..\..\ApexSenseBridgeTray\Services\ActionRunner.cs">
+      <Link>Production\ActionRunner.cs</Link>
+    </Compile>
+    <Compile Include="..\..\ApexSenseBridgeTray\Services\RemappingCoordinator.cs">
+      <Link>Production\RemappingCoordinator.cs</Link>
+    </Compile>
+    <Compile Include="..\..\ApexSenseBridgeTray\Services\EngineSessionManager.Mapping.cs">
+      <Link>Production\EngineSessionManager.Mapping.cs</Link>
+    </Compile>
+    <Compile Include="..\..\ApexSenseBridgeTray\Common\DataFolder.cs">
+      <Link>Production\DataFolder.cs</Link>
+    </Compile>
+    <Compile Include="..\..\ApexSenseBridgeTray\Common\AppLog.cs">
+      <Link>Production\AppLog.cs</Link>
+    </Compile>
+    <Compile Include="..\..\ApexSenseBridgeTray\Common\NativeMethods.cs">
+      <Link>Production\NativeMethods.cs</Link>
+    </Compile>
+    <Compile Include="..\..\ApexSenseBridgeTray\Common\StartupDiagnostics.cs">
+      <Link>Production\StartupDiagnostics.cs</Link>
+    </Compile>
+    <Compile Include="..\..\ApexSenseBridgeTray\Common\TrayStartupOptions.cs">
+      <Link>Production\TrayStartupOptions.cs</Link>
+    </Compile>
+    <Compile Include="..\..\ApexSenseBridgeTray\Common\BoundedLruCache.cs">
+      <Link>Production\BoundedLruCache.cs</Link>
+    </Compile>
+    <Compile Include="..\..\ApexSenseBridgeTray\Common\CoverDecodeSize.cs">
+      <Link>Production\CoverDecodeSize.cs</Link>
+    </Compile>
+    <Compile Include="..\..\shared\InstallLocator.cs">
+      <Link>Production\InstallLocator.cs</Link>
+    </Compile>
+    <Compile Include="..\..\ApexSenseBridgeTray\Services\CloudGameListService.cs">
+      <Link>Production\CloudGameListService.cs</Link>
+    </Compile>
+    <Compile Include="..\..\ApexSenseBridgeTray\Services\ExecutableLearningService.cs">
+      <Link>Production\ExecutableLearningService.cs</Link>
+    </Compile>
+    <Compile Include="..\..\ApexSenseBridgeTray\Services\GameProcessSessionTracker.cs">
+      <Link>Production\GameProcessSessionTracker.cs</Link>
+    </Compile>
+    <Compile Include="..\..\ApexSenseBridgeTray\Services\GameActivationPolicy.cs">
+      <Link>Production\GameActivationPolicy.cs</Link>
+    </Compile>
+    <Compile Include="..\..\ApexSenseBridgeTray\Services\ManualFixGuide.cs">
+      <Link>Production\ManualFixGuide.cs</Link>
+    </Compile>
+    <Compile Include="..\..\ApexSenseBridgeTray\Services\TouchpadRemapGuide.cs">
+      <Link>Production\TouchpadRemapGuide.cs</Link>
+    </Compile>
+    <Compile Include="..\..\ApexSenseBridgeTray\Services\ReportRelayClient.cs">
+      <Link>Production\ReportRelayClient.cs</Link>
+    </Compile>
+    <Compile Include="..\..\ApexSenseBridgeTray\Services\PlatformClientProcessFilter.cs">
+      <Link>Production\PlatformClientProcessFilter.cs</Link>
+    </Compile>
+    <Compile Include="..\..\ApexSenseBridgeTray\Services\ControllerTestService.cs">
+      <Link>Production\ControllerTestService.cs</Link>
+    </Compile>
+    <Compile Include="..\..\shared\BridgeSession.cs">
+      <Link>Production\BridgeSession.cs</Link>
+    </Compile>
+    <Compile Include="..\..\shared\BridgeArguments.cs">
+      <Link>Production\BridgeArguments.cs</Link>
+    </Compile>
+    <Compile Include="..\..\shared\ProcessLiveness.cs">
+      <Link>Production\ProcessLiveness.cs</Link>
+    </Compile>
+    <Compile Include="..\..\shared\SessionTuning.cs">
+      <Link>Production\SessionTuning.cs</Link>
+    </Compile>
+    <Compile Include="..\..\shared\InstallerChoices.cs">
+      <Link>Production\InstallerChoices.cs</Link>
+    </Compile>
+    <Compile Include="..\..\ApexSenseBridgeTray\ControllerSetup\ITextEntry.cs">
+      <Link>Production\ITextEntry.cs</Link>
+    </Compile>
+    <Compile Include="..\..\ApexSenseBridgeTray\ControllerSetup\SetupUi.cs">
+      <Link>Production\SetupUi.cs</Link>
+    </Compile>
+    <Compile Include="..\..\ApexSenseBridgeTray\ControllerSetup\KeyboardLayout.cs">
+      <Link>Production\KeyboardLayout.cs</Link>
+    </Compile>
+    <Compile Include="..\..\ApexSenseBridgeTray\ControllerSetup\Keyboard\KeyTyper.cs">
+      <Link>Production\KeyTyper.cs</Link>
+    </Compile>
+    <Compile Include="..\..\ApexSenseBridgeTray\ControllerSetup\Keyboard\KeyTyperThread.cs">
+      <Link>Production\KeyTyperThread.cs</Link>
+    </Compile>
+    <Compile Include="..\..\ApexSenseBridgeTray\ControllerSetup\Keyboard\KeyboardSlot.cs">
+      <Link>Production\KeyboardSlot.cs</Link>
+    </Compile>
+    <Compile Include="..\..\ApexSenseBridgeTray\ControllerSetup\Keyboard\KeyboardModel.cs">
+      <Link>Production\KeyboardModel.cs</Link>
+    </Compile>
+    <Compile Include="..\..\ApexSenseBridgeTray\ControllerSetup\Keyboard\KeyboardController.cs">
+      <Link>Production\KeyboardController.cs</Link>
+    </Compile>
+    <Compile Include="..\..\ApexSenseBridgeTray\ControllerSetup\Keyboard\KeyboardSettings.cs">
+      <Link>Production\KeyboardSettings.cs</Link>
+    </Compile>
+    <Compile Include="..\..\ApexSenseBridgeTray\ControllerSetup\Keyboard\KeyboardView.cs">
+      <Link>Production\KeyboardView.cs</Link>
+    </Compile>
+    <Compile Include="..\..\ApexSenseBridgeTray\ControllerSetup\Keyboard\KeyboardTextEntry.cs">
+      <Link>Production\KeyboardTextEntry.cs</Link>
+    </Compile>
+    <Compile Include="..\..\ApexSenseBridgeTray\ControllerSetup\Keyboard\WindowsKeyLayout.cs">
+      <Link>Production\WindowsKeyLayout.cs</Link>
+    </Compile>
+  </ItemGroup>
+  <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
+</Project>
