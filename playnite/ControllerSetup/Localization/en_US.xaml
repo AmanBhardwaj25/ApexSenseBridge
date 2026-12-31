@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:sys="clr-namespace:System;assembly=mscorlib">
+    <sys:String x:Key="LOCApexSetupMenuItem">Controller settings</sys:String>
+    <sys:String x:Key="LOCApexSetupTrayNotRunning">ApexSense Tray is not running. Start it to change controller settings.</sys:String>
+    <sys:String x:Key="LOCApexSetupHoldLabel">Hold this button to open controller settings for the selected game</sys:String>
+    <sys:String x:Key="LOCApexSetupHoldHelp">Hold for half a second. It works only while Playnite is the active window. The default, right stick up, does nothing else in fullscreen mode.</sys:String>
+    <sys:String x:Key="LOCApexSetupButtonNone">Off</sys:String>
+    <sys:String x:Key="LOCApexSetupButtonRightStickUp">Right stick up</sys:String>
+    <sys:String x:Key="LOCApexSetupButtonRightStickDown">Right stick down</sys:String>
+    <sys:String x:Key="LOCApexSetupButtonRightStickLeft">Right stick left</sys:String>
+    <sys:String x:Key="LOCApexSetupButtonRightStickRight">Right stick right</sys:String>
+    <sys:String x:Key="LOCApexSetupButtonRightStick">Right stick click (Playnite: filters)</sys:String>
+    <sys:String x:Key="LOCApexSetupButtonLeftStick">Left stick click (Playnite: filter presets)</sys:String>
+    <sys:String x:Key="LOCApexSetupButtonBack">Back / Create (Playnite: main menu)</sys:String>
+    <sys:String x:Key="LOCApexSetupButtonStart">Start / Options (Playnite: game menu)</sys:String>
+    <sys:String x:Key="LOCApexSetupButtonGuide">Home (Playnite: bring to front)</sys:String>
+    <sys:String x:Key="LOCApexSetupButtonX">X / Square (Playnite: play or details)</sys:String>
+    <sys:String x:Key="LOCApexSetupButtonY">Y / Triangle (Playnite: search)</sys:String>
+</ResourceDictionary>

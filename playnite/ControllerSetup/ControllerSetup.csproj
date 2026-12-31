@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="15.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <Import Project="$(MSBuildExtensionsPath)\$(MSBuildToolsVersion)\Microsoft.Common.props" Condition="Exists('$(MSBuildExtensionsPath)\$(MSBuildToolsVersion)\Microsoft.Common.props')" />
+  <PropertyGroup>
+    <Configuration Condition=" '$(Configuration)' == '' ">Release</Configuration>
+    <Platform Condition=" '$(Platform)' == '' ">AnyCPU</Platform>
+    <ProjectGuid>{9C3E7B2A-4D61-4C0F-8A55-1B7F2E90D6A4}</ProjectGuid>
+    <OutputType>Library</OutputType>
+    <AppDesignerFolder>Properties</AppDesignerFolder>
+    <RootNamespace>ApexSense.ControllerSetup</RootNamespace>
+    <AssemblyName>ApexSenseControllerSetup</AssemblyName>
+    <TargetFrameworkVersion>v4.6.2</TargetFrameworkVersion>
+    <FileAlignment>512</FileAlignment>
+    <Deterministic>true</Deterministic>
+    <Optimize>true</Optimize>
+    <DebugType>none</DebugType>
+    <DefineConstants>TRACE</DefineConstants>
+    <WarningLevel>4</WarningLevel>
+    <OutputPath Condition="'$(OutputPath)' == ''">bin\Release\</OutputPath>
+    <PlayniteSdkPath Condition="'$(PlayniteSdkPath)' == '' and '$(PLAYNITE_SDK_PATH)' != ''">$(PLAYNITE_SDK_PATH)</PlayniteSdkPath>
+    <PlayniteSdkPath Condition="'$(PlayniteSdkPath)' == ''">$(LOCALAPPDATA)\Playnite\Playnite.SDK.dll</PlayniteSdkPath>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="Playnite.SDK">
+      <HintPath>$(PlayniteSdkPath)</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <Reference Include="PresentationCore" />
+    <Reference Include="PresentationFramework" />
+    <Reference Include="System" />
+    <Reference Include="System.Core" />
+    <Reference Include="System.Web.Extensions" />
+    <Reference Include="System.Xaml" />
+    <Reference Include="WindowsBase" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="ControllerSetupPlugin.cs" />
+    <Compile Include="ControllerSetupSession.cs" />
+    <Compile Include="ControllerSetupSettings.cs" />
+    <Compile Include="ControllerSetupSettingsView.xaml.cs">
+      <DependentUpon>ControllerSetupSettingsView.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="DataFolder.cs" />
+    <Compile Include="HoldShortcut.cs" />
+    <Compile Include="LibrarySnapshot.cs" />
+    <Compile Include="Messages.cs" />
+    <Compile Include="PipeClient.cs" />
+    <Compile Include="Properties\AssemblyInfo.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <Page Include="ControllerSetupSettingsView.xaml">
+      <SubType>Designer</SubType>
+      <Generator>MSBuild:Compile</Generator>
+    </Page>
+    <None Include="extension.yaml">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+    <None Include="Localization\*.xaml">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+  </ItemGroup>
+  <Target Name="ValidatePlayniteSdk" BeforeTargets="ResolveReferences" Condition="!Exists('$(PlayniteSdkPath)')">
+    <Error Text="Playnite.SDK.dll was not found. Set PlayniteSdkPath or PLAYNITE_SDK_PATH." />
+  </Target>
+  <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
+</Project>
