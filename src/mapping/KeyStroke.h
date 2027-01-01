@@ -14,6 +14,16 @@ struct KeyStroke {
     bool useScan = false;
 };
 
+// A scan code as MAPVK_VK_TO_VSC_EX writes it: 0xE0 in the high byte for
+// extended keys.
+[[nodiscard]] constexpr KeyStroke scanStroke(std::uint16_t code) noexcept {
+    KeyStroke stroke;
+    stroke.scan = static_cast<std::uint16_t>(code & 0xFF);
+    stroke.extended = (code & 0xFF00) != 0;
+    stroke.useScan = true;
+    return stroke;
+}
+
 // mappedScan is MapVirtualKey(vk, MAPVK_VK_TO_VSC_EX) on the current layout.
 [[nodiscard]] constexpr KeyStroke keyStroke(std::uint16_t code, std::uint32_t mappedScan) noexcept {
     KeyStroke stroke;

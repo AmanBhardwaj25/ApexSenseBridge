@@ -140,7 +140,43 @@ void MappingRuntime::sendLine(std::string line) {
 void MappingRuntime::announceStopChange() {
     if (engine_.stopped() == announcedStopped_) return;
     announcedStopped_ = engine_.stopped();
+    if (announcedStopped_) releaseTrayKeys();
     sendLine(announcedStopped_ ? "STOPPED" : "RESUMED");
+    syncKeyboard();
+}
+
+bool MappingRuntime::trayKeyboardUsable() noexcept {
+    return dispatcher_.keyboardActive() && !engine_.stopped();
+}
+
+void MappingRuntime::trayKey(std::uint16_t code, bool down) {
+    const auto held = std::find(trayKeys_.begin(), trayKeys_.end(), code);
+    if (down) {
+        // Taken even when the keyboard was just lost: the output then sends it
+        // the other way, and releases it the same way.
+        if (held != trayKeys_.end() || trayKeys_.size() >= kMaximumTrayKeys || engine_.stopped() ||
+            (trayKeysAllowed_ && !trayKeysAllowed_())) {
+            return;
+        }
+        trayKeys_.push_back(code);
+    } else {
+        if (held == trayKeys_.end()) return;
+        trayKeys_.erase(held);
+    }
+    dispatcher_.submit({OutputEvent::Type::TrayKey, code, down});
+}
+
+void MappingRuntime::releaseTrayKeys() {
+    // Last pressed first, so that modifiers come up after their key.
+    while (!trayKeys_.empty()) trayKey(trayKeys_.back(), false);
+}
+
+void MappingRuntime::syncKeyboard() {
+    if (!keyboardTold_) return;
+    const bool usable = trayKeyboardUsable();
+    if (usable == *keyboardTold_) return;
+    keyboardTold_ = usable;
+    sendLine(usable ? "KEYOUT ON" : "KEYOUT OFF");
 }
 
 void MappingRuntime::sendCapture(bool on) {
@@ -200,6 +236,7 @@ void MappingRuntime::shutdown() {
 }
 
 void MappingRuntime::releaseAll() {
+    releaseTrayKeys();
     engine_.releaseAll();
     publishMotion({});
     // Sticks and buttons count again once they were let go.
@@ -251,6 +288,9 @@ void MappingRuntime::restartInput() noexcept {
 }
 
 void MappingRuntime::poll(Clock::time_point now) {
+    // A held key repeats by itself, also into a UAC prompt.
+    if (!trayKeys_.empty() && trayKeysAllowed_ && !trayKeysAllowed_()) releaseTrayKeys();
+    syncKeyboard();
     if (!inbox_.tryDrain(commands_)) {
         expireCapture(now);
         return;
@@ -260,9 +300,10 @@ void MappingRuntime::poll(Clock::time_point now) {
         case ClientCommand::Type::Hello:
             inputOn_ = false;
             engine_.setOverlay(false);
-            sendLine(engine_.stopped()
-                         ? "HELLO 1 map,tune,keys,input,menu,switcher,capture,mouse,subopen,stopped"
-                         : "HELLO 1 map,tune,keys,input,menu,switcher,capture,mouse,subopen");
+            releaseTrayKeys();
+            keyboardTold_ = trayKeyboardUsable();
+            sendLine(std::string("HELLO 1 map,tune,keys,input,menu,switcher,capture,mouse,subopen") +
+                     (*keyboardTold_ ? ",keyout" : "") + (engine_.stopped() ? ",stopped" : ""));
             if (engine_.stopped()) sendLine("STOPPED");
             if (mouseOn_) sendMouse(true);
             endCapture();
@@ -324,6 +365,8 @@ void MappingRuntime::poll(Clock::time_point now) {
             break;
         case ClientCommand::Type::Disconnected:
             // A new client may be connected already: nothing to tell it.
+            releaseTrayKeys();
+            keyboardTold_.reset();
             endCapture(false);
             setMouseMode(false, false);
             layout_ = nullptr;
@@ -342,6 +385,10 @@ void MappingRuntime::poll(Clock::time_point now) {
         case ClientCommand::Type::CaptureOff:
             if (capturing_) endCapture();
             else sendCapture(false);
+            break;
+        case ClientCommand::Type::KeyDown:
+        case ClientCommand::Type::KeyUp:
+            trayKey(command.key, command.type == ClientCommand::Type::KeyDown);
             break;
         case ClientCommand::Type::Stop:
             endCapture();
@@ -533,6 +580,7 @@ void MappingRuntime::reportInput(std::uint32_t physical,
 void MappingRuntime::silence(dualsense::DualSenseInputState& state) {
     gated_ = false;
     physical_.reset();
+    releaseTrayKeys();
     engine_.releaseAll();
     publishMotion({});
     if (neutralized()) neutralize(state);

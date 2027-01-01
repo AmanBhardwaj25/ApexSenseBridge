@@ -42,9 +42,12 @@ public:
             add(MOUSEEVENTF_WHEEL, event.y);
             add(MOUSEEVENTF_HWHEEL, event.x);
             return count == 0 || SendInput(count, wheels.data(), sizeof(INPUT)) == count;
-        } else if (event.type == mapping::OutputEvent::Type::Key) {
-            const auto stroke = mapping::keyStroke(
-                event.code, MapVirtualKeyW(event.code & 0xFF, MAPVK_VK_TO_VSC_EX));
+        } else if (event.type == mapping::OutputEvent::Type::Key ||
+                   event.type == mapping::OutputEvent::Type::TrayKey) {
+            const auto stroke = event.type == mapping::OutputEvent::Type::TrayKey
+                ? mapping::scanStroke(event.code)
+                : mapping::keyStroke(event.code,
+                                     MapVirtualKeyW(event.code & 0xFF, MAPVK_VK_TO_VSC_EX));
             input.type = INPUT_KEYBOARD;
             if (stroke.useScan) {
                 input.ki.wScan = stroke.scan;
@@ -318,6 +321,14 @@ private:
 };
 
 } // namespace
+
+bool inputDesktopReachable() noexcept {
+    // The secure desktop, of a UAC prompt or the lock screen, refuses this.
+    const HDESK desktop = OpenInputDesktop(0, FALSE, DESKTOP_READOBJECTS);
+    if (!desktop) return false;
+    CloseDesktop(desktop);
+    return true;
+}
 
 MappingOutput createMappingOutput(bool sendInputOnly) {
     auto log = std::make_shared<LogLines>();

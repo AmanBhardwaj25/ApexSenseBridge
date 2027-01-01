@@ -17,11 +17,12 @@
 namespace asb::mapping {
 
 struct ClientCommand {
-    enum class Type { Hello, Profile, Clear, InputOn, InputOff, OverlayOn, OverlayOff, CaptureOn, CaptureOff, Layout, LayoutClear, MouseOn, MouseOff, Stop, Resume, Reply, Disconnected };
+    enum class Type { Hello, Profile, Clear, InputOn, InputOff, OverlayOn, OverlayOff, CaptureOn, CaptureOff, Layout, LayoutClear, MouseOn, MouseOff, KeyDown, KeyUp, Stop, Resume, Reply, Disconnected };
     Type type = Type::Reply;
     std::shared_ptr<const mapping::Profile> profile; // for Profile and Layout
     std::string reply; // for Reply
     bool profileError = false;
+    std::uint16_t key = 0; // for KeyDown and KeyUp: a scan code
 };
 
 // Turns the bytes from one client into commands. Used by one thread only.

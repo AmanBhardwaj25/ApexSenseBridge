@@ -52,7 +52,8 @@ namespace ApexSenseBridgeTray.InteropTests
         {
             process = new Process
             {
-                StartInfo = new ProcessStartInfo(path, Token + " " + modeButton)
+                StartInfo = new ProcessStartInfo(path, Token + " " + modeButton + " \"" +
+                    System.Reflection.Assembly.GetExecutingAssembly().Location + "\"")
                 {
                     UseShellExecute = false,
                     RedirectStandardInput = true,

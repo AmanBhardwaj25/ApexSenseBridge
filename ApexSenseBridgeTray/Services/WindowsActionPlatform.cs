@@ -152,8 +152,13 @@ namespace ApexSenseBridgeTray.Services
             using (Process.Start(new ProcessStartInfo(url) { UseShellExecute = true })) { }
         }
 
+        // The bridge's virtual keyboard, when it has one.
+        internal Func<IEngineKeys> EngineKeys = () => null;
+
         public void TapKeys(params ushort[] virtualKeys)
         {
+            // 4 is MAPVK_VK_TO_VSC_EX.
+            if (EngineKeyCodes.TryTap(EngineKeys(), virtualKeys, k => MapVirtualKey(k, 4))) return;
             var inputs = virtualKeys.Select(k => Key(k, false, false))
                 .Concat(virtualKeys.Reverse().Select(k => Key(k, false, true))).ToArray();
             SendInput((uint)inputs.Length, inputs, Marshal.SizeOf(typeof(Input)));
@@ -162,7 +167,17 @@ namespace ApexSenseBridgeTray.Services
         public void Release(HeldInput held)
         {
             Input input;
-            if (held.MouseButton == null) input = Key(held.VirtualKey, held.NumberPadEnter, true);
+            if (held.Scan != 0)
+            {
+                input = new Input { Type = InputKeyboard };
+                // Scan code, key up, and extended for an 0xE0 code.
+                input.Data.Keyboard = new KeyboardInput
+                {
+                    Scan = (ushort)(held.Scan & 0xFF),
+                    Flags = 0x0008u | KeyUp | ((held.Scan >> 8) != 0 ? KeyExtended : 0)
+                };
+            }
+            else if (held.MouseButton == null) input = Key(held.VirtualKey, held.NumberPadEnter, true);
             else
             {
                 // Left, right, middle, X1, X2 "up" flags; the data names the side button.

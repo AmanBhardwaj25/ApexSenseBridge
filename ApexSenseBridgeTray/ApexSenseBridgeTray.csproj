@@ -200,6 +200,7 @@
     <Compile Include="ControllerSetup\Keyboard\KeyboardTextEntry.cs" />
     <Compile Include="ControllerSetup\Keyboard\WindowsKeyLayout.cs" />
     <Compile Include="ControllerSetup\Keyboard\WindowsKeySink.cs" />
+    <Compile Include="ControllerSetup\Keyboard\RoutedKeySink.cs" />
     <Compile Include="ControllerSetup\Keyboard\App.Keyboard.cs" />
     <Compile Include="ControllerSetup\SetupUi.cs" />
     <Compile Include="ControllerSetup\GameSettingsModel.cs" />

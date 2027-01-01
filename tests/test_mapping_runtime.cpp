@@ -27,6 +27,7 @@ struct Keyboard {
     std::mutex mutex;
     std::vector<std::string> events;
     bool blocked = false;
+    std::atomic_bool active{false}; // a virtual keyboard is there
 
     std::string take() {
         std::lock_guard lock(mutex);
@@ -40,12 +41,14 @@ struct Keyboard {
 class FakeInjector final : public InputInjector {
 public:
     explicit FakeInjector(Keyboard& keyboard) : keyboard_(keyboard) {}
+    bool keyboardActive() noexcept override { return keyboard_.active.load(); }
     bool send(const OutputEvent& event) noexcept override {
         std::lock_guard lock(keyboard_.mutex);
         if (keyboard_.blocked) return false;
         char text[16];
         std::snprintf(text, sizeof(text), "%c%s%X", event.down ? '+' : '-',
                       event.type == OutputEvent::Type::Key ? "" :
+                          event.type == OutputEvent::Type::TrayKey ? "t" :
                           event.type == OutputEvent::Type::Mouse ? "m" : "w",
                       static_cast<unsigned>(event.code));
         keyboard_.events.emplace_back(text);
@@ -111,6 +114,128 @@ struct Harness {
 };
 
 constexpr std::uint8_t kM1 = 0x04, kM3 = 0x10;
+
+void trayKeysAreOwnedApartAndReleased() {
+    Harness h;
+    h.keyboard.active = true;
+    bool allowed = true;
+    h.runtime.setTrayKeyGate([&allowed] { return allowed; });
+    h.connect();
+    assert(h.lines() == "HELLO 1 map,tune,keys,input,menu,switcher,capture,mouse,subopen,keyout\nHELD -\n");
+
+    // Tray keys are never named in HELD, and are not the mappings' to release.
+    h.load({"MAP M1 single key:A0"});
+    h.send("KEY DOWN 2A");
+    h.send("KEY DOWN 1E");
+    assert(h.lines() == "PROFILE OK 1\n");
+    assert(h.keyboard.take() == "+t2A +t1E");
+    h.raw.rear = kM1;
+    h.step();
+    assert(h.lines() == "HELD k:A0\n" && h.keyboard.take() == "+A0");
+    h.send("KEY UP 1E");
+    h.send("KEY UP 1E");  // twice
+    h.send("KEY UP 30");  // never pressed
+    assert(h.lines().empty() && h.keyboard.take() == "-t1E");
+    // Capture, which the on-screen keyboard uses, and a new profile keep them.
+    h.send("CAPTURE ON");
+    h.lines();
+    assert(h.keyboard.take() == "-A0");
+    h.send("CAPTURE OFF");
+    h.load({"MAP M2 single key:42"}, 2);
+    h.lines();
+    assert(h.keyboard.take().empty());
+    h.raw.rear = 0;
+    h.step();
+
+    // Every path that lets go: loss and type switch, silence, a new client's
+    // HELLO, the client going, the secure desktop.
+    h.send("KEY DOWN 1E");
+    h.lines();
+    assert(h.keyboard.take() == "+t1E");
+    h.runtime.releaseAll();
+    h.lines();
+    assert(h.keyboard.take() == "-t1E -t2A");
+    const auto press = [&h] {
+        h.send("KEY DOWN E01D");
+        h.send("KEY DOWN E053");
+        h.lines();
+        assert(h.keyboard.take() == "+tE01D +tE053");
+    };
+    press();
+    DualSenseInputState quiet;
+    h.runtime.silence(quiet);
+    h.lines();
+    assert(h.keyboard.take() == "-tE053 -tE01D");
+    press();
+    h.send("HELLO 1");
+    h.lines();
+    assert(h.keyboard.take() == "-tE053 -tE01D");
+    press();
+    allowed = false;
+    h.lines();
+    assert(h.keyboard.take() == "-tE053 -tE01D");
+    h.send("KEY DOWN 1E");
+    h.lines();
+    assert(h.keyboard.take().empty());
+    allowed = true;
+    press();
+    h.runtime.clientDisconnected();
+    h.runtime.poll(h.now);
+    h.runtime.flushOutput();
+    assert(h.keyboard.take() == "-tE053 -tE01D");
+    h.connect();
+    h.lines();
+
+    // Emergency stop releases and refuses them; the client is told both ways.
+    press();
+    h.send("STOP");
+    const auto stopped = h.lines();
+    assert(stopped.find("STOPPED\nKEYOUT OFF\n") != std::string::npos);
+    assert(h.keyboard.take() == "-tE053 -tE01D");
+    h.send("KEY DOWN 1E");
+    h.lines();
+    assert(h.keyboard.take().empty());
+    h.send("RESUME");
+    assert(h.lines() == "RESUMED\nKEYOUT ON\n");
+
+    // The keyboard going away mid-session, and coming back.
+    h.keyboard.active = false;
+    assert(h.lines() == "KEYOUT OFF\n");
+    h.keyboard.active = true;
+    assert(h.lines() == "KEYOUT ON\n");
+
+    // Only keys a USB keyboard has.
+    for (const char* bad : {"KEY DOWN E020", "KEY DOWN 0", "KEY DOWN 11E", "KEY UP xy", "KEY DOWN "}) {
+        h.send(bad);
+        assert(h.lines() == "ERROR not a keyboard key\n");
+    }
+    assert(h.keyboard.take().empty());
+
+    // Not without HELLO, and no more than the limit.
+    h.send("HELLO 1");
+    h.lines();
+    for (int scan = 0x10; scan < 0x28; ++scan) {
+        char line[16];
+        std::snprintf(line, sizeof(line), "KEY DOWN %X", scan);
+        h.send(line);
+        h.runtime.poll(h.now);
+    }
+    h.lines();
+    const auto held = h.keyboard.take();
+    assert(static_cast<std::size_t>(std::count(held.begin(), held.end(), '+')) == kMaximumTrayKeys);
+
+    // Shutdown.
+    Keyboard closing;
+    closing.active = true;
+    {
+        MappingRuntime runtime(std::nullopt, std::make_unique<FakeInjector>(closing));
+        runtime.clientConnected();
+        runtime.clientData("HELLO 1\nKEY DOWN 1D\n");
+        runtime.poll();
+        runtime.flushOutput();
+    }
+    assert(closing.take() == "+t1D -t1D");
+}
 
 void noProfileChangesNothing() {
     Harness h;
@@ -880,6 +1005,113 @@ struct Client {
     }
 };
 
+std::filesystem::path ownPath() {
+    std::vector<wchar_t> path(32768);
+    const DWORD length = GetModuleFileNameW(nullptr, path.data(), static_cast<DWORD>(path.size()));
+    assert(length != 0 && length < path.size());
+    return std::wstring(path.data(), length);
+}
+
+// This program as another client: exit 0 when refused, without a byte; 1 when
+// anything, such as HELLO, came back.
+int pipeClient(const char* name) {
+    const auto deadline = std::chrono::steady_clock::now() + 5s;
+    HANDLE pipe = INVALID_HANDLE_VALUE;
+    while (pipe == INVALID_HANDLE_VALUE) {
+        if (std::chrono::steady_clock::now() >= deadline) return 2;
+        pipe = CreateFileA(name, GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, 0, nullptr);
+        if (pipe == INVALID_HANDLE_VALUE) std::this_thread::sleep_for(10ms);
+    }
+    DWORD written = 0;
+    (void)WriteFile(pipe, "HELLO 1\n", 8, &written, nullptr);
+    char byte = 0;
+    DWORD read = 0;
+    const bool answered = ReadFile(pipe, &byte, 1, &read, nullptr) && read != 0;
+    CloseHandle(pipe);
+    return answered ? 1 : 0;
+}
+
+int runClient(const std::filesystem::path& program, const std::string& name,
+              MappingRuntime& runtime) {
+    auto command = L"\"" + program.wstring() + L"\" --pipe-client " +
+                   std::wstring(name.begin(), name.end());
+    STARTUPINFOW startup{sizeof(startup)};
+    PROCESS_INFORMATION process{};
+    const BOOL started = CreateProcessW(program.c_str(), command.data(), nullptr, nullptr, FALSE,
+                                        CREATE_NO_WINDOW, nullptr, nullptr, &startup, &process);
+    assert(started);
+    const auto deadline = std::chrono::steady_clock::now() + 20s;
+    // The runtime answers only while polled.
+    while (WaitForSingleObject(process.hProcess, 1) != WAIT_OBJECT_0) {
+        assert(std::chrono::steady_clock::now() < deadline);
+        runtime.poll();
+    }
+    DWORD code = 99;
+    GetExitCodeProcess(process.hProcess, &code);
+    CloseHandle(process.hThread);
+    CloseHandle(process.hProcess);
+    return static_cast<int>(code);
+}
+
+void pipeServesOnlyItsTray() {
+    namespace fs = std::filesystem;
+    assert(asb::platform::trayImagePath() == ownPath().parent_path() / L"ApexSenseBridgeTray.exe");
+    const auto folder = fs::temp_directory_path() /
+                        ("asb-pipe-" + std::to_string(GetCurrentProcessId()));
+    fs::create_directories(folder);
+    const auto copy = folder / L"other-client.exe";
+    const auto link = folder / L"same-file.exe";
+    fs::copy_file(ownPath(), copy, fs::copy_options::overwrite_existing);
+    fs::create_hard_link(copy, link);
+
+    const std::string token(32, 'B');
+    const auto name = asb::platform::mappingPipeName(
+        token.substr(0, 24) + std::to_string(10000000 + GetCurrentProcessId() % 1000000));
+    const auto suffix = name.substr(name.rfind('.') + 1);
+    Keyboard keyboard;
+    std::string error;
+    // A runtime each: stopping a server closes its runtime's inbox.
+    {
+        MappingRuntime runtime(std::nullopt, std::make_unique<FakeInjector>(keyboard));
+        // This program, written another way, is the client.
+        auto spelled = (ownPath().parent_path() / L"." / ownPath().filename()).wstring();
+        for (auto& character : spelled) character = static_cast<wchar_t>(towupper(character));
+        auto server = asb::platform::createMappingPipeServer(suffix, runtime, spelled, error);
+        assert(server);
+        assert(!server->takeLogLine());
+        // Another image is told nothing, however often it tries; one log line.
+        assert(runClient(copy, name, runtime) == 0);
+        assert(runClient(copy, name, runtime) == 0);
+        const auto line = server->takeLogLine();
+        assert(line && line->find("other-client") == std::string::npos);
+        assert(!server->takeLogLine());
+        // The right one still gets in.
+        Client client(name);
+        client.send("HELLO 1\n");
+        client.expect(runtime, "HELLO 1 ");
+    }
+    {
+        MappingRuntime runtime(std::nullopt, std::make_unique<FakeInjector>(keyboard));
+        // Another name of the same file.
+        auto server = asb::platform::createMappingPipeServer(suffix, runtime, link, error);
+        assert(server);
+        assert(runClient(copy, name, runtime) == 1);
+    }
+    {
+        MappingRuntime runtime(std::nullopt, std::make_unique<FakeInjector>(keyboard));
+        // A client that cannot be compared is refused.
+        auto server = asb::platform::createMappingPipeServer(suffix, runtime, folder / L"none.exe",
+                                                             error);
+        assert(server);
+        assert(runClient(copy, name, runtime) == 0);
+    }
+    std::error_code ignored;
+    for (int i = 0; i < 100 && fs::exists(folder, ignored); ++i) {
+        fs::remove_all(folder, ignored);
+        std::this_thread::sleep_for(20ms);
+    }
+}
+
 void pipeLoopback() {
     std::random_device random;
     std::string token;
@@ -891,10 +1123,11 @@ void pipeLoopback() {
     Keyboard keyboard;
     MappingRuntime runtime(std::nullopt, std::make_unique<FakeInjector>(keyboard));
     std::string error;
-    auto server = asb::platform::createMappingPipeServer(token, runtime, error);
+    auto server = asb::platform::createMappingPipeServer(token, runtime, ownPath(), error);
     assert(server);
-    assert(!asb::platform::createMappingPipeServer(token, runtime, error)); // first instance only
-    assert(!asb::platform::createMappingPipeServer("short", runtime, error));
+    // first instance only
+    assert(!asb::platform::createMappingPipeServer(token, runtime, ownPath(), error));
+    assert(!asb::platform::createMappingPipeServer("short", runtime, ownPath(), error));
 
     PhysicalRawButtons raw{};
     raw.valid = true;
@@ -945,7 +1178,7 @@ void pipeStopsWhileWaiting() {
     for (int i = 0; i < 20; ++i) {
         auto server = asb::platform::createMappingPipeServer(
             token.substr(0, 24) + std::to_string(10000000 + GetCurrentProcessId() % 1000000),
-            runtime, error);
+            runtime, ownPath(), error);
         assert(server);
     }
 }
@@ -953,7 +1186,14 @@ void pipeStopsWhileWaiting() {
 
 } // namespace
 
-int main() {
+int main(int argc, char** argv) {
+#ifdef _WIN32
+    if (argc == 3 && std::string_view(argv[1]) == "--pipe-client") return pipeClient(argv[2]);
+#else
+    (void)argc;
+    (void)argv;
+#endif
+    trayKeysAreOwnedApartAndReleased();
     quietFailures();
     noProfileChangesNothing();
     profileReplacesRearMapAndClearRestoresIt();
@@ -975,5 +1215,6 @@ int main() {
 #ifdef _WIN32
     pipeLoopback();
     pipeStopsWhileWaiting();
+    pipeServesOnlyItsTray();
 #endif
 }

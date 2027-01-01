@@ -2166,9 +2166,10 @@ int commandBridgeTriggers(int argc, char** argv) {
         mappingLogLine = std::move(mappingOutput.takeLogLine);
         mappingRuntime = std::make_unique<asb::mapping::MappingRuntime>(
             modeSource, std::move(mappingOutput.injector));
+        mappingRuntime->setTrayKeyGate([] { return asb::platform::inputDesktopReachable(); });
         std::string pipeError;
         mappingPipe = asb::platform::createMappingPipeServer(
-            *options.sessionToken, *mappingRuntime, pipeError);
+            *options.sessionToken, *mappingRuntime, asb::platform::trayImagePath(), pipeError);
         if (!mappingPipe) {
             std::cerr << "Controller mapping is unavailable: " << pipeError << '\n';
             mappingRuntime.reset();
@@ -2193,6 +2194,9 @@ int commandBridgeTriggers(int argc, char** argv) {
         }
         if (mappingLogLine) {
             if (const auto line = mappingLogLine()) std::cout << *line << std::endl;
+        }
+        if (mappingPipe) {
+            if (const auto line = mappingPipe->takeLogLine()) std::cout << *line << std::endl;
         }
         if (mappingRuntime) {
             mappingRuntime->poll();

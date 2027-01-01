@@ -231,6 +231,41 @@ namespace ApexSenseBridgeTray.KeyboardTests
         }
     }
 
+    // The engine's virtual keyboard: keeps the lines, sends nothing.
+    internal sealed class FakeEngineKeys : IEngineKeys
+    {
+        internal bool On = true;
+        internal readonly List<string> Sent = new List<string>();
+        private readonly List<ushort> down = new List<ushort>();
+
+        public bool Available { get { return On; } }
+        public bool TryDown(ushort scan)
+        {
+            if (!On) return false;
+            down.Add(scan);
+            Sent.Add(scan.ToString("X2") + "+");
+            return true;
+        }
+        public bool Up(ushort scan)
+        {
+            if (!down.Remove(scan)) return false;
+            Sent.Add(scan.ToString("X2") + "-");
+            return true;
+        }
+        public bool TryTap(IList<ushort> scans)
+        {
+            if (!On) return false;
+            Sent.Add("tap " + string.Join(" ", scans.Select(s => s.ToString("X2")).ToArray()));
+            return true;
+        }
+        internal string Take()
+        {
+            var text = string.Join(" ", Sent.ToArray());
+            Sent.Clear();
+            return text;
+        }
+    }
+
     internal static class Program
     {
         private static readonly PadButton[] Directions = { PadButton.Up, PadButton.Down, PadButton.Left, PadButton.Right };
@@ -259,7 +294,7 @@ namespace ApexSenseBridgeTray.KeyboardTests
             {
                 Layouts, Shift, DeadKeys, NoKey, Timing, NothingHeld, Sticky, CursorAndPreview,
                 () => Settings(data), Controller, () => Scripted(data), OneAtATime, Fullscreen, CapsSource, TextEntry, PickKey, RealLayout,
-                () => ActionAndDefaults(data), () => Languages(root)
+                () => ActionAndDefaults(data), () => Languages(root), Routing, RoutedTaps
             })
             {
                 try { test(); }
@@ -398,6 +433,78 @@ namespace ApexSenseBridgeTray.KeyboardTests
             rig.Typer.Pump(9000);
             Check(rig.Sink.Strokes.Count == 2 && rig.Typer.Pump(9001) == 69, "a late call does not bunch keys");
             rig.Typer.Abort();
+        }
+
+        private static void Routing()
+        {
+            var engine = new FakeEngineKeys();
+            var windows = new FakeSink();
+            var sink = new RoutedKeySink(() => engine, windows);
+            var typer = new KeyTyper(sink);
+            var model = new KeyboardModel(typer, FakeLayout.US());
+            Action drain = () => { for (var i = 0; !typer.Idle; i++) typer.Pump(i * 1000); };
+            Action<char> type = c => model.Type(new KeyDef { Kind = KeyKind.Char, Char = c });
+
+            type('A');
+            model.CursorLeft();
+            drain();
+            Check(engine.Take() == "2A+ 1E+ 1E- 2A- E04B+ E04B-" && windows.Text == "", "keys go to the engine");
+            // No key on the layout: Windows, as a character.
+            type('\u00E9');
+            drain();
+            Check(engine.Take() == "" && windows.Text == "u\u00E9+ u\u00E9-", "a character without a key");
+            windows.Strokes.Clear();
+
+            engine.On = false;
+            type('a');
+            drain();
+            Check(engine.Take() == "" && windows.Text == "1E+ 1E-", "without the engine, as before");
+            windows.Strokes.Clear();
+
+            // Released the way it was pressed, whichever way the engine changed.
+            engine.On = true;
+            type('A');
+            typer.Pump(1000000);
+            engine.On = false;
+            for (var i = 0; !typer.Idle; i++) typer.Pump(2000000 + i * 1000);
+            Check(engine.Take() == "2A+ 2A-" && windows.Text == "1E+ 1E-", "lost in the middle of a press");
+            windows.Strokes.Clear();
+            type('A');
+            typer.Pump(3000000);
+            engine.On = true;
+            for (var i = 0; !typer.Idle; i++) typer.Pump(4000000 + i * 1000);
+            Check(engine.Take() == "1E+ 1E-" && windows.Text == "2A+ 2A-", "found in the middle of a press");
+            windows.Strokes.Clear();
+
+            type('A');
+            typer.Pump(5000000);
+            typer.Pump(6000000);
+            typer.Abort();
+            Check(engine.Take() == "2A+ 1E+ 1E- 2A-" && windows.Text == "" && typer.HeldCount == 0, "abort");
+        }
+
+        private static void RoutedTaps()
+        {
+            var scans = new Dictionary<ushort, uint>
+            { { 0x11, 0x1D }, { 0x10, 0x2A }, { 0x1B, 0x01 }, { 0x5B, 0xE05B }, { 0x4D, 0x32 }, { 0x25, 0x4B },
+              { 0xAD, 0xE020 }, { 0xAF, 0xE030 }, { 0xB3, 0xE022 } };
+            Func<ushort, uint> scanOf = k => scans.ContainsKey(k) ? scans[k] : 0;
+            var engine = new FakeEngineKeys();
+            Func<ushort[], bool> tap = keys => EngineKeyCodes.TryTap(engine, keys, scanOf);
+            Check(tap(new ushort[] { 0x11, 0x10, 0x1B }) && engine.Take() == "tap 1D 2A 01", "task manager");
+            Check(tap(new ushort[] { 0x5B, 0x4D }) && engine.Take() == "tap E05B 32", "minimise all");
+            Check(tap(new ushort[] { 0x5B, 0x2C }) && engine.Take() == "tap E05B E037", "screenshot");
+            Check(EngineKeyCodes.ScanOf(0x25, scanOf) == 0xE04B, "arrows are extended");
+            foreach (ushort media in new ushort[] { 0xAD, 0xAE, 0xAF, 0xB0, 0xB1, 0xB3 })
+                Check(!tap(new[] { media }), "media keys stay with Windows");
+            Check(!tap(new ushort[] { 0x5B, 0xAD }) && !tap(new ushort[] { 0x99 }) && engine.Take() == "",
+                "all of a chord or none");
+            engine.On = false;
+            Check(!tap(new ushort[] { 0x5B, 0x4D }) && !EngineKeyCodes.TryTap(null, new ushort[] { 0x4D }, scanOf),
+                "no engine");
+            var usable = Enumerable.Range(0, 0x100).Concat(Enumerable.Range(0xE000, 0x100))
+                .Count(s => EngineKeyCodes.OnUsb((ushort)s));
+            Check(usable == 123, "the engine's count of USB keys: " + usable);
         }
 
         private static void NothingHeld()

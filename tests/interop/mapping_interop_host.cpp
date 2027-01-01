@@ -6,6 +6,7 @@
 #include "platform/MappingPlatform.h"
 #include "platform/SessionControl.h"
 
+#include <atomic>
 #include <chrono>
 #include <cstdio>
 #include <deque>
@@ -21,6 +22,8 @@ using namespace asb;
 using namespace std::chrono_literals;
 
 std::mutex gPrint;
+// What "keyboard on|off" says: no virtual keyboard until a test asks for one.
+std::atomic_bool gKeyboard{false};
 
 void print(const std::string& line) {
     std::lock_guard lock(gPrint);
@@ -30,6 +33,8 @@ void print(const std::string& line) {
 
 class PrintingInjector final : public mapping::InputInjector {
 public:
+    bool keyboardActive() noexcept override { return gKeyboard.load(); }
+
     bool send(const mapping::OutputEvent& event) noexcept override {
         static constexpr const char* kTypes[]{"K", "M", "W"};
         char line[48];
@@ -42,7 +47,9 @@ public:
             return true;
         }
         std::snprintf(line, sizeof(line), "SEND %s %c%X",
-                      kTypes[static_cast<int>(event.type)], event.down ? '+' : '-',
+                      event.type == mapping::OutputEvent::Type::TrayKey
+                          ? "T" : kTypes[static_cast<int>(event.type)],
+                      event.down ? '+' : '-',
                       static_cast<unsigned>(event.code));
         print(line);
         return true;
@@ -89,13 +96,13 @@ struct Controller {
 } // namespace
 
 int main(int argc, char** argv) {
-    if (argc < 2 || !platform::isValidSessionToken(argv[1])) {
-        std::fputs("usage: host <32 hex token> [M1-M4 mode button]\n", stderr);
+    if (argc < 4 || !platform::isValidSessionToken(argv[1])) {
+        std::fputs("usage: host <32 hex token> <M1-M4 mode button> <client exe>\n", stderr);
         return 2;
     }
     std::optional<unsigned> modeSource;
     std::uint8_t modeMask = 0;
-    if (argc > 2) {
+    {
         for (unsigned i = 0; i < 4; ++i) {
             if (platform::rear::kRearButtonNames[i] == argv[2]) {
                 modeSource = mapping::source::kM1 + i;
@@ -107,7 +114,8 @@ int main(int argc, char** argv) {
 
     mapping::MappingRuntime runtime(modeSource, std::make_unique<PrintingInjector>());
     std::string error;
-    auto server = platform::createMappingPipeServer(argv[1], runtime, error);
+    // The test program that started this host is the only client it serves.
+    auto server = platform::createMappingPipeServer(argv[1], runtime, argv[3], error);
     if (!server) {
         std::fputs((error + '\n').c_str(), stderr);
         return 1;
@@ -146,6 +154,10 @@ int main(int argc, char** argv) {
         std::string verb, word;
         words >> verb;
         if (verb == "quit") running = false;
+        if (verb == "keyboard") {
+            words >> word;
+            gKeyboard = word == "on";
+        }
         if (verb == "press" || verb == "release") {
             while (words >> word) {
                 if (!controller.set(word, verb == "press")) print("BAD " + word);
@@ -166,7 +178,7 @@ int main(int argc, char** argv) {
             int value = 0;
             words >> value;
             controller.gyroX = static_cast<std::int16_t>(value);
-        } else if (!command.empty() && verb != "quit") {
+        } else if (!command.empty() && verb != "quit" && verb != "keyboard") {
             print("BAD " + verb);
         }
 

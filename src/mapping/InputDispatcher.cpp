@@ -176,7 +176,11 @@ void InputDispatcher::process(const std::vector<OutputEvent>& batch) {
                 down_.push_back(batch[i]);
                 added.push_back(batch[i]);
             }
-            if (!added.empty()) reportHeld();
+            if (std::any_of(added.begin(), added.end(), [](const OutputEvent& event) {
+                    return event.type != OutputEvent::Type::TrayKey;
+                })) {
+                reportHeld();
+            }
             for (std::size_t i = start; i < end; ++i) {
                 // A repeat of a press that failed is not sent.
                 if (batch[i].repeat && find(batch[i]) == down_.end()) continue;
@@ -192,7 +196,7 @@ void InputDispatcher::process(const std::vector<OutputEvent>& batch) {
                 // Still down if the release fails; tried again at shutdown.
                 if (find(batch[i]) == down_.end() || !inject(batch[i])) continue;
                 down_.erase(find(batch[i]));
-                changed = true;
+                if (batch[i].type != OutputEvent::Type::TrayKey) changed = true;
             }
         }
         if (changed) reportHeld();
@@ -204,6 +208,7 @@ void InputDispatcher::reportHeld() {
     if (!held_) return;
     std::string line = "HELD ";
     for (const auto& event : down_) {
+        if (event.type == OutputEvent::Type::TrayKey) continue;
         if (line.size() > 5) line += ',';
         if (event.type == OutputEvent::Type::Key) {
             char code[8];
@@ -215,7 +220,7 @@ void InputDispatcher::reportHeld() {
             line += kMouseNames[event.code];
         }
     }
-    if (down_.empty()) line += '-';
+    if (line.size() == 5) line += '-';
     held_(line);
 }
 

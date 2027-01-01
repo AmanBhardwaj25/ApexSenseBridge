@@ -262,6 +262,9 @@
     <Compile Include="..\..\ApexSenseBridgeTray\ControllerSetup\Keyboard\WindowsKeyLayout.cs">
       <Link>Production\WindowsKeyLayout.cs</Link>
     </Compile>
+    <Compile Include="..\..\ApexSenseBridgeTray\ControllerSetup\Keyboard\RoutedKeySink.cs">
+      <Link>Production\RoutedKeySink.cs</Link>
+    </Compile>
   </ItemGroup>
   <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
 </Project>

@@ -7,6 +7,8 @@
 #include "platform/SessionControl.h"
 
 #include <array>
+#include <atomic>
+#include <cstring>
 #include <thread>
 #include <vector>
 
@@ -48,10 +50,48 @@ PSECURITY_DESCRIPTOR currentUserDescriptor(std::string& error) {
     return descriptor;
 }
 
+bool fileIdentity(const std::filesystem::path& path, FILE_ID_INFO& identity) noexcept {
+    // Follows links, so that any spelling of a file answers for the file itself.
+    const HANDLE file = CreateFileW(path.c_str(), FILE_READ_ATTRIBUTES,
+                                    FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                                    nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (file == INVALID_HANDLE_VALUE) return false;
+    const bool read =
+        GetFileInformationByHandleEx(file, FileIdInfo, &identity, sizeof(identity)) != FALSE;
+    CloseHandle(file);
+    return read;
+}
+
+// True when the connected process runs the expected file. False whenever that
+// cannot be found out.
+bool clientRuns(HANDLE pipe, const std::filesystem::path& expected) {
+    ULONG id = 0;
+    if (!GetNamedPipeClientProcessId(pipe, &id)) return false;
+    const HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, id);
+    if (!process) return false;
+    std::vector<wchar_t> image(32768);
+    DWORD length = static_cast<DWORD>(image.size());
+    const bool named = QueryFullProcessImageNameW(process, 0, image.data(), &length) != FALSE;
+    CloseHandle(process);
+    FILE_ID_INFO actual{}, wanted{};
+    return named && fileIdentity(std::wstring(image.data(), length), actual) &&
+           fileIdentity(expected, wanted) &&
+           actual.VolumeSerialNumber == wanted.VolumeSerialNumber &&
+           std::memcmp(&actual.FileId, &wanted.FileId, sizeof(actual.FileId)) == 0;
+}
+
 class WindowsMappingPipeServer final : public MappingPipeServer {
 public:
-    WindowsMappingPipeServer(mapping::MappingRuntime& runtime, HANDLE pipe) noexcept
-        : runtime_(runtime), pipe_(pipe) {}
+    WindowsMappingPipeServer(mapping::MappingRuntime& runtime, HANDLE pipe,
+                             std::filesystem::path client)
+        : runtime_(runtime), pipe_(pipe), client_(std::move(client)) {}
+
+    std::optional<std::string> takeLogLine() override {
+        // Said once: a program that keeps trying must not fill the log.
+        int pending = 1;
+        if (!refused_.compare_exchange_strong(pending, 2)) return std::nullopt;
+        return "Controller mapping refused a program that is not this installation's Tray.";
+    }
 
     bool start(std::string& error) {
         for (HANDLE* event : {&stop_, &wake_}) {
@@ -168,6 +208,15 @@ private:
     void run() {
         while (!stopped_ && WaitForSingleObject(stop_, 0) != WAIT_OBJECT_0) {
             if (!connect()) continue;
+            // Before any byte of it is read.
+            if (!clientRuns(pipe_, client_)) {
+                int none = 0;
+                refused_.compare_exchange_strong(none, 1);
+                DisconnectNamedPipe(pipe_);
+                // So that trying again and again does not spin this thread.
+                if (WaitForSingleObject(stop_, 250) == WAIT_OBJECT_0) stopped_ = true;
+                continue;
+            }
             runtime_.clientConnected();
             serve();
             runtime_.clientDisconnected();
@@ -182,13 +231,25 @@ private:
     HANDLE readEvent_ = nullptr;
     HANDLE writeEvent_ = nullptr;
     bool stopped_ = false; // server thread only
+    const std::filesystem::path client_;
+    std::atomic_int refused_{0}; // 0 none, 1 to be logged, 2 logged
     std::thread thread_;
 };
 
 } // namespace
 
+std::filesystem::path trayImagePath() {
+    std::vector<wchar_t> own(32768);
+    const DWORD length = GetModuleFileNameW(nullptr, own.data(), static_cast<DWORD>(own.size()));
+    // Empty when unknown: no client is then accepted.
+    if (length == 0 || length >= own.size()) return {};
+    return std::filesystem::path(std::wstring(own.data(), length)).parent_path() /
+           L"ApexSenseBridgeTray.exe";
+}
+
 std::unique_ptr<MappingPipeServer> createMappingPipeServer(
-    std::string_view token, mapping::MappingRuntime& runtime, std::string& error) {
+    std::string_view token, mapping::MappingRuntime& runtime,
+    const std::filesystem::path& client, std::string& error) {
     if (!isValidSessionToken(token)) {
         error = "The mapping channel requires a valid session token.";
         return nullptr;
@@ -206,7 +267,7 @@ std::unique_ptr<MappingPipeServer> createMappingPipeServer(
     if (pipe == INVALID_HANDLE_VALUE) error = lastError("CreateNamedPipe(mapping)");
     LocalFree(descriptor);
     if (pipe == INVALID_HANDLE_VALUE) return nullptr;
-    auto server = std::make_unique<WindowsMappingPipeServer>(runtime, pipe);
+    auto server = std::make_unique<WindowsMappingPipeServer>(runtime, pipe, client);
     if (!server->start(error)) return nullptr;
     return server;
 }

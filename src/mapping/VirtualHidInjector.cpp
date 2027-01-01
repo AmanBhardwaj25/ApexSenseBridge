@@ -86,6 +86,10 @@ bool isOneShot(std::uint8_t modifiers, std::uint8_t usage) noexcept {
            (ctrl && shift && usage == 0x29);            // Ctrl+Shift+Esc
 }
 
+bool isKey(OutputEvent::Type type) noexcept {
+    return type == OutputEvent::Type::Key || type == OutputEvent::Type::TrayKey;
+}
+
 std::int16_t clamped(int value) noexcept {
     return static_cast<std::int16_t>(std::clamp(value, -32767, 32767));
 }
@@ -118,7 +122,8 @@ bool VirtualHidInjector::send(const OutputEvent& event) noexcept {
     if (event.type == OutputEvent::Type::Scroll) return fallback_->send(event);
     noteLoss();
     switch (event.type) {
-    case OutputEvent::Type::Key: return key(event);
+    case OutputEvent::Type::Key:
+    case OutputEvent::Type::TrayKey: return key(event);
     case OutputEvent::Type::Mouse: return button(event);
     case OutputEvent::Type::Move: return move(event);
     default: return wheel(event);
@@ -137,18 +142,35 @@ void VirtualHidInjector::noteLoss() noexcept {
 // Windows does not let go of what a device held when it disappears: those are
 // released through the fallback.
 void VirtualHidInjector::lose(OutputEvent::Type type) noexcept {
-    (type == OutputEvent::Type::Key ? keyboardLost_ : mouseLost_) = true;
+    const bool keyboard = isKey(type);
+    if (keyboard) keyboardLost_ = true;
+    else mouseLost_ = true;
     for (auto& held : held_) {
-        if (held.type == type && held.route == Route::Device) held.route = Route::Fallback;
+        if (isKey(held.type) == keyboard && held.route == Route::Device) held.route = Route::Fallback;
     }
     const auto now = devices_->now();
     for (const auto& released : released_) {
-        if (released.type != type || now - released.at > kLossNotice) continue;
+        if (isKey(released.type) != keyboard || now - released.at > kLossNotice) continue;
         // Not one that is down again by now.
-        if (find(type, released.code) < held_.size()) continue;
-        (void)fallback_->send({type, released.code, false});
+        if (find(released.type, released.code) < held_.size()) continue;
+        (void)fallback_->send({released.type, released.code, false});
     }
-    std::erase_if(released_, [type](const Released& released) { return released.type == type; });
+    std::erase_if(released_, [keyboard](const Released& released) {
+        return isKey(released.type) == keyboard;
+    });
+}
+
+bool VirtualHidInjector::sharedKey(std::size_t index) const noexcept {
+    const auto& key = held_[index].key;
+    if (key.modifier == 0 && key.usage == 0) return false;
+    for (std::size_t i = 0; i < held_.size(); ++i) {
+        const auto& other = held_[i];
+        if (i != index && isKey(other.type) && other.route != Route::Spent &&
+            other.key.modifier == key.modifier && other.key.usage == key.usage) {
+            return true;
+        }
+    }
+    return false;
 }
 
 void VirtualHidInjector::remember(OutputEvent::Type type, std::uint16_t code) noexcept {
@@ -182,7 +204,7 @@ void VirtualHidInjector::space() noexcept {
 bool VirtualHidInjector::sendKeyboard() noexcept {
     KeyboardReport report;
     for (const auto& held : held_) {
-        if (held.type != OutputEvent::Type::Key || held.route != Route::Device) continue;
+        if (!isKey(held.type) || held.route != Route::Device) continue;
         report.modifiers |= held.key.modifier;
         if (held.key.usage != 0) {
             report.keys[held.key.usage / 8] |= static_cast<std::uint8_t>(1U << (held.key.usage % 8));
@@ -216,8 +238,9 @@ bool VirtualHidInjector::key(const OutputEvent& event) noexcept {
     if (!event.down) {
         if (!known) return fallback_->send(event);
         const auto route = held_[index].route;
-        // A failed release stays known, to be tried again.
-        if (route == Route::Fallback && !fallback_->send(event)) return false;
+        // A failed release stays known, to be tried again. Not let go while the
+        // other holder has it: Windows would lift it for both.
+        if (route == Route::Fallback && !sharedKey(index) && !fallback_->send(event)) return false;
         held_.erase(held_.begin() + static_cast<std::ptrdiff_t>(index));
         if (route == Route::Device) {
             remember(event.type, event.code);
@@ -226,13 +249,13 @@ bool VirtualHidInjector::key(const OutputEvent& event) noexcept {
         return true;
     }
     if (known) return true;
-    const auto mapped = keyboardReady()
-        ? hidKey(keyStroke(event.code, scanOf_(static_cast<std::uint16_t>(event.code & 0xFF))))
-        : std::nullopt;
-    if (mapped) {
+    const auto mapped = hidKey(event.type == OutputEvent::Type::TrayKey
+        ? scanStroke(event.code)
+        : keyStroke(event.code, scanOf_(static_cast<std::uint16_t>(event.code & 0xFF))));
+    if (mapped && keyboardReady()) {
         std::uint8_t modifiers = 0;
         for (const auto& held : held_) {
-            if (held.type == event.type && held.route == Route::Device) modifiers |= held.key.modifier;
+            if (isKey(held.type) && held.route == Route::Device) modifiers |= held.key.modifier;
         }
         held_.push_back({event.type, event.code, Route::Device, *mapped});
         if (sendKeyboard()) {
@@ -246,7 +269,7 @@ bool VirtualHidInjector::key(const OutputEvent& event) noexcept {
         held_.pop_back();
     }
     if (!fallback_->send(event)) return false;
-    held_.push_back({event.type, event.code, Route::Fallback, {}});
+    held_.push_back({event.type, event.code, Route::Fallback, mapped.value_or(HidKey{})});
     return true;
 }
 

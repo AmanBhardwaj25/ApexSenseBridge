@@ -1,5 +1,7 @@
 #include "mapping/MappingProtocol.h"
 
+#include "mapping/VirtualHidInjector.h"
+
 #include <algorithm>
 #include <charconv>
 
@@ -10,6 +12,15 @@ bool parseRevision(std::string_view text, std::uint32_t& revision) {
     const auto* end = text.data() + text.size();
     const auto result = std::from_chars(text.data(), end, revision);
     return !text.empty() && result.ec == std::errc{} && result.ptr == end;
+}
+
+// A scan code in hex, of a key a USB keyboard has.
+bool parseKey(std::string_view text, std::uint16_t& key) {
+    const auto* end = text.data() + text.size();
+    const auto result = std::from_chars(text.data(), end, key, 16);
+    if (text.empty() || result.ec != std::errc{} || result.ptr != end) return false;
+    if ((key & 0xFF00) != 0 && (key & 0xFF00) != 0xE000) return false;
+    return hidKey(scanStroke(key)).has_value();
 }
 
 } // namespace
@@ -133,6 +144,16 @@ void ProtocolReader::line(std::string_view text, bool tooLong) {
     else if (text == "LAYOUT") send(ClientCommand::Type::LayoutClear);
     else if (text == "MOUSE ON") send(ClientCommand::Type::MouseOn);
     else if (text == "MOUSE OFF") send(ClientCommand::Type::MouseOff);
+    else if (text.starts_with("KEY DOWN ") || text.starts_with("KEY UP ")) {
+        ClientCommand command;
+        const bool down = text[4] == 'D';
+        command.type = down ? ClientCommand::Type::KeyDown : ClientCommand::Type::KeyUp;
+        if (!parseKey(text.substr(down ? 9 : 7), command.key)) {
+            reply("ERROR not a keyboard key");
+            return;
+        }
+        sink_(std::move(command));
+    }
     else reply("ERROR unknown command");
 }
 

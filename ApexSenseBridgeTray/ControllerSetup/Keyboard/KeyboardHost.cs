@@ -60,7 +60,8 @@ namespace ApexSenseBridgeTray.ControllerSetup
             this.text = text;
             this.dataFolder = dataFolder;
             slot.Create = Open;
-            typer = new KeyTyper(new WindowsKeySink());
+            typer = new KeyTyper(new RoutedKeySink(() => remapping == null ? null : remapping.EngineKeys,
+                new WindowsKeySink()));
             pump = new KeyTyperThread(typer);
             typer.Refused += () => dispatcher.BeginInvoke(new Action(() => Notify(text("Loc_Keyboard_Refused"))));
             if (remapping != null) remapping.StoppedChanged += OnStopped;
@@ -99,13 +100,15 @@ namespace ApexSenseBridgeTray.ControllerSetup
             var target = front;
             var targetProcess = processId;
             var elevated = false;
+            // It is an administrator app and no virtual keyboard reaches it.
+            var ignored = false;
             var blocked = false;
             string note = null;
 
             Action render = () =>
             {
                 view.Speed = settings.SpeedOf(app);
-                view.SetNote(note ?? (elevated ? "Loc_Keyboard_Elevated" : blocked ? "Loc_Keyboard_NotBlocked" : null));
+                view.SetNote(note ?? (ignored ? "Loc_Keyboard_Elevated" : blocked ? "Loc_Keyboard_NotBlocked" : null));
                 view.Render();
                 window.Refit(settings.Top);
             };
@@ -118,6 +121,8 @@ namespace ApexSenseBridgeTray.ControllerSetup
                 app = NameOf(id);
                 targetProcess = id;
                 elevated = IgnoresUs(id);
+                var engine = remapping == null ? null : remapping.EngineKeys;
+                ignored = elevated && !(engine != null && engine.Available);
                 var layout = GetKeyboardLayout(owner);
                 if (layout != IntPtr.Zero && layout != ((WindowsKeyLayout)model.Layout).Handle)
                     model.Layout = new WindowsKeyLayout(layout);
@@ -125,8 +130,9 @@ namespace ApexSenseBridgeTray.ControllerSetup
             };
             // A session alone says nothing: one runs on the desktop too. The shell covers
             // the monitor without being a game.
-            model.InGame = () => !CustomAppRules.IsShellProcess(app) &&
-                                 (GameProcess(targetProcess) || CoversMonitor(target));
+            // An administrator app also drops a character without a key of its own.
+            model.InGame = () => (elevated && !ignored) || (!CustomAppRules.IsShellProcess(app) &&
+                                 (GameProcess(targetProcess) || CoversMonitor(target)));
             controller.BeforeType = () =>
             {
                 note = null;

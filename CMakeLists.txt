@@ -533,6 +533,7 @@ if(BUILD_TESTING)
             src/mapping/ProfileParser.cpp
             src/mapping/RadialMenu.cpp
             src/mapping/Tuning.cpp
+            src/mapping/VirtualHidInjector.cpp
             src/mapping/WindowSwitcher.cpp
             src/platform/MappingPipeName.cpp
             src/platform/SessionControl.cpp

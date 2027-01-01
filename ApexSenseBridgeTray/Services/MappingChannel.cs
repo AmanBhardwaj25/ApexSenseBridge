@@ -17,6 +17,8 @@ namespace ApexSenseBridgeTray.Services
         internal string Token;
         // Null for a key.
         internal string MouseButton;
+        // A key the Tray held on the engine's keyboard, by scan code; 0 otherwise.
+        internal ushort Scan;
         internal ushort VirtualKey;
         internal bool NumberPadEnter;
 
@@ -82,6 +84,72 @@ namespace ApexSenseBridgeTray.Services
         }
     }
 
+    // Keys typed on the engine's virtual USB keyboard, which reaches administrator
+    // windows where SendInput does not. A scan code is written as Windows does:
+    // 0xE0 in the high byte for extended keys. No call waits for the engine.
+    internal interface IEngineKeys
+    {
+        // The engine takes keys now.
+        bool Available { get; }
+        // False: not taken; send it through Windows instead.
+        bool TryDown(ushort scan);
+        // False when the key was not pressed through here.
+        bool Up(ushort scan);
+        // Pressed in order, released in reverse; all of them here, or none.
+        bool TryTap(IList<ushort> scans);
+    }
+
+    internal static class EngineKeyCodes
+    {
+        // The keys a USB keyboard has, as in the engine's table. Media, volume
+        // and browser keys are not among them.
+        internal static bool OnUsb(ushort scan)
+        {
+            var low = scan & 0xFF;
+            if ((scan >> 8) == 0xE0)
+            {
+                switch (low)
+                {
+                    case 0x1C: case 0x1D: case 0x35: case 0x37: case 0x38: case 0x45: case 0x47:
+                    case 0x48: case 0x49: case 0x4B: case 0x4D: case 0x4F: case 0x50: case 0x51:
+                    case 0x52: case 0x53: case 0x5B: case 0x5C: case 0x5D: return true;
+                    default: return false;
+                }
+            }
+            if ((scan >> 8) != 0) return false;
+            if ((low >= 0x01 && low <= 0x53) || (low >= 0x56 && low <= 0x58) || (low >= 0x64 && low <= 0x6E))
+                return true;
+            return low == 0x70 || low == 0x73 || low == 0x76 || low == 0x79 || low == 0x7B || low == 0x7D ||
+                   low == 0x7E;
+        }
+
+        // The scan code of a virtual key; scanOf is MapVirtualKey with
+        // MAPVK_VK_TO_VSC_EX.
+        internal static ushort ScanOf(ushort virtualKey, Func<ushort, uint> scanOf)
+        {
+            // Print Screen maps to the Alt+SysRq code instead of its own.
+            if (virtualKey == 0x2C) return 0xE037;
+            var scan = (ushort)scanOf(virtualKey);
+            // Reported without the prefix on some Windows versions.
+            switch (virtualKey)
+            {
+                case 0x21: case 0x22: case 0x23: case 0x24: case 0x25: case 0x26: case 0x27: case 0x28:
+                case 0x2D: case 0x2E: case 0x5B: case 0x5C: case 0x5D: case 0x6F: case 0x90: case 0xA3:
+                case 0xA5:
+                    return scan == 0 ? scan : (ushort)(0xE000 | (scan & 0xFF));
+                default: return scan;
+            }
+        }
+
+        // False when the engine cannot take the whole chord: send none of it there.
+        internal static bool TryTap(IEngineKeys engine, IList<ushort> virtualKeys, Func<ushort, uint> scanOf)
+        {
+            if (engine == null || !engine.Available) return false;
+            var scans = virtualKeys.Select(k => ScanOf(k, scanOf)).ToList();
+            return scans.All(OnUsb) && engine.TryTap(scans);
+        }
+    }
+
     // Releases what a dead engine left held. Tests use a fake.
     internal interface IHeldInputReleaser
     {
@@ -111,7 +179,7 @@ namespace ApexSenseBridgeTray.Services
 
     // The client of research/mappingProtocol.md for one engine session. All
     // calls return at once; events are raised on the channel's own thread.
-    internal sealed class MappingChannel : IDisposable
+    internal sealed class MappingChannel : IDisposable, IEngineKeys
     {
         private const int MaximumLineBytes = 1024;
         private readonly string pipeName;
@@ -132,6 +200,9 @@ namespace ApexSenseBridgeTray.Services
         private bool hasMouse;
         private bool hasSubOpen;
         private bool overlay;
+        private bool hasKeyOut;
+        // Keys pressed through TryDown and not yet let go.
+        private readonly List<ushort> keys = new List<ushort>();
 
         // The handshake finished; sent again after every reconnect.
         internal event Action Ready;
@@ -198,6 +269,42 @@ namespace ApexSenseBridgeTray.Services
         }
 
         internal bool IsReady { get { lock (sync) return ready; } }
+
+        public bool Available { get { lock (sync) return ready && hasKeyOut; } }
+
+        public bool TryDown(ushort scan)
+        {
+            lock (sync)
+            {
+                if (!Available || !EngineKeyCodes.OnUsb(scan) || !Send(KeyLine("DOWN", scan))) return false;
+                keys.Add(scan);
+                return true;
+            }
+        }
+
+        public bool Up(ushort scan)
+        {
+            lock (sync)
+            {
+                if (!keys.Remove(scan)) return false;
+                // Without a connection the engine has released it already.
+                Send(KeyLine("UP", scan));
+                return true;
+            }
+        }
+
+        public bool TryTap(IList<ushort> scans)
+        {
+            if (scans.Count == 0 || !scans.All(EngineKeyCodes.OnUsb)) return false;
+            var text = string.Concat(scans.Select(s => KeyLine("DOWN", s)).Concat(
+                scans.Reverse().Select(s => KeyLine("UP", s))).ToArray());
+            lock (sync) return Available && Send(text);
+        }
+
+        private static string KeyLine(string what, ushort scan)
+        {
+            return "KEY " + what + " " + scan.ToString("X2", CultureInfo.InvariantCulture) + "\n";
+        }
 
         internal IList<string> Held { get { lock (sync) return held.Select(h => h.Token).ToList(); } }
 
@@ -401,6 +508,7 @@ namespace ApexSenseBridgeTray.Services
                             hasCapture = parts[2].Split(',').Contains("capture");
                             hasMouse = parts[2].Split(',').Contains("mouse");
                             hasSubOpen = parts[2].Split(',').Contains("subopen");
+                            hasKeyOut = parts[2].Split(',').Contains("keyout");
                             if (hasMenu && overlay) Send("OVERLAY ON\n");
                         }
                         if (input) Send("INPUT ON\n");
@@ -419,6 +527,10 @@ namespace ApexSenseBridgeTray.Services
                             var rejected = ProfileRejected;
                             if (rejected != null) rejected(revision, number, string.Join(" ", parts.Skip(4).ToArray()));
                         }
+                        break;
+                    case "KEYOUT":
+                        if (parts.Length == 2 && (parts[1] == "ON" || parts[1] == "OFF"))
+                            lock (sync) hasKeyOut = parts[1] == "ON";
                         break;
                     case "LAYOUT":
                         if (parts.Length >= 4 && parts[1] == "ERROR" && Revision(parts[2], out revision))
@@ -497,6 +609,9 @@ namespace ApexSenseBridgeTray.Services
             {
                 list = held;
                 held = new List<HeldInput>();
+                // Kept, so that their later release does not go out a second way.
+                list.AddRange(keys.Select(k => new HeldInput
+                { Token = "s:" + k.ToString("X2", CultureInfo.InvariantCulture), Scan = k }));
             }
             if (list.Count == 0) return;
             log("The engine is gone; releasing " + list.Count + " held input(s).");

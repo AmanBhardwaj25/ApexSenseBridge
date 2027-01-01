@@ -8,6 +8,7 @@
 #include "platform/RearButtonBindings.h"
 
 #include <chrono>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -33,6 +34,8 @@ struct TypeRequest {
 inline constexpr std::chrono::milliseconds kCaptureTimeout{6000};
 inline constexpr std::uint8_t kCaptureReleaseTravel = 30;
 inline constexpr double kCaptureReleaseStick = 0.25;
+// Keys the Tray can hold at once.
+inline constexpr std::size_t kMaximumTrayKeys = 16;
 
 // After capture, what is still held does nothing until it is let go, and a
 // stick reads centre until it has been near the centre.
@@ -67,6 +70,10 @@ public:
     // modeSource: the mode button's source index, when it is one of M1-M4.
     MappingRuntime(std::optional<unsigned> modeSource, std::unique_ptr<InputInjector> injector);
     ~MappingRuntime() override;
+
+    // False while the Tray's keys must not be typed: the secure desktop. Set
+    // before the first poll.
+    void setTrayKeyGate(std::function<bool()> allowed) { trayKeysAllowed_ = std::move(allowed); }
 
     // Used by the pipe server, on its own thread.
     void clientConnected();
@@ -138,6 +145,11 @@ private:
     void sendMouse(bool on);
     void sendLine(std::string line);
     void announceStopChange();
+    [[nodiscard]] bool trayKeyboardUsable() noexcept;
+    void trayKey(std::uint16_t code, bool down);
+    void releaseTrayKeys();
+    // Tells the client when the Tray's keys can or cannot be taken.
+    void syncKeyboard();
     void startCapture(Clock::time_point now);
     void endCapture(bool announce = true);
     void expireCapture(Clock::time_point now);
@@ -166,6 +178,11 @@ private:
     std::array<std::uint32_t, 6> inputSteps_{};
     std::size_t inputStepCount_ = 0;
     std::uint32_t sentButtons_ = 0;
+
+    std::function<bool()> trayKeysAllowed_;
+    std::vector<std::uint16_t> trayKeys_; // held, in the order pressed
+    // What the client was last told; empty without a greeted client.
+    std::optional<bool> keyboardTold_;
 
     std::optional<unsigned> modeSource_;
     CommandInbox inbox_;

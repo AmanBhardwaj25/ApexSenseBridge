@@ -30,6 +30,7 @@
     <Compile Include="FeatureTests.cs" />
     <Compile Include="CaptureTests.cs" />
     <Compile Include="MouseModeTests.cs" />
+    <Compile Include="KeyTests.cs" />
     <Compile Include="..\..\ApexSenseBridgeTray\ControllerSetup\PadReader.cs">
       <Link>Production\PadReader.cs</Link>
     </Compile>

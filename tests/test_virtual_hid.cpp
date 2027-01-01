@@ -90,6 +90,9 @@ public:
         case OutputEvent::Type::Key:
             std::snprintf(text, sizeof(text), "%c%X%s", sign, event.code, event.repeat ? "r" : "");
             break;
+        case OutputEvent::Type::TrayKey:
+            std::snprintf(text, sizeof(text), "%ct%X", sign, event.code);
+            break;
         case OutputEvent::Type::Mouse:
             std::snprintf(text, sizeof(text), "%cm%X", sign, event.code);
             break;
@@ -461,7 +464,55 @@ void runtimeReleasePaths() {
 
 } // namespace
 
+void trayKeysShareTheKeyboard() {
+    // As many scan codes as the Tray's own table lists.
+    int usable = 0;
+    for (int code = 0; code <= 0xE0FF; code += code == 0xFF ? 0xE000 - 0xFF : 1) {
+        if (hidKey(scanStroke(static_cast<std::uint16_t>(code)))) ++usable;
+    }
+    assert(usable == 123);
+
+    Log log;
+    VirtualHidInjector injector(std::make_unique<FakeDevices>(log),
+                                std::make_unique<FakeFallback>(log),
+                                [](std::uint16_t vk) { return vk == 0x41 ? 0x1EU : 0U; });
+    assert(injector.keyboardActive());
+    const OutputEvent mapped{OutputEvent::Type::Key, 0x41, true};
+    const OutputEvent tray{OutputEvent::Type::TrayKey, 0x1E, true};
+    const auto up = [](OutputEvent event) {
+        event.down = false;
+        return event;
+    };
+    // The same key from both: it stays down until both let go.
+    injector.send(mapped);
+    injector.send(tray);
+    injector.send(up(tray));
+    assert(log.take() == "K[0:4] K[0:4] K[0:4]");
+    injector.send(up(mapped));
+    assert(log.take() == "K[0:]");
+    injector.send(tray);
+    injector.send(mapped);
+    injector.send(up(mapped));
+    injector.send(up(tray));
+    assert(log.take() == "K[0:4] K[0:4] K[0:4] K[0:]");
+
+    // Losing the keyboard moves the Tray's keys to the fallback too, and the
+    // second holder's release is the one that lifts the key.
+    injector.send(mapped);
+    injector.send(tray);
+    log.take();
+    log.keyboard = State::Gone;
+    injector.send(up(tray));
+    assert(!injector.keyboardActive() && log.take().empty());
+    injector.send(up(mapped));
+    assert(log.take() == "-41");
+    injector.send(tray);
+    injector.send(up(tray));
+    assert(log.take() == "+t1E -t1E");
+}
+
 int main() {
+    trayKeysShareTheKeyboard();
     quietFailures();
     usages();
     chordsAndRollover();

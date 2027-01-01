@@ -4,6 +4,7 @@
 #include "mapping/KeyStroke.h"
 
 #include <array>
+#include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <functional>
@@ -80,6 +81,7 @@ public:
     [[nodiscard]] bool degraded() const noexcept override {
         return keyboardLost_ || mouseLost_;
     }
+    [[nodiscard]] bool keyboardActive() noexcept override { return keyboardReady(); }
 
 private:
     enum class Route : std::uint8_t {
@@ -107,6 +109,8 @@ private:
     [[nodiscard]] std::size_t find(OutputEvent::Type type, std::uint16_t code) const noexcept;
     [[nodiscard]] bool keyboardReady() noexcept;
     [[nodiscard]] bool mouseReady() noexcept;
+    // Another holder, mappings or Tray, has this physical key down.
+    [[nodiscard]] bool sharedKey(std::size_t index) const noexcept;
 
     std::unique_ptr<HidDevices> devices_;
     std::unique_ptr<InputInjector> fallback_;
@@ -121,7 +125,7 @@ private:
     // delivered it.
     std::vector<Released> released_;
     HidDevices::Clock::time_point changedAt_{};
-    bool keyboardLost_ = false;
+    std::atomic_bool keyboardLost_{false}; // also read by the input thread
     bool mouseLost_ = false;
 };
 

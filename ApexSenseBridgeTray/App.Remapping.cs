@@ -33,6 +33,7 @@ namespace ApexSenseBridgeTray
                 () => sessionManager.ReadSessionEndpoint(settings),
                 endpoint => CreateMappingChannel(endpoint, platform),
                 actionRunner = new ActionRunner(platform, ConfirmAction));
+            platform.EngineKeys = () => remapping.EngineKeys;
             try
             {
                 radialMenus = new RadialPresenter(remapping, settings, () => sessionManager.AppliedControllerType,

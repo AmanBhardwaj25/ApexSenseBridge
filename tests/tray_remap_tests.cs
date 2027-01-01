@@ -27,6 +27,7 @@ internal static partial class TrayLearningTests
         TestActionRunner();
         TestMappingChannel();
         TestMappingChannelHeldRelease();
+        TestMappingChannelKeys();
         TestRemappingCoordinator(root);
         TestFocusDebounce();
         RunSetupTests();
@@ -425,6 +426,7 @@ internal static partial class TrayLearningTests
         internal volatile bool Captures;
         internal volatile bool RefuseCapture;
         internal volatile bool Mouse;
+        internal volatile bool KeyOut;
         private readonly object sync = new object();
         private NamedPipeServerStream server;
         private volatile bool disposed;
@@ -463,6 +465,7 @@ internal static partial class TrayLearningTests
                                                       (Switcher ? ",switcher" : "") +
                                                       (Captures ? ",capture" : "") +
                                                       (Mouse ? ",mouse" : "") +
+                                                      (KeyOut ? ",keyout" : "") +
                                                       (Stopped ? ",stopped" : ""));
                             else if (text.StartsWith("PROFILE END "))
                                 Say(RejectProfiles ? "PROFILE ERROR " + text.Substring(12) + " 1 no"
@@ -621,6 +624,60 @@ internal static partial class TrayLearningTests
                 channel.Dispose();
                 Assert(releaser.Released.Count == 0, "Released while the engine runs.");
             }
+        }
+    }
+
+    private static void TestMappingChannelKeys()
+    {
+        // An engine from before the capability is never sent a key.
+        using (var engine = new FakeEngine())
+        using (var channel = new MappingChannel(engine.Name, () => false, new FakeReleaser()))
+        {
+            channel.Start();
+            WaitUntil(() => channel.IsReady, TimeSpan.FromSeconds(5), "Not ready.");
+            Assert(!channel.Available && !channel.TryDown(0x1E) && !channel.TryTap(new ushort[] { 0x1E }) &&
+                   !channel.Up(0x1E), "Keys for an old engine.");
+            channel.Clear();
+            Assert(engine.Next() == "HELLO 1" && engine.Next() == "CLEAR", "Something else was sent.");
+            engine.Say("KEYOUT MAYBE");
+            engine.Say("SOMETHING NEW");
+            engine.Say("KEYOUT ON");
+            WaitUntil(() => channel.Available, TimeSpan.FromSeconds(5), "KEYOUT ON ignored.");
+            Assert(channel.TryDown(0xE01D) && engine.Next() == "KEY DOWN E01D", "Down.");
+            Assert(!channel.TryDown(0xE020), "A media key was taken.");
+            engine.Say("KEYOUT OFF");
+            WaitUntil(() => !channel.Available, TimeSpan.FromSeconds(5), "KEYOUT OFF ignored.");
+            // What went down there still comes up there.
+            Assert(!channel.TryDown(0x1E) && channel.Up(0xE01D) && engine.Next() == "KEY UP E01D", "Release.");
+            Assert(!channel.Up(0xE01D), "Released twice.");
+        }
+        foreach (var engineDies in new[] { true, false })
+        using (var engine = new FakeEngine { KeyOut = true })
+        {
+            bool exited = false;
+            var releaser = new FakeReleaser();
+            var channel = new MappingChannel(engine.Name, () => Volatile.Read(ref exited), releaser);
+            channel.Start();
+            WaitUntil(() => channel.Available, TimeSpan.FromSeconds(5), "No keys.");
+            Assert(channel.TryDown(0x2A) && channel.TryDown(0x1E), "Down.");
+            Assert(engine.Next() == "HELLO 1" && engine.Next() == "KEY DOWN 2A" && engine.Next() == "KEY DOWN 1E",
+                "Lines.");
+            Assert(channel.TryTap(new ushort[] { 0xE05B, 0x32 }) && engine.Next() == "KEY DOWN E05B" &&
+                   engine.Next() == "KEY DOWN 32" && engine.Next() == "KEY UP 32" && engine.Next() == "KEY UP E05B",
+                "Tap.");
+            if (engineDies) Volatile.Write(ref exited, true);
+            engine.Break();
+            if (engineDies)
+            {
+                WaitUntil(() => { lock (releaser.Released) return releaser.Released.Count == 2; },
+                    TimeSpan.FromSeconds(8), "Tray keys were not released.");
+                Assert(releaser.Released.SequenceEqual(new[] { "s:1E", "s:2A" }), "Modifiers last.");
+            }
+            else Assert(engine.Next() == "HELLO 1", "No reconnect.");
+            // Swallowed, so that no release goes out a second way.
+            Assert(channel.Up(0x1E) && channel.Up(0x2A), "Release after the pipe broke.");
+            channel.Dispose();
+            Assert(releaser.Released.Count == (engineDies ? 2 : 0), "Releases.");
         }
     }
 

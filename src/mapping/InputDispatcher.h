@@ -17,9 +17,13 @@ namespace asb::mapping {
 
 struct OutputEvent {
     // Move: x, y in pixels. Scroll: x, y in wheel units.
-    enum class Type : std::uint8_t { Key, Mouse, Wheel, Move, Scroll };
+    // TrayKey is a key the Tray holds over the mapping channel. It is owned
+    // apart from the mappings' keys and never named in HELD.
+    enum class Type : std::uint8_t { Key, Mouse, Wheel, Move, Scroll, TrayKey };
     Type type = Type::Key;
-    std::uint16_t code = 0; // key code, MouseButton or WheelDirection
+    // Key code, MouseButton or WheelDirection. TrayKey: a scan code, with 0xE0
+    // in the high byte for extended keys.
+    std::uint16_t code = 0;
     bool down = false;
     int x = 0;
     int y = 0;
@@ -36,6 +40,9 @@ public:
     virtual void setFineTiming(bool) noexcept {}
     // True once output had to take a worse route than it should.
     [[nodiscard]] virtual bool degraded() const noexcept { return false; }
+    // True while keys go to a keyboard Windows takes for a real one, which also
+    // reaches administrator windows. Any thread.
+    [[nodiscard]] virtual bool keyboardActive() noexcept { return false; }
 };
 
 // Bounded queue and worker thread in front of the injector. Under overflow
@@ -67,6 +74,7 @@ public:
     }
     // Waits until the queue is empty and the worker idle.
     void flush();
+    [[nodiscard]] bool keyboardActive() noexcept { return injector_->keyboardActive(); }
 
     [[nodiscard]] std::uint64_t failures() const noexcept { return failures_.load(); }
     [[nodiscard]] std::uint64_t dropped() const noexcept { return dropped_.load(); }

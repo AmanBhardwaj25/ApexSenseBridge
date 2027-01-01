@@ -124,6 +124,9 @@ namespace ApexSenseBridgeTray.Services
         // True: an emergency stop outlives its session and lasts until Resume.
         internal Func<bool> KeepStop = () => false;
         internal bool SessionActive { get { lock (sync) return session != null; } }
+        // The session's engine, for the Tray's own keys; null without one. No
+        // lock: the keyboard's UI must never wait here.
+        internal IEngineKeys EngineKeys { get { return Volatile.Read(ref channel); } }
         internal bool ChannelReady { get { lock (sync) return channel != null && channel.IsReady; } }
         internal uint LoadedRevision { get { lock (sync) return loadedRevision; } }
         // The app whose profile should be in the engine now.
