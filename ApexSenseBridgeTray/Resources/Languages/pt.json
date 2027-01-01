@@ -1100,6 +1100,8 @@
   "Loc_Ready_Off": "Os menus radiais só funcionam enquanto um jogo está em execução.",
   "Loc_Ready_Title": "Área de trabalho",
   "Loc_Ready_Failed": "Não foi possível manter o controle pronto: {0}",
+  "Loc_Deck_Menu": "Suporte ao Steam Deck",
+  "Loc_Deck_Visible": "Não foi possível ocultar o controle do Deck dos jogos, por isso nenhum controle virtual foi adicionado. Os menus, o modo mouse e o teclado continuam funcionando. Consulte o registro.",
   "Loc_Block_Never": "Nunca usar a ponte com este jogo",
   "Loc_Block_Hint": "Para jogos com anti-cheat: a ponte para antes do jogo e volta depois que ele fecha.",
   "Loc_Block_Chip": "Nunca usar a ponte",

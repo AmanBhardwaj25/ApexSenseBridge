@@ -41,6 +41,14 @@ public:
                   std::optional<std::uint8_t> originalApexProfile,
                   std::string& error,
                   const std::function<bool()>& stopRequested = {});
+    // The same for devices that are not an APEX, given by instance id: same
+    // marker, watchdog and restore, with no controller settings to give back.
+    bool activateDevices(const std::vector<std::wstring>& instanceIds,
+                         std::string_view sessionToken,
+                         std::string& error,
+                         const std::function<bool()>& stopRequested = {});
+    bool refreshDevices(const std::vector<std::wstring>& instanceIds,
+                        std::string& error) noexcept;
     bool armApexInputTransportRestore(bool originalControllerData,
                                       bool originalRawData,
                                       std::string& error) noexcept;

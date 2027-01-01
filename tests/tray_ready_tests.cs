@@ -25,6 +25,10 @@ internal static partial class TrayLearningTests
             TestReadyFastStartAndStop();
             TestReadyKeeper();
             TestReadyKeeperFailures();
+            TestStreamPadWatcher();
+            TestStreamSessionStartsAndStops();
+            TestStreamSessionStandsBackForTheApex();
+            TestStreamSessionKeepsTheType();
             TestBlockedGames();
             TestRunningGameGetsBlocked();
             TestBlockList(testRoot);
@@ -237,6 +241,137 @@ internal static partial class TrayLearningTests
             WaitUntil(() => !rig.Manager.IsSessionActive && !rig.Manager.IsBusy, TimeSpan.FromSeconds(10),
                 "A stop during the start was lost.");
         }
+    }
+
+    private static void TestStreamPadWatcher()
+    {
+        var pads = new List<StreamPadNode> { new StreamPadNode { InstanceId = "old", Arrival = 1 } };
+        bool host = false;
+        var watcher = new StreamPadWatcher(() => pads.ToList(), () => host);
+        Assert(watcher.Current() == null, "A pad that was there before was taken.");
+        pads.Add(new StreamPadNode { InstanceId = "deck", Arrival = 2 });
+        Assert(watcher.Current() == null, "Taken with no streaming host running.");
+        host = true;
+        Assert(watcher.Current() == "deck", "The new pad was not taken.");
+        pads.Add(new StreamPadNode { InstanceId = "second", Arrival = 3 });
+        Assert(watcher.Current() == "deck", "The chosen pad changed while it stayed.");
+        pads.RemoveAll(pad => pad.InstanceId != "old");
+        Assert(watcher.Current() == null, "A pad that left is still chosen.");
+        // The earlier one, gone and back, is a new arrival.
+        pads[0] = new StreamPadNode { InstanceId = "old", Arrival = 4 };
+        Assert(watcher.Current() == "old", "A returned pad was not taken.");
+    }
+
+    private static ReadyKeeper StreamKeeper(ReadyRig rig, Func<bool> apex, Func<string> pad,
+        Func<DateTime> clock = null)
+    {
+        rig.Settings.SteamDeckSupport = true;
+        var keeper = new ReadyKeeper(rig.Settings, rig.Manager, apex, "Desktop", clock);
+        keeper.StreamPad = pad;
+        return keeper;
+    }
+
+    private static void TestStreamSessionStartsAndStops()
+    {
+        using (var rig = new ReadyRig())
+        {
+            var now = DateTime.UtcNow;
+            string pad = null;
+            var started = new List<string>();
+            rig.Manager.LogMessage += line => { lock (started) if (line.StartsWith("Starting bridge:")) started.Add(line); };
+            // A stream starts a session whether or not the APEX one is kept ready.
+            rig.Settings.KeepControllerReady = false;
+            using (var keeper = StreamKeeper(rig, () => false, () => pad, () => now))
+            {
+                rig.Settings.SteamDeckSupport = false;
+                pad = "USB\\deck";
+                keeper.Tick();
+                Assert(rig.Launches == 0, "Started with the support off.");
+                rig.Settings.SteamDeckSupport = true;
+                keeper.Tick();
+                Assert(rig.Manager.IsReadySession && rig.Manager.IsStreamSession &&
+                       rig.Manager.ActiveController == "Steam Deck", "No stream session.");
+                Assert(started.Single().Contains("bridge-stream --pad \"USB\\deck\" --controller-type xbox"),
+                    "The engine was not started as a stream session: " + started.Single());
+
+                // A short drop keeps the session.
+                pad = null;
+                keeper.Tick();
+                now = now.AddSeconds(4);
+                keeper.Tick();
+                keeper.Tick();
+                Assert(rig.Manager.IsStreamSession && rig.Launches == 1, "A short drop ended the session.");
+                pad = "USB\\deck";
+                keeper.Tick();
+                pad = null;
+                keeper.Tick();
+                now = now.AddSeconds(7);
+                keeper.Tick();
+                Assert(!rig.Manager.IsSessionActive, "The session outlived the stream.");
+                keeper.Tick();
+                Assert(rig.Launches == 1, "Started again without a stream.");
+
+                pad = "USB\\deck";
+                keeper.Tick();
+                Assert(rig.Manager.IsStreamSession && rig.Launches == 2, "Not started again on return.");
+                rig.Settings.SteamDeckSupport = false;
+                keeper.Tick();
+                Assert(!rig.Manager.IsSessionActive, "Turning the support off did not end the session.");
+            }
+        }
+    }
+
+    private static void TestStreamSessionStandsBackForTheApex()
+    {
+        using (var rig = new ReadyRig())
+        {
+            bool apex = true;
+            var started = new List<string>();
+            rig.Manager.LogMessage += line => { lock (started) if (line.StartsWith("Starting bridge:")) started.Add(line); };
+            using (var keeper = StreamKeeper(rig, () => apex, () => "USB\\deck"))
+            {
+                // Both there: the APEX's session, as without the Deck.
+                keeper.Tick();
+                Assert(rig.Manager.IsReadySession && !rig.Manager.IsStreamSession &&
+                       started.Last().Contains("bridge-triggers"), "The APEX did not go first.");
+                rig.Manager.StopSession("test");
+                apex = false;
+                keeper.Tick();
+                Assert(rig.Manager.IsStreamSession, "No stream session without the APEX.");
+                // A game takes the session; the APEX returning waits until it ends.
+                Assert(rig.Game("Alpha Game", 2) && rig.Launches == 2, "The game did not take the stream session.");
+                apex = true;
+                keeper.Tick();
+                Assert(rig.Manager.IsStreamSession && !rig.Manager.IsReadySession && rig.Launches == 2,
+                    "Handed over while a game ran.");
+                rig.Manager.EndGameSession("Game closed", rig.Settings);
+                Assert(!rig.Manager.IsSessionActive, "The stream session stayed beside the APEX.");
+                keeper.Tick();
+                Assert(rig.Manager.IsReadySession && !rig.Manager.IsStreamSession && rig.Launches == 3,
+                    "The APEX did not take over.");
+            }
+        }
+    }
+
+    private static void TestStreamSessionKeepsTheType()
+    {
+        using (var rig = new ReadyRig())
+        {
+            rig.Settings.SetControllerType("alphagame", "Alpha Game", "DualShock4");
+            using (var keeper = StreamKeeper(rig, () => false, () => "USB\\deck"))
+            {
+                keeper.Tick();
+                var before = rig.Manager.AppliedControllerType;
+                Assert(rig.Game("Alpha Game"), "The game did not take the session.");
+                rig.Manager.PollControllerType();
+                Assert(rig.Manager.AppliedControllerType == before, "The type changed while a game runs.");
+                Assert(rig.Settings.GetControllerType("alphagame") == "DualShock4", "The saved choice changed.");
+            }
+        }
+        Assert(EngineSessionManager.BuildStreamArguments("p", "DualSense", new TraySettings(), null)
+                   .Contains("--controller-type xbox") &&
+               EngineSessionManager.BuildStreamArguments("p", "DualShock4", new TraySettings(), null)
+                   .Contains("--controller-type ds4"), "The stream type rule is wrong.");
     }
 
     private static void TestReadyKeeper()

@@ -449,6 +449,10 @@ namespace ApexSenseBridgeTray.Services
             exitCode = 0;
             int engineExitCode = 0;
             string launchError = null;
+            var pad = StreamPad;
+            var stream = pad != null;
+            // Onboard profiles are the APEX's.
+            if (stream) apexProfileSlot = 0;
 
             var blocked = Blocked;
             if (blocked != null && blocked()) { error = "Loc_ErrGameBlocked"; return false; }
@@ -508,14 +512,17 @@ namespace ApexSenseBridgeTray.Services
 
                 var backButtons = settings != null
                     ? settings.BuildBackButtonArguments(SettingsKeyFor(gameTitle)) : string.Empty;
-                var args = BuildArguments(profileName, settings, apexProfileSlot, SettingsKeyFor(gameTitle)) +
-                    ControllerSelection.DeviceIndexArgument(settings != null ? settings.SelectedControllerKey : null);
+                var args = stream ? null
+                    : BuildArguments(profileName, settings, apexProfileSlot, SettingsKeyFor(gameTitle)) +
+                      ControllerSelection.DeviceIndexArgument(settings != null ? settings.SelectedControllerKey : null);
                 watchSettings = settings;
                 var typeKey = ControllerTypeKeyFor(gameTitle, settings);
                 var temporary = TemporaryTypeFor(typeKey);
                 var configuredType = settings != null ? settings.EffectiveControllerType(typeKey) : null;
                 var wantedType = temporary ?? configuredType;
-                var typeArguments = settings != null ? settings.BuildControllerTypeArguments(wantedType) : string.Empty;
+                var typeArguments = !stream && settings != null
+                    ? settings.BuildControllerTypeArguments(wantedType) : string.Empty;
+                if (stream) args = BuildStreamArguments(pad, wantedType, settings, SettingsKeyFor(gameTitle));
                 bool typeUnsupported = false;
                 var modeButton = settings != null ? settings.GetModeButton() : ControllerTypes.ModeButtonOff;
 
@@ -567,13 +574,15 @@ namespace ApexSenseBridgeTray.Services
                     if (!cancelled)
                     {
                         activeSession = session;
+                        streamSession = stream;
                         ready = forReady;
-                        launchShape = Shape(settings);
+                        launchShape = Shape(settings, stream);
                         activeModeButton = modeButton == ControllerTypes.ModeButtonOff ? null : modeButton;
                         activeGameTitle = gameTitle;
                         activeProfile = profileName + (apexProfileSlot > 0 ? " / APEX " + apexProfileSlot : "");
                         var status = session.ReadStatus();
-                        controller = status.Message != null && status.Message.StartsWith("ASB_READY|") ? status.Message.Substring(10) : null;
+                        controller = stream ? StreamControllerName
+                            : status.Message != null && status.Message.StartsWith("ASB_READY|") ? status.Message.Substring(10) : null;
                     }
                 }
                 if (cancelled)
@@ -601,7 +610,7 @@ namespace ApexSenseBridgeTray.Services
 
                 try
                 {
-                    if (session.ProcessId != 0 && !forReady)
+                    if (session.ProcessId != 0 && !forReady && !stream)
                     {
                         var engineStartTicks = ProcessLiveness.TryGetCreationTimeUtcTicks((uint)session.ProcessId);
                         if (engineStartTicks > 0 &&

@@ -45,6 +45,8 @@
     <Compile Include="..\ApexSenseBridgeTray\Services\EngineSessionManager.cs" />
     <Compile Include="..\ApexSenseBridgeTray\Services\EngineSessionManager.ControllerType.cs" />
     <Compile Include="..\ApexSenseBridgeTray\Services\EngineSessionManager.Ready.cs" />
+    <Compile Include="..\ApexSenseBridgeTray\Services\EngineSessionManager.Stream.cs" />
+    <Compile Include="..\ApexSenseBridgeTray\Services\StreamPadWatcher.cs" />
     <Compile Include="..\ApexSenseBridgeTray\Services\ReadyKeeper.cs" />
     <Compile Include="..\ApexSenseBridgeTray\Services\ProcessMonitorService.Blocked.cs" />
     <Compile Include="..\ApexSenseBridgeTray\Services\BlockList.cs" />

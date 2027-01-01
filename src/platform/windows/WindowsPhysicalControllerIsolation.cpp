@@ -1708,6 +1708,147 @@ bool recoverPendingImpl(detail::ApexRecoveryMode mode,
     return recovered;
 }
 
+// Writes the marker and the watchdog, applies the lists and reads them back.
+// On failure the original configuration is back, or the error says otherwise.
+bool configureIsolation(HANDLE device, const RecoverySnapshot& snapshot,
+                        const std::wstring& executable,
+                        const std::vector<std::wstring>& temporaryWhitelist,
+                        const std::vector<std::wstring>& temporaryBlacklist,
+                        std::string_view sessionToken, std::string& error) {
+    if (!writeRecoverySnapshot(snapshot, error)) return false;
+    if (!registerRunOnce(executable, error) ||
+        !startWatchdog(executable, snapshot.ownerProcessId, sessionToken, error) ||
+        !setRecoveryPhase(kPhaseConfigurationMayHaveChanged, error)) {
+        clearRecoveryRegistration();
+        return false;
+    }
+
+    bool configured =
+        setList(device, kIoctlSetWhitelist, temporaryWhitelist,
+                "application list", error) &&
+        setList(device, kIoctlSetBlacklist, temporaryBlacklist,
+                "device list", error) &&
+        setBoolean(device, kIoctlSetActive, true, "active state", error);
+
+    // Do not report Ready based only on successful IOCTL return values. Read
+    // the effective state back so a driver/service race cannot launch the game
+    // with the physical or Space Station proxy controllers still exposed.
+    bool effectiveActive = false;
+    bool effectiveInverse = false;
+    std::vector<std::wstring> effectiveWhitelist;
+    std::vector<std::wstring> effectiveBlacklist;
+    if (configured) {
+        configured =
+            getBoolean(device, kIoctlGetActive, effectiveActive,
+                       "active state after activation", error) &&
+            getBoolean(device, kIoctlGetInverse, effectiveInverse,
+                       "inverse state after activation", error) &&
+            getList(device, kIoctlGetWhitelist, effectiveWhitelist,
+                    "application list after activation", error) &&
+            getList(device, kIoctlGetBlacklist, effectiveBlacklist,
+                    "device list after activation", error);
+    }
+    if (configured) {
+        const bool whitelistComplete = std::all_of(
+            temporaryWhitelist.begin(), temporaryWhitelist.end(),
+            [&effectiveWhitelist](const auto& path) {
+                return containsCaseInsensitive(effectiveWhitelist, path);
+            });
+        const bool blacklistComplete = std::all_of(
+            temporaryBlacklist.begin(), temporaryBlacklist.end(),
+            [&effectiveBlacklist](const auto& path) {
+                return containsCaseInsensitive(effectiveBlacklist, path);
+            });
+        configured = effectiveActive && !effectiveInverse &&
+                     whitelistComplete && blacklistComplete;
+        if (!configured) {
+            error = "HidHide did not retain the complete temporary controller "
+                    "isolation configuration; refusing to report the bridge Ready.";
+        }
+    }
+
+    if (!configured) {
+        const auto activationError = error;
+        ControllerRecoveryReport rollback;
+        std::string recoveryError;
+        if (!recoverPendingImpl(detail::ApexRecoveryMode::OwnSession, rollback,
+                                recoveryError)) {
+            error = activationError + "; automatic rollback also failed: " + recoveryError;
+        } else {
+            error = activationError;
+        }
+        return false;
+    }
+
+    return true;
+}
+
+// Adds what is missing to the device list of the isolation this process owns.
+bool mergeIsolationTargets(const std::vector<std::wstring>& required, std::string& error) {
+    RecoverySnapshot snapshot{};
+    bool markerExists = false;
+    if (!readRecoverySnapshot(snapshot, markerExists, error)) return false;
+    if (!markerExists || snapshot.ownerProcessId != GetCurrentProcessId() ||
+        snapshot.phase != kPhaseConfigurationMayHaveChanged) {
+        error = "The controller recovery marker no longer belongs to this "
+                "session; refusing to change HidHide for the reconnected "
+                "controller.";
+        return false;
+    }
+
+    ScopedHandle device;
+    if (!openHidHide(device, error, detail::kHidHideRefreshOpenWindow)) {
+        return false;
+    }
+    bool hidHideActive = false;
+    bool hidHideInverse = false;
+    std::vector<std::wstring> blacklist;
+    if (!getBoolean(device.get(), kIoctlGetActive, hidHideActive,
+                    "active state", error) ||
+        !getBoolean(device.get(), kIoctlGetInverse, hidHideInverse,
+                    "inverse state", error) ||
+        !getList(device.get(), kIoctlGetBlacklist, blacklist,
+                 "device list", error)) {
+        return false;
+    }
+    if (!hidHideActive || hidHideInverse) {
+        error = "HidHide is no longer active or was switched to inverse mode "
+                "during the session; ApexSenseBridge will not re-enable it to "
+                "hide the reconnected controller.";
+        return false;
+    }
+
+    const auto merged = detail::mergeMissingIsolationTargets(blacklist, required);
+    if (!merged) return true;
+    if (!setList(device.get(), kIoctlSetBlacklist, *merged, "device list",
+                 error)) {
+        return false;
+    }
+
+    bool effectiveActive = false;
+    bool effectiveInverse = false;
+    std::vector<std::wstring> effectiveBlacklist;
+    if (!getBoolean(device.get(), kIoctlGetActive, effectiveActive,
+                    "active state after refresh", error) ||
+        !getBoolean(device.get(), kIoctlGetInverse, effectiveInverse,
+                    "inverse state after refresh", error) ||
+        !getList(device.get(), kIoctlGetBlacklist, effectiveBlacklist,
+                 "device list after refresh", error)) {
+        return false;
+    }
+    const bool blacklistComplete = std::all_of(
+        merged->begin(), merged->end(),
+        [&effectiveBlacklist](const auto& path) {
+            return containsCaseInsensitive(effectiveBlacklist, path);
+        });
+    if (!effectiveActive || effectiveInverse || !blacklistComplete) {
+        error = "HidHide did not retain the refreshed controller isolation "
+                "targets; the reconnected controller may be visible to games.";
+        return false;
+    }
+    return true;
+}
+
 } // namespace
 
 struct TemporaryPhysicalControllerIsolation::Impl {
@@ -1833,73 +1974,83 @@ bool TemporaryPhysicalControllerIsolation::activate(
         }
     }
 
-    if (!writeRecoverySnapshot(snapshot, error)) return false;
-    if (!registerRunOnce(executable, error) ||
-        !startWatchdog(executable, snapshot.ownerProcessId, sessionToken, error) ||
-        !setRecoveryPhase(kPhaseConfigurationMayHaveChanged, error)) {
-        clearRecoveryRegistration();
-        return false;
-    }
-
-    bool configured =
-        setList(device.get(), kIoctlSetWhitelist, temporaryWhitelist,
-                "application list", error) &&
-        setList(device.get(), kIoctlSetBlacklist, temporaryBlacklist,
-                "device list", error) &&
-        setBoolean(device.get(), kIoctlSetActive, true, "active state", error);
-
-    // Do not report Ready based only on successful IOCTL return values. Read
-    // the effective state back so a driver/service race cannot launch the game
-    // with the physical or Space Station proxy controllers still exposed.
-    bool effectiveActive = false;
-    bool effectiveInverse = false;
-    std::vector<std::wstring> effectiveWhitelist;
-    std::vector<std::wstring> effectiveBlacklist;
-    if (configured) {
-        configured =
-            getBoolean(device.get(), kIoctlGetActive, effectiveActive,
-                       "active state after activation", error) &&
-            getBoolean(device.get(), kIoctlGetInverse, effectiveInverse,
-                       "inverse state after activation", error) &&
-            getList(device.get(), kIoctlGetWhitelist, effectiveWhitelist,
-                    "application list after activation", error) &&
-            getList(device.get(), kIoctlGetBlacklist, effectiveBlacklist,
-                    "device list after activation", error);
-    }
-    if (configured) {
-        const bool whitelistComplete = std::all_of(
-            temporaryWhitelist.begin(), temporaryWhitelist.end(),
-            [&effectiveWhitelist](const auto& path) {
-                return containsCaseInsensitive(effectiveWhitelist, path);
-            });
-        const bool blacklistComplete = std::all_of(
-            temporaryBlacklist.begin(), temporaryBlacklist.end(),
-            [&effectiveBlacklist](const auto& path) {
-                return containsCaseInsensitive(effectiveBlacklist, path);
-            });
-        configured = effectiveActive && !effectiveInverse &&
-                     whitelistComplete && blacklistComplete;
-        if (!configured) {
-            error = "HidHide did not retain the complete temporary controller "
-                    "isolation configuration; refusing to report the bridge Ready.";
-        }
-    }
-
-    if (!configured) {
-        const auto activationError = error;
-        ControllerRecoveryReport rollback;
-        std::string recoveryError;
-        if (!recoverPendingImpl(detail::ApexRecoveryMode::OwnSession, rollback,
-                                recoveryError)) {
-            error = activationError + "; automatic rollback also failed: " + recoveryError;
-        } else {
-            error = activationError;
-        }
+    if (!configureIsolation(device.get(), snapshot, executable, temporaryWhitelist,
+                            temporaryBlacklist, sessionToken, error)) {
         return false;
     }
 
     impl_->active = true;
     impl_->profileRecoveryArmed = originalApexProfile.has_value();
+    return true;
+}
+
+bool TemporaryPhysicalControllerIsolation::activateDevices(
+    const std::vector<std::wstring>& instanceIds,
+    std::string_view sessionToken,
+    std::string& error,
+    const std::function<bool()>& stopRequested) {
+    if (impl_->active) return true;
+    if (instanceIds.empty()) {
+        error = "There is no device to hide.";
+        return false;
+    }
+    RecoverySnapshot stale{};
+    bool staleExists = false;
+    if (!readRecoverySnapshot(stale, staleExists, error)) return false;
+    if (staleExists && processIsRunning(stale.ownerProcessId)) {
+        error = "Another ApexSenseBridge process owns the active controller isolation.";
+        return false;
+    }
+    ControllerRecoveryReport staleRecovery;
+    if (!recoverPendingImpl(detail::ApexRecoveryMode::SessionActivation,
+                            staleRecovery, error)) {
+        return false;
+    }
+    impl_->recovered = staleRecovery.recovered;
+
+    ScopedHandle device;
+    if (!openHidHide(device, error, detail::kHidHideActivationOpenWindow,
+                     stopRequested)) {
+        return false;
+    }
+    RecoverySnapshot snapshot{};
+    snapshot.ownerProcessId = GetCurrentProcessId();
+    if (!getBoolean(device.get(), kIoctlGetActive, snapshot.originalActive,
+                    "active state", error) ||
+        !getBoolean(device.get(), kIoctlGetInverse, snapshot.originalInverse,
+                    "inverse state", error) ||
+        !getList(device.get(), kIoctlGetWhitelist, snapshot.originalWhitelist,
+                 "application list", error) ||
+        !getList(device.get(), kIoctlGetBlacklist, snapshot.originalBlacklist,
+                 "device list", error)) {
+        return false;
+    }
+    if (snapshot.originalActive || snapshot.originalInverse) {
+        error = "HidHide already has a user-managed active or inverse configuration. "
+                "ApexSenseBridge will not overwrite it.";
+        return false;
+    }
+    if (!verifyHidHideClassFilters(instanceIds, {}, error)) return false;
+    const auto executable = moduleFileName(error);
+    if (executable.empty()) return false;
+    const auto ntExecutable = imageNtPath(executable, error);
+    if (ntExecutable.empty()) return false;
+
+    auto temporaryWhitelist = snapshot.originalWhitelist;
+    if (!containsCaseInsensitive(temporaryWhitelist, ntExecutable)) {
+        temporaryWhitelist.push_back(ntExecutable);
+    }
+    auto temporaryBlacklist = snapshot.originalBlacklist;
+    for (const auto& id : instanceIds) {
+        if (!containsCaseInsensitive(temporaryBlacklist, id)) {
+            temporaryBlacklist.push_back(id);
+        }
+    }
+    if (!configureIsolation(device.get(), snapshot, executable, temporaryWhitelist,
+                            temporaryBlacklist, sessionToken, error)) {
+        return false;
+    }
+    impl_->active = true;
     return true;
 }
 
@@ -1945,68 +2096,21 @@ bool TemporaryPhysicalControllerIsolation::refreshTargets(
         required.insert(required.end(), flydigiProxyPaths.begin(),
                         flydigiProxyPaths.end());
 
-        RecoverySnapshot snapshot{};
-        bool markerExists = false;
-        if (!readRecoverySnapshot(snapshot, markerExists, error)) return false;
-        if (!markerExists || snapshot.ownerProcessId != GetCurrentProcessId() ||
-            snapshot.phase != kPhaseConfigurationMayHaveChanged) {
-            error = "The controller recovery marker no longer belongs to this "
-                    "session; refusing to change HidHide for the reconnected "
-                    "controller.";
-            return false;
-        }
+        return mergeIsolationTargets(required, error);
+    } catch (...) {
+        error = "Unexpected failure while refreshing the controller isolation targets.";
+        return false;
+    }
+}
 
-        ScopedHandle device;
-        if (!openHidHide(device, error, detail::kHidHideRefreshOpenWindow)) {
-            return false;
-        }
-        bool hidHideActive = false;
-        bool hidHideInverse = false;
-        std::vector<std::wstring> blacklist;
-        if (!getBoolean(device.get(), kIoctlGetActive, hidHideActive,
-                        "active state", error) ||
-            !getBoolean(device.get(), kIoctlGetInverse, hidHideInverse,
-                        "inverse state", error) ||
-            !getList(device.get(), kIoctlGetBlacklist, blacklist,
-                     "device list", error)) {
-            return false;
-        }
-        if (!hidHideActive || hidHideInverse) {
-            error = "HidHide is no longer active or was switched to inverse mode "
-                    "during the session; ApexSenseBridge will not re-enable it to "
-                    "hide the reconnected controller.";
-            return false;
-        }
-
-        const auto merged = detail::mergeMissingIsolationTargets(blacklist, required);
-        if (!merged) return true;
-        if (!setList(device.get(), kIoctlSetBlacklist, *merged, "device list",
-                     error)) {
-            return false;
-        }
-
-        bool effectiveActive = false;
-        bool effectiveInverse = false;
-        std::vector<std::wstring> effectiveBlacklist;
-        if (!getBoolean(device.get(), kIoctlGetActive, effectiveActive,
-                        "active state after refresh", error) ||
-            !getBoolean(device.get(), kIoctlGetInverse, effectiveInverse,
-                        "inverse state after refresh", error) ||
-            !getList(device.get(), kIoctlGetBlacklist, effectiveBlacklist,
-                     "device list after refresh", error)) {
-            return false;
-        }
-        const bool blacklistComplete = std::all_of(
-            merged->begin(), merged->end(),
-            [&effectiveBlacklist](const auto& path) {
-                return containsCaseInsensitive(effectiveBlacklist, path);
-            });
-        if (!effectiveActive || effectiveInverse || !blacklistComplete) {
-            error = "HidHide did not retain the refreshed controller isolation "
-                    "targets; the reconnected controller may be visible to games.";
-            return false;
-        }
-        return true;
+bool TemporaryPhysicalControllerIsolation::refreshDevices(
+    const std::vector<std::wstring>& instanceIds, std::string& error) noexcept {
+    if (!impl_ || !impl_->active) {
+        error = "No controller isolation is active.";
+        return false;
+    }
+    try {
+        return mergeIsolationTargets(instanceIds, error);
     } catch (...) {
         error = "Unexpected failure while refreshing the controller isolation targets.";
         return false;

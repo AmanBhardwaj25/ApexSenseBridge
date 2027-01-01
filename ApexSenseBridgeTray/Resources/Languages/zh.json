@@ -1100,6 +1100,8 @@
   "Loc_Ready_Off": "轮盘菜单仅在游戏运行时可用。",
   "Loc_Ready_Title": "桌面",
   "Loc_Ready_Failed": "无法让手柄保持就绪：{0}",
+  "Loc_Deck_Menu": "Steam Deck 支持",
+  "Loc_Deck_Visible": "无法对游戏隐藏 Deck 的手柄，因此未添加虚拟手柄。菜单、鼠标模式和键盘仍可使用。请查看日志。",
   "Loc_Block_Never": "此游戏永不使用桥接",
   "Loc_Block_Hint": "适用于带反作弊的游戏：桥接会在游戏启动前停止，游戏关闭后恢复。",
   "Loc_Block_Chip": "永不使用桥接",

@@ -166,9 +166,16 @@ namespace ApexSenseBridgeTray.Services
             return true;
         }
 
-        private static string Shape(TraySettings settings)
+        private string Shape(TraySettings settings)
         {
-            if (settings == null) return string.Empty;
+            return Shape(settings, StreamPad != null);
+        }
+
+        private static string Shape(TraySettings settings, bool stream)
+        {
+            if (settings == null) return stream ? "stream" : string.Empty;
+            // The pad is not part of it: the engine follows it across reconnects.
+            if (stream) return "stream " + settings.GetModeButton();
             // Trigger and vibration strength change live, so they do not count.
             var arguments = Regex.Replace(BuildArguments("none", settings, 0, null),
                 @"(--controller-calibration \w+):\d+:\d+:", "$1:");
@@ -217,7 +224,8 @@ namespace ApexSenseBridgeTray.Services
                     change.BackButtonMap = (settings.GetBackButtonMapping(key) ?? new BackButtonMapping()).ToTuningWord();
                     var wanted = ControllerTypes.Value(settings.EffectiveControllerType(
                         ControllerTypeKeyFor(gameTitle, settings)));
-                    var switching = applied.ControllerType != 0 && wanted != applied.ControllerType;
+                    // A stream session keeps the type it has while a game runs.
+                    var switching = !IsStreamSession && applied.ControllerType != 0 && wanted != applied.ControllerType;
                     if (switching)
                     {
                         change.ControllerType = wanted;

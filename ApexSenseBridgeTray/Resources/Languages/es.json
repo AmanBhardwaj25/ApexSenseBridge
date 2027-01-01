@@ -1100,6 +1100,8 @@
   "Loc_Ready_Off": "Los menús radiales solo funcionan mientras hay un juego en marcha.",
   "Loc_Ready_Title": "Escritorio",
   "Loc_Ready_Failed": "No se pudo mantener el mando listo: {0}",
+  "Loc_Deck_Menu": "Compatibilidad con Steam Deck",
+  "Loc_Deck_Visible": "No se pudo ocultar a los juegos el mando de la Deck, así que no se añadió un mando virtual. Los menús, el modo ratón y el teclado siguen funcionando. Consulta el registro.",
   "Loc_Block_Never": "No usar nunca el puente con este juego",
   "Loc_Block_Hint": "Para juegos con antitrampas: el puente se detiene antes del juego y vuelve cuando se cierra.",
   "Loc_Block_Chip": "No usar nunca el puente",

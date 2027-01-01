@@ -1100,6 +1100,8 @@
   "Loc_Ready_Off": "Les menus radiaux ne fonctionnent que pendant qu'un jeu est lancé.",
   "Loc_Ready_Title": "Bureau",
   "Loc_Ready_Failed": "Impossible de garder la manette prête : {0}",
+  "Loc_Deck_Menu": "Prise en charge du Steam Deck",
+  "Loc_Deck_Visible": "La manette du Deck n'a pas pu être masquée aux jeux ; aucune manette virtuelle n'a donc été ajoutée. Les menus, le mode souris et le clavier fonctionnent toujours. Consultez le journal.",
   "Loc_Block_Never": "Ne jamais utiliser le pont avec ce jeu",
   "Loc_Block_Hint": "Pour les jeux avec anti-triche : le pont s'arrête avant le jeu et revient après sa fermeture.",
   "Loc_Block_Chip": "Ne jamais utiliser le pont",

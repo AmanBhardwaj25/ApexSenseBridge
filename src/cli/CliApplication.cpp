@@ -239,6 +239,7 @@ int run(int argc, char** argv) {
     if (command == "virtual-ds") {
         return commandVirtualDs(argc, argv);
     }
+    if (command == "bridge-stream") return commandBridgeStream();
     if (command == "bridge-triggers") {
         // With a handler in place the stack unwinds, which releases held keys.
         try {

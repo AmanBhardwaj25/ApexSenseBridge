@@ -578,6 +578,7 @@ namespace ApexSenseBridgeTray
 
             contextMenu.Items.Add(BuildControllerTypeMenu());
             contextMenu.Items.Add(BuildResumeMenuItem());
+            contextMenu.Items.Add(BuildSteamDeckMenuItem());
 
             autoDetectMenuItem = new ToolStripMenuItem(LocalizationManager.Get("Loc_TrayAutoDetect"), null, (s, e) =>
             {

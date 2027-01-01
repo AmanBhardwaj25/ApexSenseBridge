@@ -1100,6 +1100,8 @@
   "Loc_Ready_Off": "원형 메뉴는 게임이 실행 중일 때만 작동합니다.",
   "Loc_Ready_Title": "바탕 화면",
   "Loc_Ready_Failed": "컨트롤러를 준비 상태로 유지할 수 없습니다: {0}",
+  "Loc_Deck_Menu": "Steam Deck 지원",
+  "Loc_Deck_Visible": "Deck의 컨트롤러를 게임에서 숨길 수 없어 가상 컨트롤러를 추가하지 않았습니다. 메뉴, 마우스 모드, 키보드는 계속 작동합니다. 로그를 확인하세요.",
   "Loc_Block_Never": "이 게임에서는 브리지를 사용하지 않기",
   "Loc_Block_Hint": "안티 치트가 있는 게임용: 게임 전에 브리지를 중지하고 게임이 닫히면 다시 시작합니다.",
   "Loc_Block_Chip": "브리지 사용 안 함",

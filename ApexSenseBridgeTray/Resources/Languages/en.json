@@ -1100,6 +1100,8 @@
   "Loc_Ready_Off": "Radial menus work only while a game is running.",
   "Loc_Ready_Title": "Desktop",
   "Loc_Ready_Failed": "The controller could not be kept ready: {0}",
+  "Loc_Deck_Menu": "Steam Deck support",
+  "Loc_Deck_Visible": "The Deck's controller could not be hidden from games, so no virtual controller was added. Menus, mouse mode and the keyboard still work. See the log.",
   "Loc_Block_Never": "Never use the bridge with this game",
   "Loc_Block_Hint": "For games with anti-cheat: the bridge stops before the game and returns after it closes.",
   "Loc_Block_Chip": "Never use the bridge",

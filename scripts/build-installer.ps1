@@ -107,7 +107,7 @@ if (-not $SkipBuild) {
     if ($LASTEXITCODE -ne 0) { Fail "Updater build failed" }
 }
 
-foreach ($name in @("ApexSenseBridge.exe", "ApexSenseBridgeControl.exe", "ApexSenseBridgeTray.exe",
+foreach ($name in @("ApexSenseBridge.exe", "ApexSenseBridgeCheck.exe", "ApexSenseBridgeControl.exe", "ApexSenseBridgeTray.exe",
                     "ApexSenseBridgeUpdater.exe", "libVIIPER.dll", "viiper.exe", "VIIPER-LICENSE.txt", "VIIPER-SOURCE.txt",
                     "VIIPER-v0.9.0-asb.patch")) {
     if (-not (Test-Path -LiteralPath (Join-Path $releaseDir $name) -PathType Leaf)) {
@@ -119,6 +119,7 @@ if ($signingRequested) {
     Write-Host "Signing the Windows release payload..."
     $payloadsToSign = @(
         "ApexSenseBridge.exe",
+        "ApexSenseBridgeCheck.exe",
         "ApexSenseBridgeControl.exe",
         "ApexSenseBridgeTray.exe",
         "ApexSenseBridgeUpdater.exe",

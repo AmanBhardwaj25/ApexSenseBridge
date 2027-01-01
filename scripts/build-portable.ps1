@@ -49,6 +49,7 @@ New-Item -ItemType Directory -Path $stagingFull -Force | Out-Null
 
 foreach ($name in @(
     "ApexSenseBridge.exe",
+    "ApexSenseBridgeCheck.exe",
     "ApexSenseBridgeControl.exe",
     "ApexSenseBridgeTray.exe",
     "ApexSenseBridgeTray.exe.config",

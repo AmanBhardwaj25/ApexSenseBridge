@@ -53,6 +53,12 @@
     <Compile Include="..\..\ApexSenseBridgeTray\Services\EngineSessionManager.Ready.cs">
       <Link>Production\EngineSessionManager.Ready.cs</Link>
     </Compile>
+    <Compile Include="..\..\ApexSenseBridgeTray\Services\EngineSessionManager.Stream.cs">
+      <Link>Production\EngineSessionManager.Stream.cs</Link>
+    </Compile>
+    <Compile Include="..\..\ApexSenseBridgeTray\Services\StreamPadWatcher.cs">
+      <Link>Production\StreamPadWatcher.cs</Link>
+    </Compile>
     <Compile Include="..\..\ApexSenseBridgeTray\Services\ReadyKeeper.cs">
       <Link>Production\ReadyKeeper.cs</Link>
     </Compile>

@@ -13,18 +13,24 @@ namespace ApexSenseBridgeTray
     {
         private ReadyKeeper keeper;
         private ControllerPresence presence;
+        private StreamPadWatcher streamPads;
 
         private void InitializeReady()
         {
             StartWithWindows.Current = new StartWithWindows(new RegistryStartupStore(),
                 System.Reflection.Assembly.GetExecutingAssembly().Location);
             presence = new ControllerPresence();
+            // Made at once: pads already there are not taken for a stream's.
+            streamPads = new StreamPadWatcher();
             keeper = new ReadyKeeper(settings, sessionManager,
                 () => presence.Present(settings.SelectedControllerKey), LocalizationManager.Get("Loc_Ready_Title"))
             {
                 Blocked = () => monitorService.HasBlockers,
-                DetectionReady = () => monitorService.FirstSweepDone
+                DetectionReady = () => monitorService.FirstSweepDone,
+                StreamPad = streamPads.Current
             };
+            keeper.StreamExposed += () => Dispatcher.BeginInvoke(new Action(() =>
+                ShowRemapBalloon(LocalizationManager.Get("Loc_Deck_Visible"))));
             keeper.Paused += reason => Dispatcher.BeginInvoke(new Action(() => ShowRemapBalloon(
                 LocalizationManager.Format("Loc_Ready_Failed", SessionErrorMessage.Localize(reason)))));
             monitorService.BlockedChanged += active => Dispatcher.BeginInvoke(new Action(() =>
@@ -44,6 +50,19 @@ namespace ApexSenseBridgeTray
             sessionManager.StateChanged += () => Dispatcher.BeginInvoke(new Action(RefreshResumeMenu));
             SystemEvents.PowerModeChanged += OnPowerModeChanged;
             keeper.Start();
+        }
+
+        private System.Windows.Forms.ToolStripMenuItem BuildSteamDeckMenuItem()
+        {
+            var item = new System.Windows.Forms.ToolStripMenuItem(LocalizationManager.Get("Loc_Deck_Menu"))
+            { Checked = settings.SteamDeckSupport, Padding = new System.Windows.Forms.Padding(8, 7, 8, 7) };
+            item.Click += (s, e) =>
+            {
+                settings.SteamDeckSupport = !settings.SteamDeckSupport;
+                item.Checked = settings.SteamDeckSupport;
+                settings.Save();
+            };
+            return item;
         }
 
         private void RefreshResumeMenu()

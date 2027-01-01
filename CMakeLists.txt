@@ -35,6 +35,10 @@ add_library(asb_core STATIC
     src/dualsense/ViiperProtocol.cpp
     src/haptics/HapticProcessor.cpp
     src/mapping/InputDispatcher.cpp
+    src/mapping/DeckBackButtons.cpp
+    src/stream/StreamSession.cpp
+    src/stream/StreamOptions.cpp
+    src/stream/VisibilityReport.cpp
     src/mapping/MappingEngine.cpp
     src/mapping/MappingProtocol.cpp
     src/mapping/MappingRuntime.cpp
@@ -54,6 +58,7 @@ add_library(asb_core STATIC
     src/platform/PhysicalInputSource.h
     src/platform/SessionControl.cpp
     src/platform/SessionTuning.cpp
+    src/platform/StreamPad.cpp
     src/platform/XInputMapping.cpp
     src/flydigi/Apex4Input.cpp
     src/flydigi/Apex4Protocol.cpp
@@ -74,6 +79,7 @@ if(WIN32)
         src/platform/windows/WindowsHidTransport.cpp
         src/platform/windows/WindowsKeyboardMouseOutput.cpp
         src/platform/windows/WindowsMappingPipe.cpp
+        src/platform/windows/WindowsStreamPad.cpp
         src/platform/windows/WindowsAudioEndpointProtection.cpp
         src/platform/windows/WindowsAudioRouting.cpp
         src/platform/windows/WindowsLibViiperVirtualDualSense.cpp
@@ -114,6 +120,7 @@ add_executable(ApexSenseBridge
     src/cli/BridgeOptions.cpp
     src/cli/BridgeRuntimeSupport.cpp
     src/cli/BridgeTelemetry.cpp
+    src/cli/StreamBridgeCommand.cpp
     src/cli/CliApplication.cpp
     src/cli/CommandSupport.cpp
     src/cli/JsonSupport.cpp
@@ -124,7 +131,11 @@ add_executable(ApexSenseBridge
 )
 target_link_libraries(ApexSenseBridge PRIVATE asb_core)
 if(WIN32)
-    target_link_libraries(ApexSenseBridge PRIVATE psapi)
+    target_link_libraries(ApexSenseBridge PRIVATE psapi shell32 winmm)
+    # Looks for a hidden pad as a program that HidHide does not allow would.
+    add_executable(ApexSenseBridgeCheck src/tools/VisibilityCheck.cpp)
+    target_link_libraries(ApexSenseBridgeCheck PRIVATE setupapi xinput user32)
+    add_dependencies(ApexSenseBridge ApexSenseBridgeCheck)
     target_compile_definitions(ApexSenseBridge PRIVATE
         ASB_VERSION_MAJOR=${PROJECT_VERSION_MAJOR}
         ASB_VERSION_MINOR=${PROJECT_VERSION_MINOR}
@@ -547,7 +558,7 @@ if(BUILD_TESTING)
     endif()
 
     find_package(Threads REQUIRED)
-    foreach(name IN ITEMS mapping_parser mapping_engine mapping_tuning mapping_runtime mapping_menu mapping_switcher mouse_mode virtual_hid)
+    foreach(name IN ITEMS mapping_parser mapping_engine mapping_tuning mapping_runtime mapping_menu mapping_switcher mouse_mode virtual_hid stream_input)
         add_executable(ApexSenseBridge_${name}_tests tests/test_${name}.cpp)
         target_link_libraries(ApexSenseBridge_${name}_tests PRIVATE asb_core Threads::Threads)
         if(MSVC)

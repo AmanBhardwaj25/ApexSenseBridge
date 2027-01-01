@@ -17,6 +17,15 @@ bool TemporaryPhysicalControllerIsolation::activate(
     return false;
 }
 
+bool TemporaryPhysicalControllerIsolation::activateDevices(
+    const std::vector<std::wstring>&, std::string_view, std::string& error,
+    const std::function<bool()>&) {
+    error = "Physical controller isolation is only available on Windows.";
+    return false;
+}
+bool TemporaryPhysicalControllerIsolation::refreshDevices(
+    const std::vector<std::wstring>&, std::string&) noexcept { return true; }
+
 bool TemporaryPhysicalControllerIsolation::armApexInputTransportRestore(
     bool, bool, std::string& error) noexcept {
     error = "Apex input-transport recovery is only available on Windows.";

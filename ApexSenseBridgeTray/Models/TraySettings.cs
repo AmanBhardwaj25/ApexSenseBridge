@@ -72,6 +72,9 @@ namespace ApexSenseBridgeTray.Models
         public bool KeepControllerConnected { get; set; }
         // A session runs for as long as the Tray does, so the controller works without a game.
         public bool KeepControllerReady { get; set; }
+        // Start a session on a streaming client's pad when no APEX is there. Off
+        // until asked for: it hides that pad with HidHide.
+        public bool SteamDeckSupport { get; set; }
         // --force-always-on: ready for this run even with the setting off.
         [ScriptIgnore]
         public bool ReadyForThisRun { get; set; }

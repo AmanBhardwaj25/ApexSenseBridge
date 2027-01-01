@@ -1100,6 +1100,8 @@
   "Loc_Ready_Off": "Menu tròn chỉ hoạt động khi đang chạy trò chơi.",
   "Loc_Ready_Title": "Màn hình nền",
   "Loc_Ready_Failed": "Không thể giữ tay cầm sẵn sàng: {0}",
+  "Loc_Deck_Menu": "Hỗ trợ Steam Deck",
+  "Loc_Deck_Visible": "Không thể ẩn tay cầm của Deck khỏi trò chơi nên không thêm tay cầm ảo. Menu, chế độ chuột và bàn phím vẫn hoạt động. Xem nhật ký.",
   "Loc_Block_Never": "Không bao giờ dùng cầu nối với trò chơi này",
   "Loc_Block_Hint": "Dành cho trò chơi có chống gian lận: cầu nối dừng trước trò chơi và chạy lại sau khi trò chơi đóng.",
   "Loc_Block_Chip": "Không dùng cầu nối",
