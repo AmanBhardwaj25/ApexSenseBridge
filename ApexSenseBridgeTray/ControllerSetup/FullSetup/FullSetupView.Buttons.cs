@@ -461,7 +461,8 @@ namespace ApexSenseBridgeTray.ControllerSetup
                     SetupModel.MediaKeys.Select(k => Pair(Get("Loc_Setup_Media_" + k[1]), ActionChoice.Of("key:" + k[0]))), take));
                 Row(column, "kind:system", Get("Loc_Setup_Page_System"), "\u203A", () => ChooseFrom(Get("Loc_Setup_Page_System"),
                     ProfileText.SystemCommands.Select(c => Pair(Get("Loc_Setup_System_" + c), SystemAction(c))), take));
-                Row(column, "kind:app", Get("Loc_Setup_Page_App"), "\u203A", () => ChooseProgram(take));
+                Row(column, "kind:app", Get("Loc_Setup_Page_App"), "\u203A", () => ChooseProgram(take, false));
+                Row(column, "kind:focus", Get("Loc_Setup_Page_Focus"), "\u203A", () => ChooseProgram(take, true));
                 if (!forMenu && !text.Layout)
                     Row(column, "kind:menu", Get("Loc_Setup_Section_Radial"), "\u203A", () => ChooseFrom(
                         Get("Loc_Setup_Section_Radial"),
@@ -513,12 +514,12 @@ namespace ApexSenseBridgeTray.ControllerSetup
             });
         }
 
-        private void ChooseProgram(Action<ActionChoice> take)
+        private void ChooseProgram(Action<ActionChoice> take, bool focus)
         {
             var programs = Programs();
             Func<string, string, ActionChoice> launch = (name, path) => ActionChoice.Run(
-                new TrayAction { Type = "launch", Name = name, Path = path, FocusIfRunning = true });
-            Push(Get("Loc_Setup_Page_App"), () =>
+                new TrayAction { Type = "launch", Name = name, Path = path, FocusIfRunning = true, OpenOrFocus = focus });
+            Push(Get(focus ? "Loc_Setup_Page_Focus" : "Loc_Setup_Page_App"), () =>
             {
                 var column = Column();
                 Row(column, "path", Get("Loc_Full_TypePath"), "\u203A", () =>

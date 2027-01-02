@@ -31,6 +31,7 @@
   <ItemGroup>
     <Compile Include="tray_learning_tests.cs" />
     <Compile Include="tray_remap_tests.cs" />
+    <Compile Include="tray_focus_tests.cs" />
     <Compile Include="tray_setup_tests.cs" />
     <Compile Include="tray_radial_tests.cs" />
     <Compile Include="tray_global_tests.cs" />
@@ -133,6 +134,12 @@
     </Compile>
     <Compile Include="..\ApexSenseBridgeTray\Services\ActionRunner.cs">
       <Link>Production\ActionRunner.cs</Link>
+    </Compile>
+    <Compile Include="..\ApexSenseBridgeTray\Services\AppFocus.cs">
+      <Link>Production\AppFocus.cs</Link>
+    </Compile>
+    <Compile Include="..\ApexSenseBridgeTray\Services\PlayniteShortcut.cs">
+      <Link>Production\PlayniteShortcut.cs</Link>
     </Compile>
     <Compile Include="..\ApexSenseBridgeTray\Services\RemappingCoordinator.cs">
       <Link>Production\RemappingCoordinator.cs</Link>

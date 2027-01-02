@@ -106,6 +106,8 @@ namespace ApexSenseBridgeTray.Models
         public bool SupportHintShown { get; set; }
         public bool ExtendedVibrationAcknowledged { get; set; }
         public bool HideRadialMenus { get; set; }
+        // Double tap PS for Playnite was added to the global profile, or was not free.
+        public bool PlayniteShortcutOffered { get; set; }
         // Mouse mode on in other apps, off in games and Playnite.
         public bool MouseModeAutomatic { get; set; }
         public List<string> ExcludedGames { get; set; }

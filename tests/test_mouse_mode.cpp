@@ -1014,6 +1014,24 @@ void timed(const char* name, void (*test)()) {
             std::chrono::steady_clock::now() - start).count()));
 }
 
+void psDoubleTapWorksInMouseMode() {
+    Harness h;
+    auto app = kApp;
+    app.push_back("MAP PS double run:play");
+    h.connect(app);
+    h.on();
+    h.run(2100);
+    (void)h.take();
+    for (int tap = 0; tap < 2; ++tap) {
+        h.raw.physical = button::kPs;
+        h.run(60);
+        h.raw.physical = 0;
+        h.run(80);
+    }
+    assert(h.take().find("RUN play 9\n") != std::string::npos);
+    assert(h.runtime.mouseMode() && h.neutral());
+}
+
 } // namespace
 
 int main() {
@@ -1038,6 +1056,7 @@ int main() {
     timed("controllerLossAndSilence", controllerLossAndSilence);
     timed("emergencyStopEndsIt", emergencyStopEndsIt);
     timed("disconnectEndsIt", disconnectEndsIt);
+    timed("psDoubleTapWorksInMouseMode", psDoubleTapWorksInMouseMode);
     timed("idleCostsNothing", idleCostsNothing);
     timed("workerMovesAtItsOwnRate", workerMovesAtItsOwnRate);
     std::puts("mouse mode tests passed");

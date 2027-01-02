@@ -150,7 +150,8 @@ namespace ApexSenseBridgeTray.ControllerSetup
         {
             switch (action.Type)
             {
-                case "launch": return Format("Loc_Setup_Launch", FileName(action));
+                case "launch":
+                    return Format(action.OpenOrFocus ? "Loc_Setup_OpenOrFocus" : "Loc_Setup_Launch", FileName(action));
                 case "script": return Format("Loc_Setup_Run", FileName(action));
                 case "url": return Format("Loc_Setup_Open", action.Url);
                 case "media": return get("Loc_Setup_Media_" + action.Command);

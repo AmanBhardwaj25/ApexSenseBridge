@@ -221,7 +221,10 @@ bool MappingRuntime::takeCaptureChange() noexcept {
 
 void MappingRuntime::setControllerPresent(bool present) {
     controllerPresent_ = present;
-    if (present) return;
+    if (present) {
+        guardArmed_ = true;
+        return;
+    }
     publishMotion({});
     endCapture();
     restartInput();
@@ -494,6 +497,7 @@ void MappingRuntime::process(dualsense::DualSenseInputState& state,
     } else {
         if (remerge_ && down == 0 && !engine_.menuOpen()) applyProfile();
         // The engine uses the mode button in shortcuts only.
+        down = guardPs(down, now);
         engine_.step(down, now, {state.lx, state.ly, state.rx, state.ry});
     }
     if (engine_.takeModeUsed()) modeUsed_ = true;
@@ -541,6 +545,25 @@ void MappingRuntime::process(dualsense::DualSenseInputState& state,
         reportInput(physical, rawState, rawButtons.valid ? rawButtons.l2 : rawState.l2,
                     rawButtons.valid ? rawButtons.r2 : rawState.r2, state, now);
     }
+}
+
+std::uint32_t MappingRuntime::guardPs(std::uint32_t down, Clock::time_point now) noexcept {
+    if (guardArmed_) {
+        guardArmed_ = false;
+        guardUntil_ = now + kPowerOnPsGuard;
+    }
+    constexpr auto bit = sourceBit(source::kPS);
+    if ((down & bit) == 0) {
+        psIgnored_ = false;
+        return down;
+    }
+    const auto* profile = engine_.profile();
+    if (now < guardUntil_ && profile && !engine_.stopped() &&
+        (profile->controls[source::kPS].has(Activator::Double) ||
+         profile->controls[source::kPS].has(Activator::Triple))) {
+        psIgnored_ = true;
+    }
+    return psIgnored_ ? down & ~bit : down;
 }
 
 void MappingRuntime::reportInput(std::uint32_t physical,

@@ -145,6 +145,8 @@ void MappingEngine::step(std::uint32_t down, Clock::time_point now, const Sticks
         releaseSource(static_cast<unsigned>(std::countr_zero(rest)), now);
     }
     releasing_ = 0;
+    // Another button while PS is down: it is a PS chord, not a double tap.
+    if ((pressed & ~sourceBit(source::kPS)) != 0) holdThroughPs(now, true);
     for (auto rest = pressed; rest != 0; rest &= rest - 1) {
         const auto source = static_cast<unsigned>(std::countr_zero(rest));
         // Its own mapping arrives by modeTap().
@@ -623,10 +625,24 @@ void MappingEngine::release(std::size_t index, Clock::time_point now) {
     }
 }
 
+void MappingEngine::holdThroughPs(Clock::time_point now, bool force) {
+    const auto& control = profile_->controls[source::kPS];
+    auto& state = controls_[source::kPS];
+    // Only PS as its normal function: a mapped single still decides on release.
+    if (!state.down || state.decided || state.count != 1 || control.has(Activator::Long) ||
+        !control.binding(Activator::Single).implicit || !control.timed()) {
+        return;
+    }
+    if (force || now - state.pressedAt >= ms(profile_->timing.multiMs)) {
+        decide(source::kPS, 1, true, now);
+    }
+}
+
 void MappingEngine::update(std::size_t index, Clock::time_point now) {
     const auto& control = profile_->controls[index];
     auto& state = controls_[index];
     if (state.down) {
+        if (index == source::kPS) holdThroughPs(now, false);
         if (!state.decided && state.count == 1 && control.has(Activator::Long) &&
             now - state.pressedAt >= ms(profile_->timing.longMs)) {
             state.decided = true;

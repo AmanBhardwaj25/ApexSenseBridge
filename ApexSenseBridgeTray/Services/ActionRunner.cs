@@ -46,6 +46,8 @@ namespace ApexSenseBridgeTray.Services
         internal Action OpenControllerSettings;
         // Opens or closes the on-screen keyboard; null when the Tray cannot.
         internal Action OpenKeyboard;
+        // "Open or focus an app"; null when the Tray cannot.
+        internal AppFocus Focus;
 
         internal ActionRunner(IActionPlatform platform, Func<TrayAction, bool> confirm)
         {
@@ -59,8 +61,8 @@ namespace ApexSenseBridgeTray.Services
                 (action.Command == "logOut" || action.Command == "shutDown" || action.Command == "hibernate"));
         }
 
-        // False with a reason: "invalid", "missing", "elevated", "python" or
-        // "failed". A declined confirmation is true: nothing went wrong.
+        // False with a reason: "invalid", "missing", "elevated", "python",
+        // "nowindow", "notfront", "adminfocus" or "failed". A declined confirmation is true: nothing went wrong.
         internal bool Run(TrayAction action, out string error)
         {
             error = null;
@@ -110,6 +112,12 @@ namespace ApexSenseBridgeTray.Services
         private bool Launch(TrayAction action, out string error)
         {
             error = null;
+            if (action.OpenOrFocus)
+            {
+                if (Focus != null) return Focus.Run(action, platform, out error);
+                error = "failed";
+                return false;
+            }
             if (action.FocusIfRunning && platform.TryFocus(action.Path)) return true;
             if (platform.IsElevated) { error = "elevated"; return false; }
             if (!platform.FileExists(action.Path)) { error = "missing"; return false; }

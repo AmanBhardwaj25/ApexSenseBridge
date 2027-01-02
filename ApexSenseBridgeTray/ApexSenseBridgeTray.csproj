@@ -155,6 +155,9 @@
     <Compile Include="Services\ProfileToolset.cs" />
     <Compile Include="Services\MappingChannel.cs" />
     <Compile Include="Services\ActionRunner.cs" />
+    <Compile Include="Services\AppFocus.cs" />
+    <Compile Include="Services\PlayniteShortcut.cs" />
+    <Compile Include="Services\WindowsAppDesktop.cs" />
     <Compile Include="Services\WindowsActionPlatform.cs" />
     <Compile Include="Services\RemappingCoordinator.cs" />
     <Compile Include="Services\EmergencyStopHotkey.cs" />

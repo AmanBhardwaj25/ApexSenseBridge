@@ -21,7 +21,7 @@ inline constexpr std::array<std::string_view, kSourceCount> kSourceNames{
 
 namespace source {
 inline constexpr unsigned kCircle = 1, kL1 = 4, kR1 = 5, kL2 = 6, kR2 = 7, kCreate = 10, kOptions = 11,
-                          kDpadUp = 14, kM1 = 18;
+                          kPS = 12, kDpadUp = 14, kM1 = 18;
 }
 
 [[nodiscard]] constexpr std::uint32_t sourceBit(std::size_t index) noexcept {

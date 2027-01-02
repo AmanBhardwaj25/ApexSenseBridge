@@ -32,6 +32,9 @@ struct TypeRequest {
 
 // Capture ends unless the client repeats CAPTURE ON.
 inline constexpr std::chrono::milliseconds kCaptureTimeout{6000};
+// After a session starts or the controller returns, PS cannot start a double tap:
+// it may be the press that turned the controller on.
+inline constexpr std::chrono::milliseconds kPowerOnPsGuard{2000};
 inline constexpr std::uint8_t kCaptureReleaseTravel = 30;
 inline constexpr double kCaptureReleaseStick = 0.25;
 // Keys the Tray can hold at once.
@@ -196,6 +199,12 @@ private:
     std::shared_ptr<const Profile> layout_;
     bool mouseOn_ = false;
     bool toggleMouse_ = false;
+    // PS is kept from the engine while PS has a multi-press action and it is the
+    // power-on press: held at the start or pressed in the first moments.
+    [[nodiscard]] std::uint32_t guardPs(std::uint32_t down, Clock::time_point now) noexcept;
+    bool guardArmed_ = true;
+    Clock::time_point guardUntil_{};
+    bool psIgnored_ = false;
     // The app profile changed while a button was in use in mouse mode.
     bool remerge_ = false;
     // This pass switched: the controller is neutral for it.

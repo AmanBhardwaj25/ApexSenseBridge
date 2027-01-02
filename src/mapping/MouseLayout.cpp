@@ -70,6 +70,25 @@ std::shared_ptr<const Profile> mouseModeProfile(const Profile& layout, const Pro
             }
         }
     }
+    // A double or triple tap of PS works in mouse mode too.
+    const auto& ps = app->controls[source::kPS];
+    auto& layoutPs = result->controls[source::kPS];
+    bool layoutRuns = false;
+    for (const auto& binding : layoutPs.bindings) {
+        layoutRuns = layoutRuns || (binding.present && binding.action.kind == ActionKind::Run);
+    }
+    for (const auto activator : {Activator::Double, Activator::Triple}) {
+        const auto a = static_cast<std::size_t>(activator);
+        const auto& from = ps.bindings[a];
+        // Menus have indices of their own profile and stay behind.
+        if (!from.present || layoutPs.bindings[a].present || from.action.kind == ActionKind::Menu ||
+            (from.action.kind == ActionKind::Run && layoutRuns)) {
+            continue;
+        }
+        layoutPs.bindings[a] = from;
+        if (from.action.kind == ActionKind::Run) layoutPs.revision = app->revision;
+        result->managed |= sourceBit(source::kPS);
+    }
     result->entryBase = result->controls.size();
 
     const auto entriesBefore = result->entryBase;

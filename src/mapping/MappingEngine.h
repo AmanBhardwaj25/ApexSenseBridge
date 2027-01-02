@@ -149,6 +149,8 @@ private:
     void press(std::size_t index, Clock::time_point pressedAt, Clock::time_point now);
     void release(std::size_t index, Clock::time_point now);
     void update(std::size_t index, Clock::time_point now);
+    // PS waiting for a second press is given to the game once it is clearly held.
+    void holdThroughPs(Clock::time_point now, bool force);
     void decide(std::size_t index, unsigned count, bool held, Clock::time_point now);
     void trigger(std::size_t index, Activator activator, bool held, Clock::time_point now);
     void engage(std::size_t index, std::size_t activator);

@@ -161,6 +161,12 @@
     <Compile Include="..\..\ApexSenseBridgeTray\Services\ActionRunner.cs">
       <Link>Production\ActionRunner.cs</Link>
     </Compile>
+    <Compile Include="..\..\ApexSenseBridgeTray\Services\AppFocus.cs">
+      <Link>Production\AppFocus.cs</Link>
+    </Compile>
+    <Compile Include="..\..\ApexSenseBridgeTray\Services\PlayniteShortcut.cs">
+      <Link>Production\PlayniteShortcut.cs</Link>
+    </Compile>
     <Compile Include="..\..\ApexSenseBridgeTray\Services\RemappingCoordinator.cs">
       <Link>Production\RemappingCoordinator.cs</Link>
     </Compile>

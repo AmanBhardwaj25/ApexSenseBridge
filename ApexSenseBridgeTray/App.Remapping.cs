@@ -34,6 +34,10 @@ namespace ApexSenseBridgeTray
                 endpoint => CreateMappingChannel(endpoint, platform),
                 actionRunner = new ActionRunner(platform, ConfirmAction));
             platform.EngineKeys = () => remapping.EngineKeys;
+            var desktop = new WindowsAppDesktop();
+            actionRunner.Focus = new AppFocus(desktop);
+            try { PlayniteShortcut.Offer(settings, profiles, desktop.PlayniteFullscreen); }
+            catch (Exception error) { AppLog.WriteLine("tray_remap.log", "Playnite shortcut: " + error.GetType().Name); }
             try
             {
                 radialMenus = new RadialPresenter(remapping, settings, () => sessionManager.AppliedControllerType,
@@ -55,7 +59,10 @@ namespace ApexSenseBridgeTray
                     : kind == RemapNoticeKind.MenusUnsupported ? LocalizationManager.Get("Loc_Radial_Unsupported")
                     : kind == RemapNoticeKind.ProfileRejected
                         ? LocalizationManager.Format("Loc_RemapProfileRejected", detail)
-                        : LocalizationManager.Get(detail == "elevated" ? "Loc_RemapElevated" : "Loc_RemapActionFailed"))));
+                        : LocalizationManager.Get(detail == "elevated" ? "Loc_RemapElevated"
+                            : detail == "nowindow" ? "Loc_RemapNoWindow"
+                            : detail == "notfront" ? "Loc_RemapNotInFront"
+                            : detail == "adminfocus" ? "Loc_RemapFocusAdmin" : "Loc_RemapActionFailed"))));
 
             foregroundTracker.TargetChanged += remapping.SetForeground;
             settings.CustomAppsChanged += () => ThreadPool.QueueUserWorkItem(_ => remapping.Refresh());

@@ -128,6 +128,8 @@ namespace ApexSenseBridgeTray.Models
         public string WorkingDirectory { get; set; }
         public bool Hidden { get; set; }
         public bool FocusIfRunning { get; set; }
+        // "launch" only: "Open or focus an app". An older Tray reads it as a launch.
+        public bool OpenOrFocus { get; set; }
         public string Url { get; set; }
         // For media and system actions.
         public string Command { get; set; }

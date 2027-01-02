@@ -25,6 +25,8 @@ internal static partial class TrayLearningTests
         TestProfileMigrationAndToolset(root);
         TestCommandLineQuoting();
         TestActionRunner();
+        TestOpenOrFocus();
+        TestPlayniteShortcut(root);
         TestMappingChannel();
         TestMappingChannelHeldRelease();
         TestMappingChannelKeys();
@@ -339,12 +341,13 @@ internal static partial class TrayLearningTests
         internal readonly List<string> Calls = new List<string>();
         internal ProgramStart Last;
         internal bool Elevated, Missing, Running;
+        internal Action<ProgramStart> Started;
 
         public bool IsElevated { get { return Elevated; } }
         public bool FileExists(string path) { return !Missing; }
         public string FindPython() { return @"C:\Fake\py.exe"; }
         public string SystemDirectory { get { return @"C:\Fake\System32"; } }
-        public void Start(ProgramStart start) { Last = start; Calls.Add("start " + Path.GetFileName(start.FileName)); }
+        public void Start(ProgramStart start) { Last = start; Calls.Add("start " + Path.GetFileName(start.FileName)); if (Started != null) Started(start); }
         public bool TryFocus(string path) { if (Running) Calls.Add("focus"); return Running; }
         public void OpenUrl(string url) { Calls.Add("url " + url); }
         public void TapKeys(params ushort[] keys) { Calls.Add("keys " + string.Join("+", keys.Select(k => k.ToString("X2")).ToArray())); }

@@ -1184,6 +1184,97 @@ void pipeStopsWhileWaiting() {
 }
 #endif
 
+// Passes of the input loop with the PS button down or up.
+bool ps(Harness& h, bool down, int milliseconds) {
+    h.raw.physical = down ? button::kPs : 0;
+    bool seen = false;
+    for (int i = 0; i < milliseconds; i += 10) seen = (h.step(10).buttons & button::kPs) != 0;
+    return seen;
+}
+
+void psDoubleTapRunsAndSingleStaysPs() {
+    Harness h;
+    h.connect();
+    h.load({"MAP PS double run:play"}, 4);
+    h.step();
+    (void)h.lines();
+    ps(h, false, 2100); // past the power-on window
+
+    // A double tap runs the action; the game never sees PS.
+    assert(!ps(h, true, 60));
+    assert(!ps(h, false, 100));
+    assert(!ps(h, true, 60));
+    for (int i = 0; i < 60; ++i) assert(!ps(h, false, 10));
+    assert(h.lines().find("RUN play 4\n") != std::string::npos);
+
+    // A single tap reaches the game, after the 250 ms window.
+    assert(!ps(h, true, 60));
+    assert(!ps(h, false, 240));
+    assert(ps(h, false, 20));
+    assert(!ps(h, false, 100));
+    assert(h.lines().find("RUN ") == std::string::npos);
+
+    // A hold passes through after 250 ms and stays for as long as it lasts.
+    assert(!ps(h, true, 240));
+    assert(ps(h, true, 30));
+    assert(ps(h, true, 2000));
+    assert(!ps(h, false, 20));
+    assert(!ps(h, false, 600));
+
+    // Another button while PS is down is a chord: PS is given at once.
+    assert(!ps(h, true, 50));
+    h.raw.physical = button::kPs | button::kCross;
+    assert((h.step(10).buttons & button::kPs) != 0);
+    assert(!ps(h, false, 600));
+    assert(h.lines().find("RUN ") == std::string::npos);
+}
+
+void powerOnPsIsIgnored() {
+    Harness h;
+    h.connect();
+    h.load({"MAP PS double run:play"}, 4);
+    (void)h.lines();
+    // Held as the session starts, however long.
+    assert(!ps(h, true, 3000));
+    assert(!ps(h, false, 100));
+    assert(!ps(h, true, 60));
+    assert(!ps(h, false, 600) && h.lines().find("RUN ") == std::string::npos);
+
+    // After the controller returned: taps in the first moments count for nothing.
+    h.runtime.setControllerPresent(false);
+    h.runtime.setControllerPresent(true);
+    assert(!ps(h, true, 60));
+    assert(!ps(h, false, 100));
+    assert(!ps(h, true, 60));
+    assert(!ps(h, false, 600) && h.lines().find("RUN ") == std::string::npos);
+    ps(h, false, 1500);
+    ps(h, true, 60);
+    ps(h, false, 100);
+    ps(h, true, 60);
+    ps(h, false, 100);
+    assert(h.lines().find("RUN play 4\n") != std::string::npos);
+}
+
+void psIsUntouchedWithoutADoubleTapOrWhenStopped() {
+    Harness plain;
+    plain.connect();
+    plain.load({"MAP M1 single key:41"});
+    assert(ps(plain, true, 20) && !ps(plain, false, 20));
+
+    Harness h;
+    h.connect();
+    h.load({"MAP PS double run:play"}, 4);
+    ps(h, false, 2100);
+    h.raw.physical = button::kCreate | button::kOptions | button::kL1 | button::kR1;
+    for (int i = 0; i < 80; ++i) h.step(10);
+    h.raw.physical = 0;
+    h.step(10);
+    (void)h.lines();
+    assert(ps(h, true, 20) && !ps(h, false, 100));
+    assert(ps(h, true, 20) && !ps(h, false, 100));
+    assert(h.lines().find("RUN ") == std::string::npos);
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -1194,6 +1285,9 @@ int main(int argc, char** argv) {
     (void)argv;
 #endif
     trayKeysAreOwnedApartAndReleased();
+    psDoubleTapRunsAndSingleStaysPs();
+    powerOnPsIsIgnored();
+    psIsUntouchedWithoutADoubleTapOrWhenStopped();
     quietFailures();
     noProfileChangesNothing();
     profileReplacesRearMapAndClearRestoresIt();

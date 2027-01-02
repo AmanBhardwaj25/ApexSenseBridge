@@ -19,7 +19,7 @@ namespace ApexSenseBridgeTray.ControllerSetup
     // "Choose an action": the visual picker and the pages for Tray actions.
     internal sealed class ActionPickerWindow : Window
     {
-        private enum Page { Visual, Media, App, Script, Website, System, Menu, Controller, Nothing }
+        private enum Page { Visual, Media, App, Focus, Script, Website, System, Menu, Controller, Nothing }
 
         private readonly SetupText text;
         private readonly PickerState state = new PickerState();
@@ -225,7 +225,7 @@ namespace ApexSenseBridgeTray.ControllerSetup
                       choice.Action == MouseLayouts.Slow ? Page.System : Page.Nothing;
             switch (choice.Tray.Type)
             {
-                case "launch": return Page.App;
+                case "launch": return choice.Tray.OpenOrFocus ? Page.Focus : Page.App;
                 case "script": return Page.Script;
                 case "url": return Page.Website;
                 case "media": return Page.Media;
@@ -260,7 +260,7 @@ namespace ApexSenseBridgeTray.ControllerSetup
             else if (page == Page.Nothing) body.Content = NothingPage();
             else if (page == Page.Menu) body.Content = MenuPage();
             else if (page == Page.Controller) body.Content = ControllerPage();
-            else body.Content = ProgramPage(page == Page.Script);
+            else body.Content = ProgramPage(page == Page.Script, page == Page.Focus);
             Refresh();
         }
 
@@ -499,9 +499,11 @@ namespace ApexSenseBridgeTray.ControllerSetup
             return other != null && other.Tray != null && other.Tray.Type == type ? other.Tray : null;
         }
 
-        private UIElement ProgramPage(bool script)
+        private UIElement ProgramPage(bool script, bool focus)
         {
             var current = Current(script ? "script" : "launch");
+            // "Open an app" and "Open or focus an app" keep their own forms.
+            if (current != null && !script && current.OpenOrFocus != focus) current = null;
             var form = new StackPanel { Margin = new Thickness(0, 0, 10, 0) };
             Func<string, TextBox, Action<TextBox>, UIElement> field = (label, box, browse) =>
             {
@@ -524,10 +526,10 @@ namespace ApexSenseBridgeTray.ControllerSetup
             argumentBox.MinHeight = 60;
             argumentBox.VerticalContentAlignment = VerticalAlignment.Top;
             folderBox = SetupUi.Box(current != null ? current.WorkingDirectory : null, text.Get("Loc_Setup_Folder"));
-            hiddenBox = SetupUi.Switch(text.Get("Loc_Setup_Hidden"), current != null && current.Hidden, v => FormChanged(script));
+            hiddenBox = SetupUi.Switch(text.Get("Loc_Setup_Hidden"), current != null && current.Hidden, v => FormChanged(script, focus));
             focusBox = SetupUi.Switch(text.Get("Loc_Setup_FocusRunning"),
-                current == null || current.FocusIfRunning, v => FormChanged(script));
-            foreach (var box in new[] { pathBox, argumentBox, folderBox }) box.TextChanged += (s, e) => FormChanged(script);
+                current == null || current.FocusIfRunning, v => FormChanged(script, focus));
+            foreach (var box in new[] { pathBox, argumentBox, folderBox }) box.TextChanged += (s, e) => FormChanged(script, focus);
 
             form.Children.Add(field(text.Get(script ? "Loc_Setup_ScriptFile" : "Loc_Setup_File"), pathBox, box =>
             {
@@ -547,8 +549,12 @@ namespace ApexSenseBridgeTray.ControllerSetup
             form.Children.Add(hiddenBox);
             if (!script)
             {
-                focusBox.Margin = new Thickness(0, 6, 0, 0);
-                form.Children.Add(focusBox);
+                if (focus) form.Children.Add(SetupUi.Text(text.Get("Loc_Setup_OpenOrFocusHint"), 12, "TextSecondary"));
+                else
+                {
+                    focusBox.Margin = new Thickness(0, 6, 0, 0);
+                    form.Children.Add(focusBox);
+                }
                 return Two(SetupUi.Scroll(form), RunningList());
             }
             form.MaxWidth = 760;
@@ -597,7 +603,7 @@ namespace ApexSenseBridgeTray.ControllerSetup
             return SetupUi.Card(dock, 10);
         }
 
-        private void FormChanged(bool script)
+        private void FormChanged(bool script, bool focus)
         {
             var path = pathBox.Text.Trim().Trim('"');
             if (path.Length == 0) state.Clear();
@@ -609,7 +615,8 @@ namespace ApexSenseBridgeTray.ControllerSetup
                     Arguments = SetupModel.Arguments(argumentBox.Text),
                     WorkingDirectory = folderBox.Text.Trim().Length > 0 ? folderBox.Text.Trim() : null,
                     Hidden = hiddenBox.IsChecked == true,
-                    FocusIfRunning = !script && focusBox.IsChecked == true
+                    FocusIfRunning = !script && (focus || focusBox.IsChecked == true),
+                    OpenOrFocus = focus
                 }));
             Refresh();
         }
